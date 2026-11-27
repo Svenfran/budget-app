@@ -6,6 +6,10 @@ import spock.lang.Specification
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.ACCOUNT
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.ACCOUNT_IP
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.IP
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_CONF_ACCOUNT
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_CONF_IP
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_REQ_ACCOUNT
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_REQ_IP
 
 /**
  * Schlüssel und Pseudonyme des Login-Rate-Limits (DIV-64): HMAC über normalisierte Werte, Scope trennt die Schlüssel,
@@ -30,12 +34,21 @@ class LoginAttemptKeysSpec extends Specification {
         eingabe << ['MAX@Example.de', ' max@example.de ', 'Max@EXAMPLE.DE\t']
     }
 
-    def "Scope trennt die Schlüssel"() {
+    def "Scope trennt die Schlüssel, auch Reset-Scopes (DIV-121) von Login-Scopes mit demselben Wert"() {
         when:
         def hashes = LoginAttemptScope.values().collect { keys.keyHash(it, EMAIL, IPV4) }
 
         then:
-        hashes.toSet().size() == 3
+        LoginAttemptScope.values().length == 7
+        hashes.toSet().size() == 7
+    }
+
+    def "Reset-Scopes nutzen die Werte von ACCOUNT bzw. IP (Schreibweise der E-Mail egal, IP-Wert ohne E-Mail)"() {
+        expect:
+        keys.keyHash(RESET_REQ_ACCOUNT, 'MAX@Example.de', null) == keys.keyHash(RESET_REQ_ACCOUNT, EMAIL, IPV4)
+        keys.keyHash(RESET_CONF_ACCOUNT, EMAIL, null) == keys.keyHash(RESET_CONF_ACCOUNT, EMAIL, IPV4)
+        keys.keyHash(RESET_REQ_IP, null, IPV4) == keys.keyHash(RESET_REQ_IP, EMAIL, IPV4)
+        keys.keyHash(RESET_CONF_IP, null, IPV4) == keys.keyHash(RESET_CONF_IP, 'andere@example.de', IPV4)
     }
 
     def "Anderes Secret ergibt andere Schlüssel und Pseudonyme"() {

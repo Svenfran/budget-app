@@ -265,6 +265,43 @@ class LoginRateLimiterIntegrationSpec extends IntegrationSpec {
         verbleibend == aktuell
     }
 
+    def "Login zählt nur seine drei Scopes, keine Reset-Scopes (DIV-121)"() {
+        given:
+        def email = 'lrl-scopes@example.org'
+        def ip = '198.51.100.40'
+        LOG.info('Szenario: ein Login-Versuch für lrl-scopes von {}', ip)
+
+        when:
+        rateLimiter.acquire(email, header(ip))
+        def resetZeilen = LoginAttemptScope.values().findAll { !LoginRateLimiter.LOGIN_SCOPES.contains(it) }
+                .collectEntries { [it.name(), zaehler(it, email, ip)] }
+        LOG.info('acquire -> Login-Zähler {}, Reset-Zähler {}', zaehlerstaende(email, ip), resetZeilen)
+
+        then:
+        zaehlerstaende(email, ip) == [IP: 1, ACCOUNT: 1, ACCOUNT_IP: 1]
+        resetZeilen.values().every { it == null }
+    }
+
+    def "Login-Aufräumen löscht keine Reset-Zeilen, auch wenn deren window_start älter als 15 Minuten ist (Regression DIV-121)"() {
+        given:
+        def limiter = new LoginRateLimiter(repository, keys, transactionManager, testClock,
+                'ENFORCE', '15m', 5, 20, 30, 500)
+        def jetzt = jetzt()
+        zeileAnlegen('lrl-cleanup-login', jetzt - Duration.ofMinutes(16))
+        def resetScopes = LoginAttemptScope.values().findAll { !LoginRateLimiter.LOGIN_SCOPES.contains(it) }
+        resetScopes.each { zeileAnlegen("lrl-cleanup-${it.name()}".toString(), jetzt - Duration.ofMinutes(16), it) }
+        LOG.info('Szenario: Uhr {}, je eine Zeile 16 min alt für IP und {}', jetzt, resetScopes)
+
+        when:
+        limiter.deleteExpiredAttempts()
+        def verbleibend = jdbcTemplate.queryForList(
+                "select scope from login_attempt where key_hash like 'lrl-cleanup-%' order by scope", String)
+        LOG.info('deleteExpiredAttempts() -> verbleibend {}', verbleibend)
+
+        then:
+        verbleibend == resetScopes*.name().sort()
+    }
+
     /** Sechs Versuche; je Versuch "ok" oder "429 Retry-After <s>". */
     private List<String> verlauf(String email, String ip) {
         (1..6).collect {
@@ -290,14 +327,14 @@ class LoginRateLimiterIntegrationSpec extends IntegrationSpec {
         zeile(scope, email, ip)?.attempts as Integer
     }
 
-    /** Zählerstand je Scope (null = keine Zeile). */
+    /** Zählerstand je Login-Scope (null = keine Zeile); Reset-Scopes (DIV-121) zählt der Login nie. */
     private Map<String, Integer> zaehlerstaende(String email, String ip) {
-        LoginAttemptScope.values().collectEntries { [it.name(), zaehler(it, email, ip)] }
+        LoginRateLimiter.LOGIN_SCOPES.collectEntries { [it.name(), zaehler(it, email, ip)] }
     }
 
-    /** window_start je Scope (null = keine Zeile). */
+    /** window_start je Login-Scope (null = keine Zeile). */
     private Map<String, LocalDateTime> fensterstarts(String email, String ip) {
-        LoginAttemptScope.values().collectEntries { [it.name(), zeile(it, email, ip)?.windowStart] }
+        LoginRateLimiter.LOGIN_SCOPES.collectEntries { [it.name(), zeile(it, email, ip)?.windowStart] }
     }
 
     private Map zeile(LoginAttemptScope scope, String email, String ip) {
@@ -307,9 +344,9 @@ class LoginRateLimiterIntegrationSpec extends IntegrationSpec {
         rows ? rows[0] : null
     }
 
-    private void zeileAnlegen(String keyHash, LocalDateTime windowStart) {
+    private void zeileAnlegen(String keyHash, LocalDateTime windowStart, LoginAttemptScope scope = IP) {
         jdbcTemplate.update('insert into login_attempt (scope, key_hash, window_start, attempts) values (?, ?, ?, 1)',
-                IP.name(), keyHash, windowStart)
+                scope.name(), keyHash, windowStart)
     }
 
     /** Client-IP wie vom ClientIpResolver aus dem Edge-Header ermittelt. */

@@ -20,6 +20,8 @@ import org.springframework.validation.BindingResult;
  * so bleibt ein gezählter Fehlversuch erhalten, und die Bestätigungsmail geht erst nach dem Commit raus.
  *
  * <ul>
+ *   <li>Rate-Limit ({@link PasswordResetRateLimiter}) nach der Formatprüfung: jeder Versuch zählt, auch für unbekannte
+ *       Adressen; Überschreitung → {@link TooManyPasswordResetAttemptsException}.</li>
  *   <li>Anfordern: Antwort für bekannte, unbekannte und gelöschte Adressen gleich, auch wenn die Mail scheitert.</li>
  *   <li>Bestätigen: ungültige E-Mail bzw. Passwort zählen nicht als Versuch; jeder andere Fehler ist einheitlich
  *       {@link InvalidPasswordResetCodeException}, ein gesperrter Code {@link TooManyPasswordResetAttemptsException}.</li>
@@ -32,20 +34,23 @@ public class PasswordResetService {
     private static final Logger LOG = LoggerFactory.getLogger(PasswordResetService.class);
 
     private final VerificationService verificationService;
+    private final PasswordResetRateLimiter rateLimiter;
     private final PasswordResetCodeService codeService;
     private final LoginAttemptKeys keys;
 
-    public PasswordResetService(VerificationService verificationService, PasswordResetCodeService codeService,
-                                LoginAttemptKeys keys) {
+    public PasswordResetService(VerificationService verificationService, PasswordResetRateLimiter rateLimiter,
+                                PasswordResetCodeService codeService, LoginAttemptKeys keys) {
         this.verificationService = verificationService;
+        this.rateLimiter = rateLimiter;
         this.codeService = codeService;
         this.keys = keys;
     }
 
     /** Schritt 1: Code anfordern. Ändert weder Passwort noch Sessions. */
     public void requestReset(PasswordResetDto dto, BindingResult bindingResult, ClientIp clientIp)
-            throws InvalidEmailException {
+            throws InvalidEmailException, TooManyPasswordResetAttemptsException {
         verificationService.verifyEmailIsValid(bindingResult, "email");
+        rateLimiter.acquireRequest(dto.getEmail(), clientIp);
 
         var result = codeService.issueCode(dto.getEmail());
         var account = keys.accountPseudonym(dto.getEmail());
@@ -64,6 +69,7 @@ public class PasswordResetService {
             TooManyPasswordResetAttemptsException {
         verificationService.verifyEmailIsValid(bindingResult, "email");
         verificationService.verifyNewPasswordIsValid(dto.getNewPassword());
+        rateLimiter.acquireConfirm(dto.getEmail(), clientIp);
 
         var result = codeService.confirm(dto.getEmail(), dto.getCode(), dto.getNewPassword());
         var account = keys.accountPseudonym(dto.getEmail());

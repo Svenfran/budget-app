@@ -219,7 +219,7 @@ class LoginRateLimiterSpec extends Specification {
         limiter.deleteExpiredAttempts()
 
         then:
-        3 * repository.deleteExpiredBatch(NOW - Duration.ofMinutes(15), 2) >>> [2, 2, 1]
+        3 * repository.deleteExpiredBatch(LoginRateLimiter.LOGIN_SCOPES, NOW - Duration.ofMinutes(15), 2) >>> [2, 2, 1]
         3 * transactionManager.commit(status)
     }
 

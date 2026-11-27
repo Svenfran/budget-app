@@ -27,7 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Zweistufiger Passwort-Reset über die API (DIV-121): öffentlich ohne Anmeldung; Anfordern antwortet für bekannte,
  * unbekannte und gelöschte Adressen gleich (AC4); Bestätigen setzt das Passwort und beendet alle Sessions (AC2);
  * Fehlerfälle mit Fehlercode bzw. Legacy-Text (DIV-108, Liste: {@link CartControllerApiSpec}); Code-Sperre 429 mit
- * Retry-After (D-002); weder Code noch Passwort noch E-Mail im Log (AC6).
+ * Retry-After (D-002); Stundenlimit für Anfordern und Bestätigen mit 429 (AC5), für unbekannte Adressen gleich (AC4);
+ * weder Code noch Passwort noch E-Mail im Log (AC6).
  * Rollback-Spec: Service und Requests teilen die Test-Transaktion (Commit-Verhalten:
  * PasswordResetServiceCommitIntegrationSpec). Den Code liest der Test aus der gemockten Mail.
  */
@@ -210,6 +211,63 @@ class PasswordResetControllerApiSpec extends IntegrationSpec implements ApiReque
         header || erwartet
         null   || "'Too many password reset attempts' (Legacy)"
         'json' || 'TOO_MANY_PASSWORD_RESET_ATTEMPTS'
+    }
+
+    def "Vierte Anforderung je Stunde für #fall, X-Error-Format #header: 429 mit Retry-After (AC4/AC5, P2)"() {
+        given:
+        fixtures.user(email: 'max@example.de')
+        LOG.info('Szenario: 4 Anforderungen für {} ({}) aus verschiedenen IPs', adresse, fall)
+
+        when:
+        def ersteDrei = (1..3).collect { anfordern(adresse, "198.51.100.${130 + it}".toString()) }
+        def request = mitIp(post('/api/auth/password-reset/request'), '198.51.100.139')
+        if (header) {
+            request.header('X-Error-Format', header)
+        }
+        def vierte = send(request, body: [email: adresse])
+        LOG.info('Antworten {}; vierte -> {} {}, Retry-After {}', ersteDrei*.status, vierte.status,
+                vierte.contentAsString, vierte.getHeader('Retry-After'))
+
+        then:
+        ersteDrei*.status == [202, 202, 202]
+        vierte.status == 429
+        vierte.getHeader('Retry-After') == '3600'
+        header ? json(vierte).code == 'TOO_MANY_PASSWORD_RESET_ATTEMPTS' : vierte.contentAsString == 'Too many password reset attempts'
+
+        where:
+        fall                 | adresse              | header
+        'bekannte Adresse'   | 'max@example.de'     | null
+        'bekannte Adresse'   | 'max@example.de'     | 'json'
+        'unbekannte Adresse' | 'niemand@example.de' | 'json'
+    }
+
+    def "Elfte Bestätigung je Stunde für #fall: 429 mit Retry-After (AC5)"() {
+        given:
+        fixtures.user(email: 'max@example.de', password: passwordEncoder.encode('alt-passwort'))
+        def code = codeAnfordern('max@example.de')
+        LOG.info('Szenario: 11 Bestätigungen mit ungültigen Codes für {} ({}), Code nie gesperrt', adresse, fall)
+
+        when:
+        // formal ungültige Codes für niemand, für max wechselnd falsch und mit neuem Code (die Code-Sperre soll nicht greifen)
+        def antworten = (1..11).collect { i ->
+            if (adresse == 'max@example.de' && i % 5 == 0) {
+                code = codeAnfordern('max@example.de')
+            }
+            bestaetigen(adresse, anderer(code), NEU, 'json', '198.51.100.150')
+        }
+        LOG.info('Antworten {}; letzte {} {}, Retry-After {}', antworten*.status, antworten.last().status,
+                antworten.last().contentAsString, antworten.last().getHeader('Retry-After'))
+
+        then:
+        antworten.take(10)*.status == [400] * 10
+        antworten.last().status == 429
+        json(antworten.last()).code == 'TOO_MANY_PASSWORD_RESET_ATTEMPTS'
+        antworten.last().getHeader('Retry-After') == '3600'
+
+        where:
+        fall                 | adresse
+        'bekannte Adresse'   | 'max@example.de'
+        'unbekannte Adresse' | 'niemand@example.de'
     }
 
     def "Kein Produktions-Log (auch DEBUG) enthält Code, Passwort, E-Mail oder IP; der Test-Logger maskiert den Code (AC6)"() {

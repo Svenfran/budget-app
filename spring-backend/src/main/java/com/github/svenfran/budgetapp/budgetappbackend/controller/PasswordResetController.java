@@ -39,7 +39,7 @@ public class PasswordResetController {
     @PostMapping("/request")
     public ResponseEntity<Void> request(@Valid @RequestBody PasswordResetDto dto, BindingResult bindingResult,
                                         HttpServletRequest httpRequest)
-            throws InvalidEmailException {
+            throws InvalidEmailException, TooManyPasswordResetAttemptsException {
         passwordResetService.requestReset(dto, bindingResult, clientIpResolver.resolve(httpRequest));
         return ResponseEntity.accepted().build();
     }
