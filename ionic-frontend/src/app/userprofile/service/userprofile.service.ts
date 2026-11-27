@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from 'src/app/auth/auth.service';
@@ -10,6 +10,9 @@ import { GroupService } from 'src/app/service/group.service';
 import { environment } from 'src/environments/environment';
 import { PasswordChangeDto } from '../model/password-change-dto';
 import { ResetPasswordDto } from '../model/reset-password-dto';
+import { ConfirmPasswordResetDto } from '../model/confirm-password-reset-dto';
+import { errorStatus, retryAfterMinutes } from 'src/app/auth/auth-error-message';
+import { finalize } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
 
 @Injectable({
@@ -24,7 +27,8 @@ export class UserprofileService {
   private changeUserNameUrl = `${this.apiBaseUrl}/api/userprofile/update-username`;
   private changeUserEmailUrl = `${this.apiBaseUrl}/api/userprofile/update-usermail`;
   private changePasswordUrl = `${this.apiBaseUrl}/api/userprofile/update-password`;
-  private resetPasswordUrl = `${this.apiBaseUrl}/api/userprofile/password-reset`;
+  private requestPasswordResetUrl = `${this.apiBaseUrl}/api/auth/password-reset/request`;
+  private confirmPasswordResetUrl = `${this.apiBaseUrl}/api/auth/password-reset/confirm`;
 
   constructor(
     private http: HttpClient,
@@ -127,31 +131,65 @@ export class UserprofileService {
       })
   }
 
-  resetPassword(resetPasswordDto: ResetPasswordDto): void {
+  /**
+   * Passwort-Reset Schritt 1 (DIV-121): fordert einen Code per Mail an. Das Backend antwortet für jede gültige Adresse
+   * gleich (202), ob ein Konto existiert oder nicht. `onSuccess` nach 202; Fehler zeigt der Service als Hinweis an.
+   * `onDone` läuft bei jedem Ausgang genau einmal (Erfolg, Fehler, Netzwerkfehler), z. B. für die Ladeanzeige.
+   */
+  requestPasswordReset(email: string, onSuccess: () => void, onDone?: () => void): void {
+    const dto: ResetPasswordDto = { email };
     this.http
-      .put<void>(this.resetPasswordUrl, resetPasswordDto)
+      .post<void>(this.requestPasswordResetUrl, dto)
+      .pipe(finalize(() => onDone?.()))
       .subscribe({
-        next: () => {
-          console.log("Password reset successfully");
-          let header = this.translate.instant('alerts.reset_password.success.header');
-          let message = this.translate.instant('alerts.reset_password.success.message', {email: resetPasswordDto.email});
-          this.alertService.showErrorAlert(header, message);
-
-        },
+        next: () => onSuccess(),
         error: (err) => {
-          console.error("Error resetting password:", err);
-          const code = apiErrorCode(err);
-          if (code === API_ERROR_CODES.USER_NOT_FOUND) {
-            let header = this.translate.instant('alerts.reset_password.error_email_not_exists.header');
-            let message = this.translate.instant('alerts.reset_password.error_email_not_exists.message', {email: resetPasswordDto.email});
-            this.alertService.showErrorAlert(header, message);
-          }
-          if (code === API_ERROR_CODES.INVALID_EMAIL) {
-            let header = this.translate.instant('alerts.reset_password.error_invalid_email.header');
-            let message = this.translate.instant('alerts.reset_password.error_invalid_email.message');
-            this.alertService.showErrorAlert(header, message);
-          }
+          console.error("Error requesting password reset:", err);
+          this.showPasswordResetError(err, 'request');
         }
-      })
+      });
   }
+
+  /**
+   * Passwort-Reset Schritt 2 (DIV-121): setzt mit dem Code das neue Passwort; danach sind alle Geräte abgemeldet.
+   * `onSuccess` nach 204; Fehler zeigt der Service als Hinweis an. `onDone` läuft bei jedem Ausgang genau einmal.
+   */
+  confirmPasswordReset(dto: ConfirmPasswordResetDto, onSuccess: () => void, onDone?: () => void): void {
+    this.http
+      .post<void>(this.confirmPasswordResetUrl, dto)
+      .pipe(finalize(() => onDone?.()))
+      .subscribe({
+        next: () => onSuccess(),
+        error: (err) => {
+          console.error("Error confirming password reset:", err);
+          this.showPasswordResetError(err, 'confirm');
+        }
+      });
+  }
+
+  /**
+   * Hinweis zu einem fehlgeschlagenen Reset-Schritt, nur nach Code bzw. Status (DIV-108): 429 am Status (Stundenlimit
+   * bzw. gesperrter Code, Restzeit aus Retry-After), sonst Code; alles Übrige (auch Netzwerkfehler) allgemein.
+   */
+  private showPasswordResetError(err: unknown, step: 'request' | 'confirm'): void {
+    const prefix = 'alerts.reset_password';
+    const code = apiErrorCode(err);
+    let key = `${prefix}.error_generic`;
+    let params: { minutes: number } | undefined;
+    if (errorStatus(err) === 429) {
+      const minutes = retryAfterMinutes(retryAfterHeader(err));
+      key = `${prefix}.${step === 'request' ? 'error_too_many_requests' : 'error_too_many_attempts'}${minutes !== null ? '_wait' : ''}`;
+      params = minutes !== null ? { minutes } : undefined;
+    } else if (code === API_ERROR_CODES.INVALID_EMAIL) {
+      key = `${prefix}.error_invalid_email`;
+    } else if (step === 'confirm' && code === API_ERROR_CODES.PASSWORD_RESET_CODE_INVALID) {
+      key = `${prefix}.error_code_invalid`;
+    }
+    this.alertService.showErrorAlert(this.translate.instant(`${key}.header`), this.translate.instant(`${key}.message`, params));
+  }
+}
+
+/** Header `Retry-After` einer `HttpErrorResponse` (vom Backend per CORS freigegeben), sonst `null`. */
+function retryAfterHeader(err: unknown): string | null {
+  return err instanceof HttpErrorResponse ? err.headers?.get('Retry-After') ?? null : null;
 }

@@ -282,17 +282,41 @@
             }
         },
         "reset_password": {
+            "code_sent": {
+                "header": "Code gesendet",
+                "message": "Falls ein Konto zur E-Mail-Adresse „{{email}}“ existiert, haben wir dir einen Code geschickt. Er ist 15 Minuten gültig. Schau bitte auch im Spam-Ordner nach."
+            },
             "success": {
-                "header": "Passwort Reset",
-                "message": "Wir haben eine E-Mail mit einem temporären Passwort an die E-Mail-Adresse \"{{email}}\" gesendet. Es ist durchaus möglich, dass die E-Mail im Spam-Ordner gelandet ist. Bitte melde dich an und ändere dein Passwort."
+                "header": "Passwort geändert",
+                "message": "Dein Passwort wurde geändert und alle Geräte wurden abgemeldet. Bitte melde dich mit dem neuen Passwort an."
             },
             "error_invalid_email": {
                 "header": "Fehlerhafte E-Mail-Adresse!",
                 "message": "Bitte gib eine gültige E-Mail-Adresse an."
             },
-            "error_email_not_exists": {
-                "header": "Fehlerhafte E-Mail-Adresse!",
-                "message": "Ein Benutzer mit der E-Mail-Adresse \"{{email}}\" existiert nicht."
+            "error_code_invalid": {
+                "header": "Code ungültig",
+                "message": "Der Code ist falsch oder abgelaufen. Prüfe deine Eingabe oder fordere einen neuen Code an."
+            },
+            "error_too_many_requests": {
+                "header": "Zu viele Anfragen",
+                "message": "Du hast zu oft einen Code angefordert. Bitte versuche es später erneut."
+            },
+            "error_too_many_requests_wait": {
+                "header": "Zu viele Anfragen",
+                "message": "Du hast zu oft einen Code angefordert. Bitte versuche es in {{minutes}} Minuten erneut."
+            },
+            "error_too_many_attempts": {
+                "header": "Zu viele Versuche",
+                "message": "Zu viele Versuche. Fordere einen neuen Code an oder versuche es später erneut."
+            },
+            "error_too_many_attempts_wait": {
+                "header": "Zu viele Versuche",
+                "message": "Zu viele Versuche. Fordere einen neuen Code an oder versuche es in {{minutes}} Minuten erneut."
+            },
+            "error_generic": {
+                "header": "Fehler",
+                "message": "Das hat leider nicht geklappt. Bitte versuche es später erneut."
             }
         },
         "shoppinglist": {
@@ -476,6 +500,28 @@
         "buttons": {
             "change_password": "Passwort ändern"
         }
+    },
+    "password_reset": {
+        "title": "Passwort zurücksetzen",
+        "hint": "Gib den 6-stelligen Code aus der E-Mail an „{{email}}“ und dein neues Passwort ein.",
+        "form": {
+            "code": "Code",
+            "new_password": "Neues Passwort",
+            "confirm_new_password": "Neues Passwort wiederholen",
+            "show_password": "Passwort anzeigen",
+            "error_messages": {
+                "invalid_code": "Der Code besteht aus 6 Ziffern",
+                "invalid_password_length": "Mindestens 6 Zeichen erforderlich",
+                "invalid_password_whitespace": "Das Passwort darf keine Leerzeichen enthalten",
+                "passwords_mismatch": "Die Passwörter stimmen nicht überein"
+            }
+        },
+        "buttons": {
+            "submit": "Passwort ändern",
+            "resend": "Code erneut senden",
+            "cancel": "Abbrechen"
+        },
+        "loading": "Passwort wird geändert..."
     },
     "categories": {
         "title": "Kategorien bearbeiten",

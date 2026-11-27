@@ -5,7 +5,6 @@ import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AlertController, IonPopover, LoadingController, MenuController, ToastController } from '@ionic/angular';
 import { AlertService } from '../service/alert.service';
-import { ResetPasswordDto } from '../userprofile/model/reset-password-dto';
 import { EmailValidator } from '../Validator/email-validator';
 import { UserprofileService } from '../userprofile/service/userprofile.service';
 import { INIT_NUMBERS } from '../constants/default-values';
@@ -93,20 +92,13 @@ export class AuthPage implements OnInit {
         text: this.translate.instant('alerts.forgot_password.ok'),
         handler: (data) => {
           let email = data.email.trim();
-          const resetDto: ResetPasswordDto = {email: email};
           if (EmailValidator.isNotValid(email)) {
             let header = this.translate.instant('alerts.forgot_password.error_message.header');
             let message = this.translate.instant('alerts.forgot_password.error_message.message');
             this.alertService.showErrorAlert(header, message);
             return
           }
-          this.loadingCtrl.create({
-            message: this.translate.instant('alerts.forgot_password.loading'),
-          }).then(loadingEl => {
-            loadingEl.present();
-            this.userProfileService.resetPassword(resetDto);
-            loadingEl.dismiss();
-          })
+          this.requestPasswordReset(email);
         }
       }],
       inputs: [
@@ -123,6 +115,24 @@ export class AuthPage implements OnInit {
       const inputField = document.querySelector("ion-alert input") as HTMLElement;
       if (inputField) inputField.focus();
     }));
+  }
+
+  /**
+   * Passwort-Reset Schritt 1 (DIV-121): Code anfordern; die Ladeanzeige bleibt bis zur Antwort (auch bei Fehlern, die
+   * der Service als Hinweis zeigt), danach der Hinweis, dass ein Code unterwegs ist (falls das Konto existiert).
+   */
+  async requestPasswordReset(email: string) {
+    const loadingEl = await this.loadingCtrl.create({
+      message: this.translate.instant('alerts.forgot_password.loading'),
+    });
+    await loadingEl.present();
+    this.userProfileService.requestPasswordReset(email,
+      () => {
+        let header = this.translate.instant('alerts.reset_password.code_sent.header');
+        let message = this.translate.instant('alerts.reset_password.code_sent.message', { email });
+        this.alertService.showErrorAlert(header, message);
+      },
+      () => loadingEl.dismiss());
   }
 
   onSwitchAuthMode() {

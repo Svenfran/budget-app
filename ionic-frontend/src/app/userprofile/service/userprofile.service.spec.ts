@@ -254,54 +254,124 @@ describe('UserprofileService', () => {
     });
   });
 
-  describe('resetPassword', () => {
-    const dto = { email: 'anna@example.com' };
+  // Passwort-Reset in zwei Schritten (DIV-121): Hinweise nur nach Code bzw. Status, onDone auf jedem Ausgang genau einmal
+  const resetApi = `${environment.apiBaseUrl}/api/auth/password-reset`;
+  const tooManyRequests = (retryAfter?: string) => ({
+    status: 429, statusText: 'Too Many Requests', headers: (retryAfter ? { 'Retry-After': retryAfter } : {}) as Record<string, string>,
+  });
 
-    it('bestätigt das Zurücksetzen mit einem Hinweis', () => {
-      service.resetPassword(dto);
-      const req = http.expectOne(`${api}/password-reset`);
-      expect(req.request.method).toBe('PUT');
-      expect(req.request.body).toEqual(dto);
-      req.flush(null);
+  describe('requestPasswordReset', () => {
+    let onSuccess: jasmine.Spy;
+    let onDone: jasmine.Spy;
 
-      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
-        'alerts.reset_password.success.header', 'alerts.reset_password.success.message');
-      expect(instant).toHaveBeenCalledWith('alerts.reset_password.success.message', { email: 'anna@example.com' });
+    beforeEach(() => {
+      onSuccess = jasmine.createSpy('onSuccess');
+      onDone = jasmine.createSpy('onDone');
+    });
+
+    it('sendet POST mit der E-Mail an /request; bei 202 onSuccess und onDone, kein Hinweis', () => {
+      service.requestPasswordReset('anna@example.com', onSuccess, onDone);
+      const req = http.expectOne(`${resetApi}/request`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ email: 'anna@example.com' });
+      expect(onDone).not.toHaveBeenCalled();
+      req.flush(null, { status: 202, statusText: 'Accepted' });
+
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(alerts.showErrorAlert).not.toHaveBeenCalled();
     });
 
     [
-      {
-        name: 'unbekannte E-Mail', status: 404, body: coded('USER_NOT_FOUND', 'User with email anna@example.com not found'), key: 'error_email_not_exists',
-        params: { email: 'anna@example.com' },
-      },
-      { name: 'ungültige E-Mail', status: 400, body: coded('INVALID_EMAIL', 'Invalid Email'), key: 'error_invalid_email', params: undefined },
+      { name: 'ungültige E-Mail', status: 400, body: coded('INVALID_EMAIL', 'Invalid Email'), headers: {}, key: 'error_invalid_email', params: undefined },
+      { name: '429 mit Retry-After 120', ...tooManyRequests('120'), body: coded('TOO_MANY_PASSWORD_RESET_ATTEMPTS', 'Too many password reset attempts'), key: 'error_too_many_requests_wait', params: { minutes: 2 } },
+      { name: '429 ohne Retry-After', ...tooManyRequests(), body: 'Too many password reset attempts', key: 'error_too_many_requests', params: undefined },
+      { name: 'Serverfehler', status: 500, statusText: 'Server Error', headers: {}, body: 'Server error', key: 'error_generic', params: undefined },
     ].forEach(c => {
-      it(`zeigt bei einem Fehler (${c.name}) den passenden Hinweis`, () => {
-        service.resetPassword(dto);
-        http.expectOne(`${api}/password-reset`).flush(c.body, { status: c.status, statusText: 'Error' });
+      it(`zeigt bei ${c.name} den passenden Hinweis, kein onSuccess, onDone einmal`, () => {
+        service.requestPasswordReset('anna@example.com', onSuccess, onDone);
+        http.expectOne(`${resetApi}/request`).flush(c.body, { status: c.status, statusText: 'Error', headers: c.headers });
 
         expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
           `alerts.reset_password.${c.key}.header`, `alerts.reset_password.${c.key}.message`);
-        if (c.params) {
-          expect(instant).toHaveBeenCalledWith(`alerts.reset_password.${c.key}.message`, c.params);
-        }
+        expect(instant).toHaveBeenCalledWith(`alerts.reset_password.${c.key}.message`, c.params);
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledTimes(1);
       });
     });
 
     withoutCode.forEach(c => {
-      it(`zeigt bei ${c.name} keinen Hinweis`, () => {
-        service.resetPassword(dto);
-        c.fail(http.expectOne(`${api}/password-reset`), 'User with email anna@example.com not found');
+      it(`zeigt bei ${c.name} den allgemeinen Hinweis, onDone einmal`, () => {
+        service.requestPasswordReset('anna@example.com', onSuccess, onDone);
+        c.fail(http.expectOne(`${resetApi}/request`), 'Bad request');
 
-        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+          'alerts.reset_password.error_generic.header', 'alerts.reset_password.error_generic.message');
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('zeigt bei einem anderen Fehler keinen Hinweis', () => {
-      service.resetPassword(dto);
-      http.expectOne(`${api}/password-reset`).flush('Server error', serverError);
+    it('funktioniert ohne onDone', () => {
+      service.requestPasswordReset('anna@example.com', onSuccess);
+      http.expectOne(`${resetApi}/request`).flush(null, { status: 202, statusText: 'Accepted' });
 
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('confirmPasswordReset', () => {
+    const dto = { email: 'anna@example.com', code: '042917', newPassword: 'neues-passwort' };
+    let onSuccess: jasmine.Spy;
+    let onDone: jasmine.Spy;
+
+    beforeEach(() => {
+      onSuccess = jasmine.createSpy('onSuccess');
+      onDone = jasmine.createSpy('onDone');
+    });
+
+    it('sendet POST mit E-Mail, Code und neuem Passwort an /confirm; bei 204 onSuccess und onDone, kein Hinweis', () => {
+      service.confirmPasswordReset(dto, onSuccess, onDone);
+      const req = http.expectOne(`${resetApi}/confirm`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(dto);
+      req.flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledTimes(1);
       expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+    });
+
+    [
+      { name: 'ungültiger Code', status: 400, headers: {}, body: coded('PASSWORD_RESET_CODE_INVALID', 'Invalid or expired password reset code'), key: 'error_code_invalid', params: undefined },
+      { name: 'ungültige E-Mail', status: 400, headers: {}, body: coded('INVALID_EMAIL', 'Invalid Email'), key: 'error_invalid_email', params: undefined },
+      { name: 'gesperrter Code (429, Retry-After 840)', ...tooManyRequests('840'), body: coded('TOO_MANY_PASSWORD_RESET_ATTEMPTS', 'Too many password reset attempts'), key: 'error_too_many_attempts_wait', params: { minutes: 14 } },
+      { name: '429 ohne Retry-After', ...tooManyRequests(), body: 'Too many password reset attempts', key: 'error_too_many_attempts', params: undefined },
+      { name: 'ungültiges Passwort (Code nicht ausgewertet)', status: 400, headers: {}, body: coded('INVALID_PASSWORD', 'Invalid password'), key: 'error_generic', params: undefined },
+      { name: 'Serverfehler', status: 500, headers: {}, body: 'Server error', key: 'error_generic', params: undefined },
+    ].forEach(c => {
+      it(`zeigt bei ${c.name} den passenden Hinweis, kein onSuccess, onDone einmal`, () => {
+        service.confirmPasswordReset(dto, onSuccess, onDone);
+        http.expectOne(`${resetApi}/confirm`).flush(c.body, { status: c.status, statusText: 'Error', headers: c.headers });
+
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+          `alerts.reset_password.${c.key}.header`, `alerts.reset_password.${c.key}.message`);
+        expect(instant).toHaveBeenCalledWith(`alerts.reset_password.${c.key}.message`, c.params);
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    withoutCode.forEach(c => {
+      it(`zeigt bei ${c.name} den allgemeinen Hinweis, onDone einmal`, () => {
+        service.confirmPasswordReset(dto, onSuccess, onDone);
+        c.fail(http.expectOne(`${resetApi}/confirm`), 'Invalid or expired password reset code');
+
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+          'alerts.reset_password.error_generic.header', 'alerts.reset_password.error_generic.message');
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
