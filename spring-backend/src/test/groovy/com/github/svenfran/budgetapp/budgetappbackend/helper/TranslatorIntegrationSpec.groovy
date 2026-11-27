@@ -20,12 +20,13 @@ class TranslatorIntegrationSpec extends IntegrationSpec {
         message == expectedMessage
 
         where:
-        key                             | args       | locale           || expectedMessage
-        "email.reset.password.subject"  | []         | Locale.GERMAN    || "Divvy - Dein temporäres Passwort"
-        "email.reset.password.subject"  | []         | Locale.ENGLISH   || "Divvy - Your temporary password"
-        "email.reset.password.subject"  | []         | new Locale("es") || "Divvy - Su contraseña temporal"
-        "email.reset.password.greeting" | ["Max"]    | Locale.GERMAN    || "Hallo Max,"
-        "email.reset.password.greeting" | ["John"]   | Locale.ENGLISH   || "Hello John,"
-        "email.reset.password.greeting" | ["Carlos"] | new Locale("es") || "Hola Carlos,"
+        key                          | args       | locale           || expectedMessage
+        "email.reset.code.subject"   | []         | Locale.GERMAN    || "Divvy - Dein Code zum Zurücksetzen des Passworts"
+        "email.reset.code.subject"   | []         | Locale.ENGLISH   || "Divvy - Your code to reset your password"
+        "email.reset.code.subject"   | []         | new Locale("es") || "Divvy - Su código para restablecer la contraseña"
+        "email.reset.code.greeting"  | ["Max"]    | Locale.GERMAN    || "Hallo Max,"
+        "email.reset.code.greeting"  | ["John"]   | Locale.ENGLISH   || "Hello John,"
+        "email.reset.code.greeting"  | ["Carlos"] | new Locale("es") || "Hola Carlos,"
+        "email.reset.code.validity"  | [15L]      | Locale.GERMAN    || "Gib ihn in der App zusammen mit deinem neuen Passwort ein. Der Code ist 15 Minuten gültig."
     }
 }

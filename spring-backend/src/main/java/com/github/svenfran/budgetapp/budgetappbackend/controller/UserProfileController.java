@@ -1,7 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.controller;
 
 import com.github.svenfran.budgetapp.budgetappbackend.dto.PasswordChangeDto;
-import com.github.svenfran.budgetapp.budgetappbackend.dto.PasswordResetDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.*;
 import com.github.svenfran.budgetapp.budgetappbackend.service.UserProfileService;
@@ -46,9 +45,13 @@ public class UserProfileController {
         return new ResponseEntity<>(HttpStatus.CREATED);
     }
 
+    /**
+     * DIV-121: stillgelegt – setzte ohne Bestätigung ein neues Passwort. Antwortet ohne jede Wirkung 410 (leerer Body);
+     * der Reset läuft über {@code /api/auth/password-reset/request|confirm}. Bleibt öffentlich, damit ältere Apps kein
+     * 401 mit Refresh-Versuch bekommen. Entfernen, sobald eine Mindest-App-Version erzwungen wird.
+     */
     @PutMapping("/userprofile/password-reset")
-    public ResponseEntity<Void> passwordReset(@Valid @RequestBody PasswordResetDto resetDto, BindingResult bindingResult) throws Exception {
-        userProfileService.passwordReset(resetDto.getEmail(), bindingResult);
-        return new ResponseEntity<>(HttpStatus.CREATED);
+    public ResponseEntity<Void> passwordReset() {
+        return ResponseEntity.status(HttpStatus.GONE).build();
     }
 }

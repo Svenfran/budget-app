@@ -44,20 +44,27 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * M7  userprofile.service.ts changeUserName         400  USER_NAME_ALREADY_EXISTS              'User with name <Name> already exists'     UserProfileControllerApiSpec
  * M8  userprofile.service.ts changeUserName         400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 UserProfileControllerApiSpec
  * M9  userprofile.service.ts changeUserEmail        400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  UserProfileControllerApiSpec
- * M10 userprofile.service.ts resetPassword          404  USER_NOT_FOUND                        'User with email <E-Mail> not found'       UserProfileControllerApiSpec
- * X1  userprofile.service.ts changeUserEmail/reset  400  INVALID_EMAIL                         'Invalid Email'                            UserProfile-/AuthenticationControllerApiSpec
+ * X1  userprofile.service.ts changeUserEmail, requestPasswordReset/confirmPasswordReset (DIV-121)
+ *                                                   400  INVALID_EMAIL                         'Invalid Email'                            UserProfile-/Authentication-/PasswordResetControllerApiSpec
  * X2  userprofile.service.ts changePassword         400  INCORRECT_PASSWORD                    'Incorrect password'                       UserProfileControllerApiSpec
  * X3  auth-error-message.ts Login/Registrierung     400  DEVICE_ID_REQUIRED                    'DeviceId is required'                     AuthenticationControllerApiSpec
  * S1  group.service.ts updateGroup (DIV-77)         409  CURRENCY_CHANGE_CONFIRMATION_REQUIRED 'Changing the currency of a group with bookings requires confirmation'  GroupControllerApiSpec
  * R1  auth-error-message.ts Login (DIV-64)         429  TOO_MANY_LOGIN_ATTEMPTS               'Too many login attempts'                  AuthenticationControllerApiSpec
+ * P1  userprofile.service.ts confirmPasswordReset   400  PASSWORD_RESET_CODE_INVALID           'Invalid or expired password reset code'   PasswordResetControllerApiSpec
+ * P2  userprofile.service.ts request/confirmPasswordReset (DIV-121)
+ *                                                   429  TOO_MANY_PASSWORD_RESET_ATTEMPTS      'Too many password reset attempts'         PasswordResetControllerApiSpec
  * U1  Interceptor (DIV-65, Frontend ab Phase 5)     401  UNAUTHENTICATED                       'Unauthenticated'                          AuthenticationControllerApiSpec
  * U2  AuthService.refresh (DIV-65, ab Phase 5)      401  REFRESH_TOKEN_INVALID                 'Invalid refresh token'                    AuthenticationControllerApiSpec
  * </pre>
  * M1 details.userId: die Partei, deren Mitgliedschaft das Datum nicht abdeckt (bei Ausgleichszahlungen Zahler vor
  * Empfänger). Seit DIV-109 kann das auch eine ehemalige Gegenpartei sein (Datum vor dem Beginn ihrer ersten
  * Mitgliedschaft). Fehlendes Datum: DATE_PURCHASED_REQUIRED (kein Mitgliedschaftshinweis).
- * R1: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header Retry-After
- * (per CORS freigegeben). Code und Text sind trotzdem gepinnt.
+ * R1/P2: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header
+ * Retry-After (per CORS freigegeben). Code und Text sind trotzdem gepinnt. P2 gilt für das Stundenlimit und für einen
+ * Reset-Code, der nach 5 Fehlversuchen gesperrt ist (Retry-After = Restlaufzeit des Codes).
+ * DIV-121: Der alte Reset (PUT /api/userprofile/password-reset, ehemals M10) ist stillgelegt und antwortet 410 ohne
+ * Body; ältere App-Versionen können keinen Reset mehr auslösen. INVALID_PASSWORD (neues Passwort verletzt die
+ * Passwortregel) wertet das Frontend nicht aus.
  * U1/U2: Das Frontend wertet den Status 401 aus (geschützter Request → Refresh + Retry; Refresh → Session beenden),
  * nicht Code oder Text; fachliche 403 lösen keinen Refresh aus. Login-Fehler bleiben 403 mit leerem Body (DIV-64).
  * Alle übrigen gemappten Exceptions haben ebenfalls einen Code (ApiErrorCode, RestResponseEntityExceptionHandlerSpec),

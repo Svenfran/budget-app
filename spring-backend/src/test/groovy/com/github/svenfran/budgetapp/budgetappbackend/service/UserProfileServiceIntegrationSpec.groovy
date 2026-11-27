@@ -11,6 +11,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.repository.CartTemplateRep
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.SettlementRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.ShoppingPurchaseRepository
+import com.github.svenfran.budgetapp.budgetappbackend.service.auth.PasswordResetResult
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.slf4j.Logger
@@ -19,7 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.validation.BeanPropertyBindingResult
-import org.springframework.validation.MapBindingResult
 
 import java.time.LocalDate
 
@@ -36,6 +36,14 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
     @Autowired CartRepository cartRepository
     @Autowired AuthSessionService authSessionService
     @Autowired PasswordEncoder passwordEncoder
+    @Autowired PasswordResetCodeService passwordResetCodeService
+
+    /** Bodies gesendeter Mails (Passwort-Reset liest den Code daraus). */
+    List<String> mails = []
+
+    def setup() {
+        emailSenderService.sendEmail(*_) >> { String to, String body, String subject -> mails << body }
+    }
 
     def "Konto löschen als Owner löst delete-group für die eigene Gruppe mit den aktiven Mitgliedern aus"() {
         given:
@@ -269,8 +277,10 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
         switch (aktion) {
             case 'Passwort ändern' -> userProfileService.changePassword(new PasswordChangeDto(userId, 'alt', 'neu'))
             case 'Passwort-Reset' -> {
-                def dto = [email: 'anna@example.de']
-                userProfileService.passwordReset('anna@example.de', new MapBindingResult(dto, 'dto'))
+                // zweistufig (DIV-121): Code anfordern, aus der gemockten Mail lesen, bestätigen
+                passwordResetCodeService.issueCode('anna@example.de')
+                def code = (mails.last() =~ /<b>(\d{6})<\/b>/)[0][1]
+                assert passwordResetCodeService.confirm('anna@example.de', code, 'neues-passwort') instanceof PasswordResetResult.Success
             }
             case 'E-Mail ändern' -> {
                 def dto = new UserDto(id: userId, userEmail: 'anna.neu@example.de')
