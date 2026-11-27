@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.core.userdetails.User as SpringUser
 import org.springframework.test.web.servlet.request.RequestPostProcessor
 
@@ -69,6 +70,7 @@ class AuthenticationControllerApiSpec extends IntegrationSpec implements ApiRequ
     @Autowired ObjectMapper objectMapper
     @Autowired JwtService jwtService
     @Autowired AuthSessionService authSessionService
+    @Autowired PasswordEncoder passwordEncoder
     @Value('${secret_key}') String secretKey
 
     def "Registrierung speichert die E-Mail normalisiert und liefert sie so zurück"() {
@@ -631,6 +633,48 @@ class AuthenticationControllerApiSpec extends IntegrationSpec implements ApiRequ
         'Registrierung ohne DeviceId (X3)' | '/api/auth/register'     | 'moritz' | 'moritz@example.de' | FEHLT    || 'DEVICE_ID_REQUIRED'       | 'DeviceId is required'
         'Login ohne DeviceId (X3)'         | '/api/auth/authenticate' | null     | 'max@example.de'    | FEHLT    || 'DEVICE_ID_REQUIRED'       | 'DeviceId is required'
         'ungültige E-Mail (X1)'            | '/api/auth/register'     | 'moritz' | 'keine-email'       | DEVICE   || 'INVALID_EMAIL'            | 'Invalid Email'
+    }
+
+    def "Registrierung mit ungültigem Passwort (#fall), X-Error-Format #header: 400 #erwartet, kein Nutzer, keine Session (DIV-121)"() {
+        given:
+        def body = [name: 'moritz', email: 'moritz@example.de', deviceId: DEVICE] + (passwort.is(FEHLT) ? [:] : [password: passwort])
+        LOG.info('Szenario: Registrierung moritz@example.de mit ungültigem Passwort ({})', fall)
+
+        when:
+        def request = post('/api/auth/register')
+        if (header) {
+            request.header('X-Error-Format', header)
+        }
+        def response = send(request, body: body)
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == 400
+        header ? json(response).code == 'INVALID_PASSWORD' : response.contentAsString == 'Invalid password'
+        userRepository.findByEmail('moritz@example.de').empty
+        entityManager.createQuery('select count(s) from AuthSession s where s.user.email = :e', Long)
+                .setParameter('e', 'moritz@example.de').singleResult == 0L
+
+        where:
+        fall              | passwort     | header || erwartet
+        '5 Zeichen'       | 'abcde'      | null   || "'Invalid password' (Legacy)"
+        '5 Zeichen'       | 'abcde'      | 'json' || 'INVALID_PASSWORD'
+        'mit Leerzeichen' | 'geheim 123' | 'json' || 'INVALID_PASSWORD'
+        'leer'            | ''           | 'json' || 'INVALID_PASSWORD'
+        'fehlt'           | FEHLT        | 'json' || 'INVALID_PASSWORD'
+    }
+
+    def "Login mit einem bestehenden Passwort, das die neue Regel verletzt, funktioniert weiterhin (DIV-121)"() {
+        given:
+        def alt = fixtures.user(email: 'alt@example.de', password: passwordEncoder.encode('abc'))
+        LOG.info('Szenario: Nutzer {} mit Bestandspasswort abc (3 Zeichen) meldet sich an', alt.id)
+
+        when:
+        def response = send(post('/api/auth/authenticate'), body: [email: 'alt@example.de', password: 'abc', deviceId: DEVICE])
+        LOG.info('Antwort: {}', response.status)
+
+        then:
+        response.status == 200
     }
 
     def "CORS-Preflight der App erlaubt den Header X-Error-Format"() {

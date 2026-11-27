@@ -210,11 +210,13 @@ public class UserProfileService {
     }
 
     @Transactional
-    public void changePassword(PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException {
+    public void changePassword(PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException, InvalidPasswordException {
         var userPwChange = lockUser(passwordChangeDto.getUserId());
         var userAuth = dataLoaderService.getAuthenticatedUser();
         verificationService.verifyIsAuthenticatedUser(userPwChange, userAuth);
         verificationService.verifyIsCorrectPassword(userPwChange, passwordChangeDto.getOldPassword());
+        // Nach der Prüfung des alten Passworts: ein falsches altes Passwort bleibt INCORRECT_PASSWORD (DIV-121, X2)
+        verificationService.verifyNewPasswordIsValid(passwordChangeDto.getNewPassword());
         userPwChange.setPassword(passwordEncoder.encode(passwordChangeDto.getNewPassword()));
         userRepository.save(userPwChange);
         authSessionService.revokeAllSessions(userPwChange, SessionRevokeReason.PASSWORD_CHANGED);

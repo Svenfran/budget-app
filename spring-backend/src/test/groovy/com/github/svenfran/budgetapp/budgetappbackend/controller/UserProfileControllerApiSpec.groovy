@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * DIV-22: E-Mail ändern unabhängig von Groß-/Kleinschreibung und Leerzeichen.
  * DIV-121: der alte Reset-Endpunkt ist stillgelegt (410, ohne Wirkung); der neue Ablauf: PasswordResetControllerApiSpec.
+ * Neues Passwort beim Wechsel unterliegt der Passwortregel (INVALID_PASSWORD); ein falsches altes Passwort bleibt X2.
  * Enthält auch Fälle des Fehlercode-Vertrags mit Legacy-Text-Pins (Liste: {@link CartControllerApiSpec}).
  */
 class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequests {
@@ -204,6 +205,50 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         response.status == 400
         // Frontend vergleicht exakt (=== in userprofile.service.ts)
         response.contentAsString == 'Incorrect password'
+    }
+
+    def "Passwortwechsel mit ungültigem neuen Passwort, X-Error-Format #header: 400 #erwartet, nichts geändert (DIV-121)"() {
+        given:
+        def anna = fixtures.user(password: passwordEncoder.encode('alt-passwort'))
+        def sessionId = authSessionService.createSession(anna, 'device-1').sessionId()
+        flushAndClear()
+        def hashVorher = userRepository.findById(anna.id).orElseThrow().password
+        LOG.info('Szenario: User {} mit Session {} wechselt auf das Passwort "abcde"', anna.id, sessionId)
+
+        when:
+        def request = put('/api/userprofile/update-password')
+        if (header) {
+            request.header('X-Error-Format', header)
+        }
+        def response = send(request, user: anna, body: [userId: anna.id, oldPassword: 'alt-passwort', newPassword: 'abcde'])
+        flushAndClear()
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == 400
+        header ? json(response).code == 'INVALID_PASSWORD' : response.contentAsString == 'Invalid password'
+        userRepository.findById(anna.id).orElseThrow().password == hashVorher
+        entityManager.find(AuthSession, sessionId).revokedAt == null
+
+        where:
+        header || erwartet
+        null   || "'Invalid password' (Legacy)"
+        'json' || 'INVALID_PASSWORD'
+    }
+
+    def "Passwortwechsel mit gültigem neuen Passwort: 201 (DIV-121, Regel erfüllt)"() {
+        given:
+        def anna = fixtures.user(password: passwordEncoder.encode('alt-passwort'))
+        LOG.info('Szenario: User {} wechselt auf ein gültiges Passwort', anna.id)
+
+        when:
+        def response = updatePassword(anna, 'alt-passwort', 'neues-passwort')
+        flushAndClear()
+        LOG.info('Antwort: {}', response.status)
+
+        then:
+        response.status == 201
+        passwordEncoder.matches('neues-passwort', userRepository.findById(anna.id).orElseThrow().password)
     }
 
     def "Mit X-Error-Format json: #fall -> #status mit Code #code und bisherigem Text"() {

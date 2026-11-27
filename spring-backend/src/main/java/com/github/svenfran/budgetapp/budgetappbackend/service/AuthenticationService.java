@@ -7,6 +7,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.dto.RefreshRequest;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RegisterRequest;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidEmailException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidPasswordException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidRefreshTokenException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MissingDeviceIdException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserAlreadyExistException;
@@ -60,9 +61,11 @@ public class AuthenticationService {
     }
 
     @Transactional
-    public AuthenticationResponse register(RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameAlreadyExistsException, MissingDeviceIdException {
+    public AuthenticationResponse register(RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameAlreadyExistsException, MissingDeviceIdException, InvalidPasswordException {
         verificationService.verifyEmailIsValid(bindingResult, "email");
         verificationService.verifyDeviceIdIsPresent(bindingResult);
+        // Passwortregel wie im Formular der App, auch für direkte API-Aufrufe (DIV-121)
+        verificationService.verifyNewPasswordIsValid(request.getPassword());
         verificationService.verifyEmailNotExists(request.getEmail());
         // Umgebende Leerzeichen nicht mitspeichern (das Frontend trimmt auch, der Server verlässt sich nicht darauf)
         var userName = request.getName() == null ? null : request.getName().trim();

@@ -1,6 +1,8 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.dto.AuthenticationRequest
+import com.github.svenfran.budgetapp.budgetappbackend.dto.RegisterRequest
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidPasswordException
 import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.springframework.security.authentication.AuthenticationManager
@@ -11,6 +13,7 @@ import org.springframework.validation.BeanPropertyBindingResult
 import spock.lang.Specification
 
 /**
+ * Registrierung prüft die Passwortregel vor jedem Schreibzugriff (DIV-121).
  * Login unter Nutzersperre (DIV-65, B13): Reihenfolge Sperre → Passwortprüfung → Session und der Timing-Schutz bei
  * unbekannter E-Mail (die Prüfung läuft trotzdem, keine Session). Ohne Zeitmessung: geprüft werden die Aufrufe.
  */
@@ -22,6 +25,25 @@ class AuthenticationServiceSpec extends Specification {
     def service = new AuthenticationService(userRepository, Mock(PasswordEncoder), Mock(JwtService), authManager,
             new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)),
             Mock(GroupService), authSessionService)
+
+    def "Registrierung mit ungültigem Passwort (#fall): abgelehnt, bevor etwas gespeichert oder eine Session angelegt wird (DIV-121)"() {
+        given:
+        def request = new RegisterRequest('max', 'max@example.de', passwort, 'device-1')
+
+        when:
+        service.register(request, new BeanPropertyBindingResult(request, 'request'))
+
+        then:
+        thrown(InvalidPasswordException)
+        0 * userRepository.save(_)
+        0 * authSessionService._
+
+        where:
+        fall              | passwort
+        'null'            | null
+        '5 Zeichen'       | 'abcde'
+        'mit Leerzeichen' | 'geheim 123'
+    }
 
     def "Unbekannte E-Mail: Passwortprüfung läuft trotzdem genau einmal, danach BadCredentials und keine Session"() {
         given:

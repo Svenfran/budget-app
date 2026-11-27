@@ -40,7 +40,7 @@ public class UserProfileController {
     }
 
     @PutMapping("/userprofile/update-password")
-    public ResponseEntity<Void> changePassword(@RequestBody PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException {
+    public ResponseEntity<Void> changePassword(@RequestBody PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException, InvalidPasswordException {
         userProfileService.changePassword(passwordChangeDto);
         return new ResponseEntity<>(HttpStatus.CREATED);
     }
