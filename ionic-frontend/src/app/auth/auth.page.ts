@@ -3,7 +3,7 @@ import { Observable, TimeoutError } from 'rxjs';
 import { AuthResponseData, AuthService, SessionEndedError } from './auth.service';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { AlertController, IonPopover, LoadingController, MenuController, ToastController } from '@ionic/angular';
+import { AlertController, IonPopover, LoadingController, MenuController, ModalController, ToastController } from '@ionic/angular';
 import { AlertService } from '../service/alert.service';
 import { EmailValidator } from '../Validator/email-validator';
 import { UserprofileService } from '../userprofile/service/userprofile.service';
@@ -12,6 +12,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { StorageService } from '../service/storage.service';
 import { authErrorMessage } from './auth-error-message';
+import { PasswordResetModalComponent, PasswordResetModalResult } from './password-reset-modal/password-reset-modal.component';
 
 @Component({
   selector: 'app-auth',
@@ -46,7 +47,8 @@ export class AuthPage implements OnInit {
     private userProfileService: UserprofileService,
     private translate: TranslateService,
     private langService: LanguageService,
-    private storageService: StorageService
+    private storageService: StorageService,
+    private modalCtrl: ModalController
   ) { }
 
   ngOnInit() {
@@ -119,7 +121,7 @@ export class AuthPage implements OnInit {
 
   /**
    * Passwort-Reset Schritt 1 (DIV-121): Code anfordern; die Ladeanzeige bleibt bis zur Antwort (auch bei Fehlern, die
-   * der Service als Hinweis zeigt), danach der Hinweis, dass ein Code unterwegs ist (falls das Konto existiert).
+   * der Service als Hinweis zeigt), danach öffnet sich das Modal für Schritt 2.
    */
   async requestPasswordReset(email: string) {
     const loadingEl = await this.loadingCtrl.create({
@@ -127,12 +129,33 @@ export class AuthPage implements OnInit {
     });
     await loadingEl.present();
     this.userProfileService.requestPasswordReset(email,
-      () => {
-        let header = this.translate.instant('alerts.reset_password.code_sent.header');
-        let message = this.translate.instant('alerts.reset_password.code_sent.message', { email });
-        this.alertService.showErrorAlert(header, message);
-      },
+      () => this.openPasswordResetModal(email),
       () => loadingEl.dismiss());
+  }
+
+  /**
+   * Passwort-Reset Schritt 2 (DIV-121): Modal für Code und neues Passwort. Nach Erfolg steht die E-Mail im
+   * Login-Formular (Passwortfeld leer) und ein Hinweis fordert zur Anmeldung auf; ein Abbruch ändert nichts.
+   */
+  async openPasswordResetModal(email: string) {
+    const modal = await this.modalCtrl.create({
+      component: PasswordResetModalComponent,
+      componentProps: { email },
+      cssClass: 'password-reset-modal',
+      backdropDismiss: false,
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss<PasswordResetModalResult>();
+    if (!data?.success) {
+      return;
+    }
+    if (!this.isLogin) {
+      this.onSwitchAuthMode();
+    }
+    this.form.patchValue({ userEmail: email, password: '' });
+    let header = this.translate.instant('alerts.reset_password.success.header');
+    let message = this.translate.instant('alerts.reset_password.success.message');
+    this.alertService.showErrorAlert(header, message);
   }
 
   onSwitchAuthMode() {

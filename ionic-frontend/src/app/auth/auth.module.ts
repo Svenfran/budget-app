@@ -8,6 +8,7 @@ import { AuthPageRoutingModule } from './auth-routing.module';
 
 import { AuthPage } from './auth.page';
 import { TranslateModule } from '@ngx-translate/core';
+import { PasswordResetModalComponent } from './password-reset-modal/password-reset-modal.component';
 
 @NgModule({
   imports: [
@@ -18,6 +19,6 @@ import { TranslateModule } from '@ngx-translate/core';
     AuthPageRoutingModule,
     TranslateModule
   ],
-  declarations: [AuthPage]
+  declarations: [AuthPage, PasswordResetModalComponent]
 })
 export class AuthPageModule {}

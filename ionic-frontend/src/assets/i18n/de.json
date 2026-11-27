@@ -520,8 +520,7 @@
             "submit": "Passwort ändern",
             "resend": "Code erneut senden",
             "cancel": "Abbrechen"
-        },
-        "loading": "Passwort wird geändert..."
+        }
     },
     "categories": {
         "title": "Kategorien bearbeiten",

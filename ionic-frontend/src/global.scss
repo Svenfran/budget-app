@@ -86,6 +86,16 @@ ion-modal {
 // Bottom Sheets (Export DIV-68, Einkaufsvorschläge DIV-69): Ausnahme von der transparenten Overlay-Regel oben
 @import "./theme/bottom-sheet.scss";
 
+// Passwort-Reset (DIV-121): Vollbild-Modal mit Formular, deckend wie eine Seite statt der transparenten Overlay-Regel
+// oben; den Abstand oben bestimmt das `ion-padding` der Komponente, nicht die 20vh der zentrierten Dialoge.
+ion-modal.password-reset-modal {
+  --background: var(--ion-background-color, #fff);
+
+  ion-content {
+    --background: var(--ion-background-color, #fff);
+  }
+}
+
 // Datums-Picker (ion-modal mit ion-datetime, Klasse `date-picker-modal`; DIV-71): Der transparente, vollflächige
 // Modal-Inhalt (Regel oben) liegt über dem Backdrop, ein Tipp neben den Kalender schloss deshalb nicht. Der Inhalt
 // lässt Tipps jetzt durch, nur der Kalender nimmt sie an: ein Tipp daneben trifft den Backdrop und schließt den Picker

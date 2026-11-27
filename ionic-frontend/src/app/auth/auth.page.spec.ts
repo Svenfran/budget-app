@@ -3,7 +3,7 @@ import { HttpTestingController, TestRequest } from '@angular/common/http/testing
 import { fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { IonicModule, LoadingController } from '@ionic/angular';
+import { IonicModule, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { throwError, TimeoutError } from 'rxjs';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
@@ -12,6 +12,7 @@ import { LanguageService } from '../service/language.service';
 import { StorageService } from '../service/storage.service';
 import { AuthPage } from './auth.page';
 import { AuthService, SessionEndedError } from './auth.service';
+import { PasswordResetModalComponent } from './password-reset-modal/password-reset-modal.component';
 import { environment } from 'src/environments/environment';
 
 // Fehlerzweig von authenticate(): welcher Alert erscheint (Texte per i18n-Key, TranslateService ohne Loader)
@@ -121,6 +122,10 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
   let alerts: jasmine.SpyObj<AlertService>;
   let http: HttpTestingController;
   let loading: jasmine.SpyObj<HTMLIonLoadingElement>;
+  let modal: jasmine.SpyObj<HTMLIonModalElement>;
+  let modalCreate: jasmine.Spy;
+  /** Ergebnis, mit dem das Reset-Modal schließt (undefined = Abbruch). */
+  let modalResult: { success: boolean } | undefined;
   const requestUrl = `${environment.apiBaseUrl}/api/auth/password-reset/request`;
 
   beforeEach(() => {
@@ -128,6 +133,11 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
     loading = jasmine.createSpyObj<HTMLIonLoadingElement>('Loading', ['present', 'dismiss']);
     loading.present.and.resolveTo();
     loading.dismiss.and.resolveTo(true);
+    modalResult = undefined;
+    modal = jasmine.createSpyObj<HTMLIonModalElement>('Modal', ['present', 'onWillDismiss']);
+    modal.present.and.resolveTo();
+    modal.onWillDismiss.and.callFake(() => Promise.resolve({ data: modalResult, role: undefined }) as never);
+    modalCreate = jasmine.createSpy('create').and.resolveTo(modal);
     TestBed.configureTestingModule({
       declarations: [AuthPage],
       imports: [IonicModule.forRoot(), ReactiveFormsModule, TranslateModule],
@@ -137,10 +147,12 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
         { provide: AlertService, useValue: alerts },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: LoadingController, useValue: { create: () => Promise.resolve(loading) } },
+        { provide: ModalController, useValue: { create: modalCreate } },
         { provide: LanguageService, useValue: { currentLang: 'de', setLanguage: () => undefined } },
       ],
     });
     page = TestBed.createComponent(AuthPage).componentInstance;
+    page.ngOnInit(); // Login-Formular
     http = TestBed.inject(HttpTestingController);
   });
 
@@ -155,15 +167,42 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
     return req;
   }
 
-  it('202: Ladeanzeige bis zur Antwort, danach Hinweis „Code gesendet“ mit der Adresse', fakeAsync(() => {
-    const instant = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
-
+  it('202: Ladeanzeige bis zur Antwort, danach das Reset-Modal mit der Adresse', fakeAsync(() => {
     anfordern().flush(null, { status: 202, statusText: 'Accepted' });
+    flushMicrotasks();
 
     expect(loading.dismiss).toHaveBeenCalledTimes(1);
+    expect(modalCreate).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+      component: PasswordResetModalComponent, componentProps: { email: 'anna@divvy.test' }, cssClass: 'password-reset-modal',
+    }));
+    expect(modal.present).toHaveBeenCalledTimes(1);
+  }));
+
+  it('Modal mit Erfolg geschlossen: E-Mail im Login-Formular, Passwortfeld leer, Hinweis zur Anmeldung', fakeAsync(() => {
+    modalResult = { success: true };
+    page.form.patchValue({ userEmail: 'alt@divvy.test', password: 'altes-pw' });
+    page.onSwitchAuthMode(); // Registrierung: nach dem Reset zurück zum Login
+
+    anfordern().flush(null, { status: 202, statusText: 'Accepted' });
+    flushMicrotasks();
+
+    expect(page.isLogin).toBeTrue();
+    expect(page.form.value.userEmail).toBe('anna@divvy.test');
+    expect(page.form.value.password).toBe('');
     expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
-      'alerts.reset_password.code_sent.header', 'alerts.reset_password.code_sent.message');
-    expect(instant).toHaveBeenCalledWith('alerts.reset_password.code_sent.message', { email: 'anna@divvy.test' });
+      'alerts.reset_password.success.header', 'alerts.reset_password.success.message');
+  }));
+
+  it('Modal abgebrochen: Login-Formular unverändert, kein Hinweis', fakeAsync(() => {
+    page.form.patchValue({ userEmail: 'alt@divvy.test', password: 'altes-pw' });
+
+    anfordern().flush(null, { status: 202, statusText: 'Accepted' });
+    flushMicrotasks();
+
+    expect(modal.present).toHaveBeenCalledTimes(1);
+    expect(page.form.value.userEmail).toBe('alt@divvy.test');
+    expect(page.form.value.password).toBe('altes-pw');
+    expect(alerts.showErrorAlert).not.toHaveBeenCalled();
   }));
 
   [
@@ -171,10 +210,11 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
     { name: '429 mit Retry-After', fail: (req: TestRequest) => req.flush('Too many password reset attempts', { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '600' } }), key: 'error_too_many_requests_wait' },
     { name: 'Status 0 (Netzwerk)', fail: (req: TestRequest) => req.error(new ProgressEvent('error')), key: 'error_generic' },
   ].forEach(c => {
-    it(`${c.name}: Ladeanzeige schließt, nur der Fehlerhinweis, kein „Code gesendet“`, fakeAsync(() => {
+    it(`${c.name}: Ladeanzeige schließt, nur der Fehlerhinweis, kein Modal`, fakeAsync(() => {
       c.fail(anfordern());
 
       expect(loading.dismiss).toHaveBeenCalledTimes(1);
+      expect(modalCreate).not.toHaveBeenCalled();
       expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
         `alerts.reset_password.${c.key}.header`, `alerts.reset_password.${c.key}.message`);
     }));
