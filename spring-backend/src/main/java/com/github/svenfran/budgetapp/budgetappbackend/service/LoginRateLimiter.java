@@ -121,7 +121,7 @@ public class LoginRateLimiter {
                 var count = repository.increment(scope, keyHash, now, threshold);
                 windows.put(scope, new LoginReservation.ReservedWindow(keyHash, count.windowStart()));
                 if (count.attempts() > limits.get(scope)) {
-                    exceeded.put(scope, retryAfterSeconds(count.windowStart(), now));
+                    exceeded.put(scope, retryAfterSeconds(count.windowStart().plus(window), now));
                 }
             }
             if (!exceeded.isEmpty()) {
@@ -195,9 +195,12 @@ public class LoginRateLimiter {
         return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
     }
 
-    /** Restlaufzeit des Fensters in ganzen Sekunden (aufgerundet, mindestens 1). */
-    private long retryAfterSeconds(LocalDateTime windowStart, LocalDateTime now) {
-        var remainingNanos = Duration.between(now, windowStart.plus(window)).toNanos();
+    /**
+     * Restzeit bis {@code until} in ganzen Sekunden (aufgerundet, mindestens 1) – Wert für {@code Retry-After}. Geteilt
+     * mit dem Passwort-Reset (DIV-121: Code-Sperre bis Ablauf des Codes).
+     */
+    static long retryAfterSeconds(LocalDateTime until, LocalDateTime now) {
+        var remainingNanos = Duration.between(now, until).toNanos();
         var seconds = (remainingNanos + 999_999_999L) / 1_000_000_000L;
         return Math.max(1, seconds);
     }

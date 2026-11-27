@@ -178,6 +178,20 @@ class LoginRateLimiterSpec extends Specification {
         e.retryAfterSeconds == 60
     }
 
+    def "Restzeit bis #fall: #erwartet s (aufgerundet, mindestens 1; geteilt mit der Reset-Code-Sperre, DIV-121)"() {
+        expect:
+        LoginRateLimiter.retryAfterSeconds(NOW + bis, NOW) == erwartet
+
+        where:
+        fall                                 | bis                                           || erwartet
+        'Ende eines 15-min-Fensters'         | Duration.ofMinutes(15)                        || 900
+        'Ende eines 1-h-Fensters'            | Duration.ofHours(1)                           || 3600
+        'Sekundenbruchteil wird aufgerundet' | Duration.ofSeconds(59) + Duration.ofMillis(1) || 60
+        'eine Nanosekunde'                   | Duration.ofNanos(1)                           || 1
+        'Ende genau jetzt'                   | Duration.ZERO                                 || 1
+        'Ende vorbei'                        | Duration.ofMinutes(-5)                        || 1
+    }
+
     def "Modus OBSERVE: Überschreitung wird zurückgerollt, aber nicht abgewiesen, die Reservierung ist leer"() {
         given:
         def limiter = limiter(mode: 'OBSERVE')

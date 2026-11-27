@@ -27,7 +27,8 @@ import java.util.HashSet;
  * Nutzers (DIV-65, E4): Sie sperren zuerst die Nutzerzeile (erster Zugriff auf die Entity, feste Reihenfolge Nutzer
  * vor Sessions) und widerrufen bzw. löschen die Sessions in derselben Transaktion. Ein paralleler Login wartet auf die
  * Sperre und prüft danach das neue Passwort bzw. findet die alte E-Mail nicht mehr - oder er war vorher fertig, dann
- * trifft der Widerruf auch seine Session.
+ * trifft der Widerruf auch seine Session. E-Mail-Änderung und Konto löschen verwerfen zusätzlich einen offenen
+ * Reset-Code (DIV-121).
  */
 @Service
 public class UserProfileService {
@@ -72,6 +73,8 @@ public class UserProfileService {
 
     private final AuthSessionService authSessionService;
 
+    private final PasswordResetCodeRepository passwordResetCodeRepository;
+
     public UserProfileService(UserRepository userRepository, DataLoaderService dataLoaderService,
                               GroupService groupService, CartRepository cartRepository, GroupRepository groupRepository,
                               CategoryRepository categoryRepository, ShoppingListRepository shoppingListRepository,
@@ -81,7 +84,8 @@ public class UserProfileService {
                               PasswordEncoder passwordEncoder, EmailSenderService senderService, VerificationService verificationService,
                               CartTemplateRepository cartTemplateRepository, NotificationService notificationService,
                               GroupMembershipHistoryRepository gmhRepository, Translator translator,
-                              Clock clock, AuthSessionService authSessionService) {
+                              Clock clock, AuthSessionService authSessionService,
+                              PasswordResetCodeRepository passwordResetCodeRepository) {
         this.userRepository = userRepository;
         this.dataLoaderService = dataLoaderService;
         this.groupService = groupService;
@@ -102,6 +106,7 @@ public class UserProfileService {
         this.translator = translator;
         this.clock = clock;
         this.authSessionService = authSessionService;
+        this.passwordResetCodeRepository = passwordResetCodeRepository;
     }
 
     @Transactional
@@ -123,6 +128,8 @@ public class UserProfileService {
         }
 
         authSessionService.deleteAllForUser(userDelete);
+        // Der Nutzer wird nur anonymisiert (Ersatzadresse vorhersagbar): ein offener Reset-Code darf nicht gültig bleiben (DIV-121)
+        passwordResetCodeRepository.deleteByUserId(userDelete.getId());
         anonymizeUser(userDelete);
     }
 
@@ -203,6 +210,8 @@ public class UserProfileService {
         userChange.setEmail(userDto.getUserEmail());
         var saved = userRepository.save(userChange);
         authSessionService.revokeAllSessions(saved, SessionRevokeReason.EMAIL_CHANGED);
+        // Ein an die alte Adresse gemailter Reset-Code belegt nicht den Besitz der neuen (DIV-121)
+        passwordResetCodeRepository.deleteByUserId(saved.getId());
         return new UserDto(saved, saved.getEmail());
     }
 

@@ -73,6 +73,8 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(SettlementCategoryNotAllowedException.class, ApiErrorCode.SETTLEMENT_CATEGORY_NOT_ALLOWED),
             entry(UnsupportedCurrencyException.class, ApiErrorCode.UNSUPPORTED_CURRENCY),
             entry(InvalidAmountException.class, ApiErrorCode.INVALID_AMOUNT),
+            entry(InvalidPasswordException.class, ApiErrorCode.INVALID_PASSWORD),
+            entry(InvalidPasswordResetCodeException.class, ApiErrorCode.PASSWORD_RESET_CODE_INVALID),
             entry(NotOwnerOfGroupException.class, ApiErrorCode.NOT_GROUP_OWNER),
             entry(MemberAlreadyExistsException.class, ApiErrorCode.MEMBER_ALREADY_EXISTS),
             entry(MemberEqualsOwnerException.class, ApiErrorCode.MEMBER_EQUALS_OWNER),
@@ -119,7 +121,9 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             InvalidSettlementPaymentException.class,
             SettlementCategoryNotAllowedException.class,
             UnsupportedCurrencyException.class,
-            InvalidAmountException.class
+            InvalidAmountException.class,
+            InvalidPasswordException.class,
+            InvalidPasswordResetCodeException.class
     })
     protected ResponseEntity<Object> handleBadRequest(Exception ex, WebRequest request) {
         return buildResponse(ex, HttpStatus.BAD_REQUEST, request);
@@ -168,10 +172,23 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
      */
     @ExceptionHandler(TooManyLoginAttemptsException.class)
     protected ResponseEntity<Object> handleTooManyLoginAttempts(TooManyLoginAttemptsException ex, WebRequest request) {
+        return tooManyRequests(ex, ex.getRetryAfterSeconds(), request);
+    }
+
+    /**
+     * Passwort-Reset (DIV-121): Code nach zu vielen Fehlversuchen gesperrt oder Reset-Rate-Limit überschritten – 429 mit
+     * Retry-After wie beim Login ({@code TOO_MANY_PASSWORD_RESET_ATTEMPTS} bzw. fester Text).
+     */
+    @ExceptionHandler(TooManyPasswordResetAttemptsException.class)
+    protected ResponseEntity<Object> handleTooManyPasswordResetAttempts(TooManyPasswordResetAttemptsException ex, WebRequest request) {
+        return tooManyRequests(ex, ex.getRetryAfterSeconds(), request);
+    }
+
+    private ResponseEntity<Object> tooManyRequests(Exception ex, long retryAfterSeconds, WebRequest request) {
         var response = buildResponse(ex, HttpStatus.TOO_MANY_REQUESTS, request);
         return ResponseEntity.status(response.getStatusCode())
                 .headers(response.getHeaders())
-                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds))
                 .body(response.getBody());
     }
 

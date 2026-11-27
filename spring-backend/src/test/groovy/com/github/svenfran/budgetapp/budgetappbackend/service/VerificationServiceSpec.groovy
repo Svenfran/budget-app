@@ -26,6 +26,45 @@ class VerificationServiceSpec extends Specification {
     def passwordEncoder = Mock(PasswordEncoder)
     def service = new VerificationService(passwordEncoder, userRepository)
 
+    def "Neues Passwort #fall wird abgelehnt (Passwortregel wie in der App, DIV-121)"() {
+        when:
+        service.verifyNewPasswordIsValid(passwort)
+
+        then:
+        def e = thrown(InvalidPasswordException)
+        e.message == 'Invalid password'
+
+        where:
+        fall                                     | passwort
+        'null'                                   | null
+        'leer'                                   | ''
+        'mit 5 Zeichen'                          | 'abcde'
+        'mit Leerzeichen'                        | 'abc def'
+        'mit Leerzeichen am Ende'                | 'abcdef '
+        'mit Tab'                                | 'abc\tdef'
+        'mit Zeilenumbruch'                      | 'abc\ndef'
+        'mit Vertical Tab'                       | 'abc\u000Bdef'
+        'mit geschütztem Leerzeichen U+00A0'     | 'abc def'
+        'mit BOM/ZWNBSP U+FEFF'                  | 'abc﻿def'
+        'mit Geviert-Leerzeichen U+2003'         | 'abc def'
+        'mit ideografischem Leerzeichen U+3000'  | 'abc　def'
+        'mit Zeilentrenner U+2028'               | 'abc def'
+    }
+
+    def "Neues Passwort #fall ist gültig"() {
+        when:
+        service.verifyNewPasswordIsValid(passwort)
+
+        then:
+        noExceptionThrown()
+
+        where:
+        fall                                                | passwort
+        'mit genau 6 Zeichen'                               | 'abcdef'
+        'mit Umlaut und Sonderzeichen'                      | 'äöü€!#'
+        'mit Zero Width Space U+200B (in JS kein \\s)'      | 'abc​def'
+    }
+
     def "Anderer Nutzer gilt nicht als angemeldeter Nutzer"() {
         given:
         def user = TestData.user(name: "User")

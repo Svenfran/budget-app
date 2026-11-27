@@ -15,11 +15,23 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils.toLocalDate;
 
 @Service
 public class VerificationService {
+
+    static final int MIN_PASSWORD_LENGTH = 6;
+
+    /**
+     * Leerraum wie {@code \s} in JavaScript (ECMAScript WhiteSpace + LineTerminator), nicht wie Javas {@code \s}
+     * (nur Leerzeichen, Tab, Zeilenumbrüche, Vertical Tab, Form Feed): zusätzlich u. a. U+00A0, U+FEFF und die
+     * Unicode-Leerzeichen (Zs). Javas {@code UNICODE_CHARACTER_CLASS} ist nicht identisch (ohne U+FEFF), daher die
+     * explizite Klasse. Die Escapes sind doppelt, damit erst der Regex-Parser sie auswertet.
+     */
+    private static final Pattern WHITESPACE = Pattern.compile(
+            "[\\t\\n\\x0B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]");
 
     private final PasswordEncoder passwordEncoder;
 
@@ -52,6 +64,17 @@ public class VerificationService {
     public void verifyEmailIsValid(BindingResult bindingResult, String emailField) throws InvalidEmailException {
         if (bindingResult.hasFieldErrors(emailField)) {
             throw new InvalidEmailException("Invalid Email");
+        }
+    }
+
+    /**
+     * Passwortregel für neue Passwörter (DIV-121): mindestens {@value #MIN_PASSWORD_LENGTH} Zeichen und kein Leerraum –
+     * dieselbe Regel wie die Formulare der App ({@code Validators.minLength(6)}, {@code pattern(/^\S*$/)}). Länge in
+     * UTF-16-Einheiten wie JavaScripts {@code length}. Bestehende Passwörter prüft der Login nicht.
+     */
+    public void verifyNewPasswordIsValid(String password) throws InvalidPasswordException {
+        if (password == null || password.length() < MIN_PASSWORD_LENGTH || WHITESPACE.matcher(password).find()) {
+            throw new InvalidPasswordException("Invalid password");
         }
     }
 

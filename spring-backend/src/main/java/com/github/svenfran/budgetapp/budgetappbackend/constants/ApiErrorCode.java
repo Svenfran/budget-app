@@ -37,6 +37,10 @@ public enum ApiErrorCode {
     SETTLEMENT_CATEGORY_NOT_ALLOWED,
     UNSUPPORTED_CURRENCY,
     INVALID_AMOUNT,
+    /** Neues Passwort verletzt die Passwortregel (DIV-121). */
+    INVALID_PASSWORD,
+    /** Reset-Code falsch, abgelaufen, verwendet oder ersetzt bzw. unbekannte Adresse (DIV-121); Grund nur im Log. */
+    PASSWORD_RESET_CODE_INVALID,
 
     // 401 (DIV-65)
     /** Geschützter Request ohne gültige Anmeldung (Access Token fehlt, abgelaufen oder Session beendet). */
@@ -60,5 +64,7 @@ public enum ApiErrorCode {
 
     // 429
     /** Login-Rate-Limit (DIV-64); die Restzeit steht im Header {@code Retry-After}. */
-    TOO_MANY_LOGIN_ATTEMPTS
+    TOO_MANY_LOGIN_ATTEMPTS,
+    /** Reset-Code gesperrt bzw. Reset-Rate-Limit (DIV-121); die Restzeit steht im Header {@code Retry-After}. */
+    TOO_MANY_PASSWORD_RESET_ATTEMPTS
 }

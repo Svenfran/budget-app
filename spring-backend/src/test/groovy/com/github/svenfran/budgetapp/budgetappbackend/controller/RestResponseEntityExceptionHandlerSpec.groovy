@@ -25,8 +25,8 @@ import static com.github.svenfran.budgetapp.budgetappbackend.constants.ApiErrorC
 class RestResponseEntityExceptionHandlerSpec extends Specification {
 
     /**
-     * Die fünf fachlichen Statushandler; handleDataIntegrityViolation, handleTooManyLoginAttempts, handleLoginFailure
-     * und geerbte Handler gehören nicht dazu.
+     * Die fünf fachlichen Statushandler; handleDataIntegrityViolation, handleTooManyLoginAttempts,
+     * handleTooManyPasswordResetAttempts, handleLoginFailure und geerbte Handler gehören nicht dazu.
      */
     static final List<String> STATUS_HANDLERS = ['handleNotFound', 'handleBadRequest', 'handleUnauthorized',
                                                  'handleForbidden', 'handleConflict']
@@ -41,7 +41,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 39
+        gemappt.size() == 41
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -80,6 +80,8 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         SettlementCategoryNotAllowedException            || SETTLEMENT_CATEGORY_NOT_ALLOWED
         UnsupportedCurrencyException                     || UNSUPPORTED_CURRENCY
         InvalidAmountException                           || INVALID_AMOUNT
+        InvalidPasswordException                         || INVALID_PASSWORD
+        InvalidPasswordResetCodeException                || PASSWORD_RESET_CODE_INVALID
         NotOwnerOfGroupException                         || NOT_GROUP_OWNER
         MemberAlreadyExistsException                     || MEMBER_ALREADY_EXISTS
         MemberEqualsOwnerException                       || MEMBER_EQUALS_OWNER
@@ -143,6 +145,22 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         format          | header || contentType                | body
         'Text (Legacy)' | null   || null                       | 'Too many login attempts'
         'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(TOO_MANY_LOGIN_ATTEMPTS, 'Too many login attempts', [:])
+    }
+
+    def "Passwort-Reset (DIV-121) mit X-Error-Format '#header': 429, Retry-After und Body #format"() {
+        when:
+        def response = handler.handleTooManyPasswordResetAttempts(new TooManyPasswordResetAttemptsException(812), request(header))
+
+        then:
+        response.statusCode == HttpStatus.TOO_MANY_REQUESTS
+        response.headers.getFirst('Retry-After') == '812'
+        response.headers.getContentType() == contentType
+        response.body == body
+
+        where:
+        format          | header || contentType                | body
+        'Text (Legacy)' | null   || null                       | 'Too many password reset attempts'
+        'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(TOO_MANY_PASSWORD_RESET_ATTEMPTS, 'Too many password reset attempts', [:])
     }
 
     def "Abgelehnter Refresh (DIV-65) mit X-Error-Format '#header': 401 und Body #format"() {
