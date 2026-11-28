@@ -1,4 +1,4 @@
-import { KeyboardOffset, offsetMinusViewportShift } from './keyboard-offset';
+import { KeyboardOffset, offsetMinusViewportShift, visibleAreaInsets } from './keyboard-offset';
 
 describe('KeyboardOffset', () => {
   const VIEWPORT = 800;
@@ -132,5 +132,42 @@ describe('offsetMinusViewportShift', () => {
     expect(offsetMinusViewportShift(358, 400)).toBe(0);
     expect(offsetMinusViewportShift(0, 50)).toBe(0);
     expect(offsetMinusViewportShift(358, -0.4)).toBe(358);
+  });
+});
+
+// DIV-121 Phase 7: Werte aus dem Geräte-Log (Samsung S22, Android 16, Edge-to-Edge): Fenster 832 hoch, Tastatur 358,
+// sichtbarer Bereich 473,6 hoch; manchmal schob die WebView ihn auf offsetTop 224,36 hoch.
+describe('visibleAreaInsets', () => {
+  /** Mitte des Bereichs, in dem der Alert zentriert wird (Layout-Koordinaten). */
+  const center = (layoutHeight: number, insets: { top: number; bottom: number }) =>
+    (insets.top + layoutHeight - insets.bottom) / 2;
+
+  it('Tastatur zu: keine Abstände', () => {
+    expect(visibleAreaInsets(832, 0, 832)).toEqual({ top: 0, bottom: 0 });
+  });
+
+  it('Edge-to-Edge, Tastatur offen, nicht verschoben: unten um den verdeckten Teil', () => {
+    const insets = visibleAreaInsets(832, 0, 473.6);
+
+    expect(insets.top).toBe(0);
+    expect(insets.bottom).toBeCloseTo(358.4, 5);
+    expect(center(832, insets)).toBeCloseTo(473.6 / 2, 5);
+  });
+
+  it('sichtbarer Bereich hochgeschoben (Regression): Alert in der Mitte des sichtbaren Bereichs, nicht darüber', () => {
+    const offsetTop = 224.35556030273438;
+    const insets = visibleAreaInsets(832, offsetTop, 473.6);
+
+    expect(insets.top).toBeCloseTo(offsetTop, 5);
+    expect(insets.bottom).toBeCloseTo(832 - offsetTop - 473.6, 5);
+    expect(center(832, insets)).toBeCloseTo(offsetTop + 473.6 / 2, 5);
+  });
+
+  it('adjustResize (Fenster selbst verkleinert): keine Abstände', () => {
+    expect(visibleAreaInsets(474, 0, 474)).toEqual({ top: 0, bottom: 0 });
+  });
+
+  it('nie negativ (Rundung)', () => {
+    expect(visibleAreaInsets(832, -0.4, 832.5)).toEqual({ top: 0, bottom: 0 });
   });
 });

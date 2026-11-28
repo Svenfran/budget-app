@@ -178,13 +178,16 @@ ion-modal.date-picker-modal ion-datetime {
   color: var(--ion-color-danger);
 }
 
-// Alerts im von der Tastatur freien Bereich zentrieren; --keyboard-offset setzt AppComponent.initKeyboardOffset().
+// Alerts im sichtbaren Bereich zentrieren (über der Tastatur): --alert-inset-top/-bottom setzt
+// AppComponent.initKeyboardOffset() direkt aus visualViewport (DIV-121, visibleAreaInsets in keyboard-offset.ts).
+// Ohne Animation: gleitet der Alert langsamer hoch als die Tastatur einfährt, liegt das Feld kurz unter ihr und die
+// WebView schiebt die ganze Seite hoch (sichtbarer Sprung).
 // `:root` hebt die Spezifität über Ionics `.sc-ion-alert-*-h` (Host ist absolut mit top/bottom 0 positioniert).
 // Padding statt `bottom`: der Backdrop (absolut im Host) deckt so weiter den ganzen Bildschirm ab, nur der Alert wird im
 // freien Bereich zentriert und sein max-height (90 %) bezieht sich auf diesen Bereich.
 :root ion-alert {
-  padding-bottom: var(--keyboard-offset, 0px);
-  transition: padding-bottom 250ms ease-out; // etwa die Dauer der Tastatur-Animation
+  padding-top: var(--alert-inset-top, 0px);
+  padding-bottom: var(--alert-inset-bottom, 0px);
   // zentriert über die Auto-Ränder des Wrappers: passt der Alert nicht in den freien Bereich (z. B. Querformat mit
   // Tastatur), werden sie 0 und er steht oben statt über den Rand hinaus
   align-items: flex-start;

@@ -26,7 +26,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from './service/language.service';
 import { ShoppinglistService } from './domains/shoppinglist/service/shoppinglist.service';
 import { isLongBackground, ResyncThrottle } from './service/resync-throttle';
-import { KeyboardOffset, offsetMinusViewportShift } from './service/keyboard-offset';
+import { KeyboardOffset, offsetMinusViewportShift, visibleAreaInsets } from './service/keyboard-offset';
 import { openGroupFormSheet } from './groupoverview/group-form-sheet/group-form-sheet-options';
 
 @Component({
@@ -260,9 +260,11 @@ export class AppComponent {
   }
 
   /**
-   * Setzt `--keyboard-offset` (global.scss) auf den von der Tastatur verdeckten Teil der WebView, damit Alerts mit
-   * Eingabefeld im freien Bereich zentriert werden – ab dem zweiten Öffnen synchron mit der Tastatur-Animation,
+   * Setzt `--keyboard-offset` (global.scss) auf den von der Tastatur verdeckten Teil der WebView, damit Bottom Sheets
+   * mit Eingabefeld über der Tastatur stehen – ab dem zweiten Öffnen synchron mit der Tastatur-Animation,
    * beim ersten Öffnen nach dem Einblenden (Geräteverhalten wird dabei gemessen, siehe KeyboardOffset).
+   * Alerts richten sich dagegen direkt nach dem sichtbaren Bereich (`--alert-inset-top/-bottom`, visibleAreaInsets,
+   * DIV-121): ohne Messung und sofort, auch beim ersten Öffnen.
    * Hat die WebView den sichtbaren Bereich zum fokussierten Feld hochgeschoben (`visualViewport.offsetTop`), wird diese
    * Verschiebung abgezogen, sonst stünden die Bottom Sheets zu hoch (DIV-70, offsetMinusViewportShift).
    */
@@ -276,6 +278,14 @@ export class AppComponent {
       if (baseOffset === null) return;
       const shifted = offsetMinusViewportShift(baseOffset, window.visualViewport?.offsetTop ?? 0);
       root.style.setProperty('--keyboard-offset', `${shifted}px`);
+    };
+    // Alerts (DIV-121): Abstände aus dem sichtbaren Bereich, bei jeder Änderung sofort
+    const applyAlertInsets = () => {
+      const viewport = window.visualViewport;
+      if (!viewport) return;
+      const insets = visibleAreaInsets(window.innerHeight, viewport.offsetTop, viewport.height);
+      root.style.setProperty('--alert-inset-top', `${insets.top}px`);
+      root.style.setProperty('--alert-inset-bottom', `${insets.bottom}px`);
     };
     const setOffset = (px: number | null) => {
       if (px === null) return;
@@ -294,14 +304,25 @@ export class AppComponent {
     ];
     // Größenänderung: bei offener Tastatur neu messen (die WebView wird ggf. erst nach keyboardDidShow verkleinert), bei
     // geschlossener Tastatur nach einer Drehung die Höhe ohne Tastatur aktualisieren (KeyboardOffset.viewportResized)
-    const onResize = () => setOffset(keyboardOffset.viewportResized(window.innerWidth, window.innerHeight));
+    const onResize = () => {
+      setOffset(keyboardOffset.viewportResized(window.innerWidth, window.innerHeight));
+      applyAlertInsets();
+    };
     // Verschiebung des sichtbaren Bereichs (hoch beim Fokussieren, zurück per Wischen): Offset nachführen
-    const onViewportScroll = () => applyOffset();
+    const onViewportScroll = () => {
+      applyOffset();
+      applyAlertInsets();
+    };
+    // Größe des sichtbaren Bereichs (Tastatur unter Edge-to-Edge ändert nur ihn, nicht das Fenster)
+    const onViewportResize = () => applyAlertInsets();
     window.addEventListener('resize', onResize);
     window.visualViewport?.addEventListener('scroll', onViewportScroll);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
+    applyAlertInsets();
     this.removeResizeListener = () => {
       window.removeEventListener('resize', onResize);
       window.visualViewport?.removeEventListener('scroll', onViewportScroll);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
     };
   }
 
