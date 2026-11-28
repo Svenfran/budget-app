@@ -21,6 +21,23 @@ class PasswordResetCodeHasherSpec extends Specification {
         999999 || '999999'
     }
 
+    // Regression Codex-Review 2, F-004: Locale mit eigenen Ziffern darf keine Codes erzeugen, die isWellFormed ablehnt
+    def "Code besteht unabhängig von der JVM-Locale aus ASCII-Ziffern"() {
+        given:
+        def vorher = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag('ar-EG-u-nu-arab'))
+
+        when:
+        def code = PasswordResetCodeHasher.format(42917)
+
+        then:
+        code == '042917'
+        PasswordResetCodeHasher.isWellFormed(code)
+
+        cleanup:
+        Locale.setDefault(vorher)
+    }
+
     def "Wert außerhalb 0…999999 (#wert) ist kein Code"() {
         when:
         PasswordResetCodeHasher.format(wert)

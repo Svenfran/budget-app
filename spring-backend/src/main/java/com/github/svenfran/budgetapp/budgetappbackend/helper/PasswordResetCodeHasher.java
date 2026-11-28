@@ -11,6 +11,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Random;
 import java.util.regex.Pattern;
 
@@ -69,12 +70,15 @@ public class PasswordResetCodeHasher {
         return code;
     }
 
-    /** Zahl 0…999999 als 6-stelliger Code mit führenden Nullen. */
+    /**
+     * Zahl 0…999999 als 6-stelliger Code mit führenden Nullen. {@link Locale#ROOT}: sonst ergäbe eine JVM-Locale mit
+     * eigenen Ziffern (z. B. ar-EG) Codes, die {@link #isWellFormed} und die App ablehnen.
+     */
     public static String format(int value) {
         if (value < 0 || value >= CODE_RANGE) {
             throw new IllegalArgumentException("code value out of range");
         }
-        return String.format("%06d", value);
+        return String.format(Locale.ROOT, "%06d", value);
     }
 
     /** Formal gültig = genau 6 Ziffern 0–9. */
