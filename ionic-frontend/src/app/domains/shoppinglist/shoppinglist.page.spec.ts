@@ -95,16 +95,62 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
     expect(actions.querySelectorAll('ion-button').length).toBe(1);
   });
 
-  it('Wechsel auf eine andere Gruppe: Listen werden geleert und genau einmal für die neue Gruppe geladen', () => {
-    lists.set([aShoppingList()]);
+  // DIV-84: das Leeren beim Gruppenwechsel übernimmt der Service (syncContext), die Seite leert nicht vor dem Laden
+  it('Wechsel auf eine andere Gruppe: Listen werden genau einmal für die neue Gruppe geladen, die Seite leert nicht selbst', () => {
+    const loaded = [aShoppingList()];
+    lists.set(loaded);
 
     groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
     fixture.detectChanges();
 
     expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 2, name: 'Urlaub' }), jasmine.any(Function));
-    expect(lists()).toEqual([]);
+    expect(lists()).toBe(loaded);
     expect(page.activeGroup.name).toBe('Urlaub');
     expect(headerText()).toContain('Urlaub');
+  });
+
+  it('Tab-Laden (Seite neu erzeugt) leert die angezeigten Listen nicht (DIV-84)', () => {
+    const loaded = [aShoppingList()];
+    lists.set(loaded);
+
+    const second = TestBed.createComponent(ShoppinglistPage);
+    second.detectChanges();
+
+    expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), jasmine.any(Function));
+    expect(lists()).toBe(loaded);
+    second.destroy();
+  });
+
+  describe('Pull-to-Refresh (DIV-84)', () => {
+    let complete: jasmine.Spy;
+    let event: CustomEvent;
+
+    beforeEach(() => {
+      complete = jasmine.createSpy('complete');
+      event = { target: { complete } } as unknown as CustomEvent;
+    });
+
+    it('lädt sofort und beendet den Spinner erst mit der Antwort', () => {
+      let answer: (() => void) | undefined;
+      load.and.callFake((_group: unknown, onComplete?: () => void) => answer = onComplete);
+
+      page.refreshShoppingList(event);
+
+      expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), jasmine.any(Function));
+      expect(complete).not.toHaveBeenCalled();
+      answer!();
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    it('lässt die Listen stehen (der Service ruft onComplete auch bei einem Fehler)', () => {
+      const loaded = [aShoppingList()];
+      lists.set(loaded);
+
+      page.refreshShoppingList(event);
+
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(lists()).toBe(loaded);
+    });
   });
 
   it('Logout und erneuter Login mit derselben Gruppe: die gecachte Seite lädt die Listen genau einmal neu (Regression Review F-003)', () => {
@@ -469,6 +515,10 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       page.onDragStarted();
       event('update-list', { id: 2, name: 'Neu', groupId: 1 });
       groupService.setActiveGroup(urlaub);
+      // Listen der neuen Gruppe mit derselben ID 2 (stiller Resync, ebenfalls zurückgestellt): der Kontextwechsel
+      // leert die alten Listen (DIV-84), das veraltete Update darf die neuen nicht ändern
+      service.getShoppingListsWithItems(urlaub, undefined, { silent: true });
+      http.expectOne(loadUrl(2)).flush(loadedLists());
 
       page.onDragEnded();
       await Promise.resolve();

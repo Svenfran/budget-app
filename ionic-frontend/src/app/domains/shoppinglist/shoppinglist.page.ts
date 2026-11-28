@@ -80,8 +80,9 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
       this.suggestionsGeneration++;
       this.loadingSuggestions.set(new Set());
       this.isLoading = true;
+      // kein Leeren vor dem Laden: bei einem Fehler bleibt der bisherige Stand stehen (DIV-84); die Listen einer
+      // anderen Gruppe bzw. Sitzung leert der Service beim Kontextwechsel
       if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
-        this.shoppingLists.set([]);
         this.shoppinglistService.getShoppingListsWithItems(activeGroup, () => {
           this.isLoading = false;
         });
@@ -102,11 +103,11 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     this.shoppinglistService.releaseUpdates();
   }
 
+  /** Pull-to-Refresh: der Spinner endet mit der Antwort (Erfolg oder Fehler), ein Fehler behält die Listen (DIV-84). */
   refreshShoppingList(event: CustomEvent) {
-    setTimeout(() => {
-      this.shoppinglistService.getShoppingListsWithItems(this.activeGroup);
+    this.shoppinglistService.getShoppingListsWithItems(this.activeGroup, () => {
       (event.target as HTMLIonRefresherElement).complete();
-    }, 2000);
+    });
   }
 
   onCreateList() {

@@ -83,14 +83,69 @@ describe('ShoppinglistService', () => {
       expect(onComplete).toHaveBeenCalledTimes(1);
     });
 
-    it('leert die Listen bei einem Ladefehler', () => {
+    // Regression DIV-84 (F-02): früher leerte ein Ladefehler die Listen (Pull-to-Refresh ohne Netz)
+    it('behält die Listen bei einem Ladefehler', () => {
+      spyOn(console, 'error');
       const onComplete = jasmine.createSpy('onComplete');
 
       service.getShoppingListsWithItems(aGroup({ id: 7 }), onComplete);
       http.expectOne(url).flush('Server error', { status: 500, statusText: 'Server Error' });
 
-      expect(service.getShoppingLists()()).toEqual([]);
+      expect(service.getShoppingLists()()).toBe(existing);
       expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+
+    it('behält die Listen, wenn das Netz fehlt (Status 0)', () => {
+      spyOn(console, 'error');
+
+      service.getShoppingListsWithItems(aGroup({ id: 7 }));
+      http.expectOne(url).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+      expect(service.getShoppingLists()()).toBe(existing);
+    });
+
+    describe('Kontextwechsel (DIV-84)', () => {
+      beforeEach(() => {
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+        service.getShoppingLists().set(existing);
+      });
+
+      it('Gruppenwechsel leert die Listen der alten Gruppe, auch wenn das Laden der neuen scheitert', () => {
+        spyOn(console, 'error');
+
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+        expect(service.getShoppingLists()()).withContext('sofort nach dem Wechsel').toEqual([]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush('Server error', { status: 500, statusText: 'Server Error' });
+
+        expect(service.getShoppingLists()()).toEqual([]);
+      });
+
+      it('Gruppenwechsel ohne durchgelaufenen Effect: der Ladestart leert trotzdem die alten Listen', () => {
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+
+        expect(service.getShoppingLists()()).toEqual([]);
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush([]);
+      });
+
+      it('Logout leert die Listen', () => {
+        user$.next(null);
+        TestBed.flushEffects();
+
+        expect(service.getShoppingLists()()).toEqual([]);
+      });
+
+      it('Umbenennung der aktiven Gruppe leert die Listen nicht', () => {
+        groupService.setActiveGroup(aGroup({ id: 7, name: 'Neuer Name' }));
+        TestBed.flushEffects();
+
+        expect(service.getShoppingLists()()).toBe(existing);
+      });
     });
 
     it('still: lässt die Listen bei einem Ladefehler unverändert', () => {
@@ -453,6 +508,8 @@ describe('ShoppinglistService', () => {
       spyOn(console, 'warn');
       groupService.setActiveGroup(group);
       TestBed.flushEffects();
+      // die Ausgangslisten gehören zur aktiven Gruppe (der Wechsel oben leert die Listen, DIV-84)
+      service.getShoppingLists().set(existing);
     });
 
     describe('Grundfälle', () => {
@@ -831,6 +888,8 @@ describe('ShoppinglistService', () => {
 
         switchTo(andereGruppe);
         switchTo(group);
+        // der Wechsel leert die Listen (DIV-84); dieselben Listen wieder anzeigen, ohne Revision zu übernehmen
+        service.getShoppingLists().set(response([1, 2, 3], 5));
         service.applyListOrder(listOrder(1, [3, 2, 1]));
 
         expect(listIds()).toEqual([3, 2, 1]);
@@ -1300,7 +1359,11 @@ describe('ShoppinglistService', () => {
       service.getShoppingLists()().find(list => list.id === listId)!.shoppingItems.map(item => item.id);
     const addItemsUrl = `${api}/shopping-list/add-items`;
 
-    beforeEach(() => switchTo(wg));
+    beforeEach(() => {
+      switchTo(wg);
+      // die Ausgangslisten gehören zur aktiven Gruppe (der Wechsel oben leert die Listen, DIV-84)
+      service.getShoppingLists().set(existing);
+    });
 
     describe('Eintrag anlegen: Duplikat (200)', () => {
       it('200 mit dem vorhandenen Eintrag: Hinweis-Toast mit dem Namen, kein zweiter Eintrag', () => {
@@ -1328,10 +1391,13 @@ describe('ShoppinglistService', () => {
         const req = http.expectOne(`${api}/shopping-list/add-item`);
 
         switchTo(andereGruppe);
+        // der Wechsel leert die Listen (DIV-84); die Listen der neuen Gruppe dürfen sich nicht ändern
+        const listenDerNeuenGruppe = [aShoppingList({ id: 50 })];
+        service.getShoppingLists().set(listenDerNeuenGruppe);
         req.flush(itemDto({ id: 11, shoppingListId: 10, groupId: 1 }), { status: 200, statusText: 'OK' });
 
         expect(alerts.showToast).not.toHaveBeenCalled();
-        expect(service.getShoppingLists()()).toBe(existing);
+        expect(service.getShoppingLists()()).toBe(listenDerNeuenGruppe);
       });
     });
 

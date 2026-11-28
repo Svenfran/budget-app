@@ -158,8 +158,8 @@ export class ShoppinglistService {
             onComplete?.();
             return;
           }
+          // der bisherige Stand bleibt stehen (DIV-84, F-02); Listen einer anderen Gruppe leert schon syncContext
           console.error('Error fetching shoppinglists:', err);
-          if (inContext()) this.applyOrDefer(() => this.shoppingLists.set([]));
           onComplete?.();
         },
       });
@@ -553,7 +553,10 @@ export class ShoppinglistService {
 
   // Reihenfolge: Hilfsmethoden
 
-  /** Gruppe oder Sitzung gewechselt: Generation erhöhen und den gesamten Order-Zustand verwerfen. */
+  /**
+   * Gruppe oder Sitzung gewechselt: Generation erhöhen, den gesamten Order-Zustand verwerfen und die Listen leeren –
+   * Listen der alten Gruppe bzw. Sitzung werden in der neuen nie angezeigt, auch wenn deren Laden scheitert (DIV-84).
+   */
   private syncContext(): void {
     const groupId = this.groupService.activeGroupId();
     const session = this.groupService.session();
@@ -567,6 +570,7 @@ export class ShoppinglistService {
     this.pendingMoves.clear();
     this.moveLog = [];
     this.openLoads.clear();
+    this.shoppingLists.set([]);
   }
 
   /**
