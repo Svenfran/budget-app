@@ -4,6 +4,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.constants.SessionRevokeRea
 import com.github.svenfran.budgetapp.budgetappbackend.dto.PasswordChangeDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidPasswordException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.WrongPasswordException
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
@@ -11,6 +12,8 @@ import com.github.svenfran.budgetapp.budgetappbackend.repository.CartTemplateRep
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.SettlementRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.ShoppingPurchaseRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
+import com.github.svenfran.budgetapp.budgetappbackend.service.auth.PasswordResetResult
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.slf4j.Logger
@@ -19,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.validation.BeanPropertyBindingResult
-import org.springframework.validation.MapBindingResult
 
 import java.time.LocalDate
 
@@ -36,6 +38,15 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
     @Autowired CartRepository cartRepository
     @Autowired AuthSessionService authSessionService
     @Autowired PasswordEncoder passwordEncoder
+    @Autowired UserRepository userRepository
+    @Autowired PasswordResetCodeService passwordResetCodeService
+
+    /** Bodies gesendeter Mails (Passwort-Reset liest den Code daraus). */
+    List<String> mails = []
+
+    def setup() {
+        emailSenderService.sendEmail(*_) >> { String to, String body, String subject -> mails << body }
+    }
 
     def "Konto löschen als Owner löst delete-group für die eigene Gruppe mit den aktiven Mitgliedern aus"() {
         given:
@@ -218,6 +229,32 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
         widerrufsgruende([sessionId]) == [(sessionId): null]
     }
 
+    def "Passwortänderung mit ungültigem neuen Passwort (#fall) speichert nichts und widerruft keine Session (DIV-121)"() {
+        given:
+        def anna = fixtures.user(password: passwordEncoder.encode('alt'))
+        def sessionId = authSessionService.createSession(anna, 'device-1').sessionId()
+        def annaId = anna.id
+        flushAndClear()
+        def hashVorher = userRepository.findById(annaId).orElseThrow().password
+        loginAs(anna)
+        LOG.info('Szenario: Nutzer {} (angemeldet) mit Session {}, Passwortänderung auf ungültiges Passwort ({})', annaId,
+                sessionId, fall)
+
+        when:
+        userProfileService.changePassword(new PasswordChangeDto(annaId, 'alt', neu))
+
+        then:
+        thrown(InvalidPasswordException)
+        flushAndClear()
+        userRepository.findById(annaId).orElseThrow().password == hashVorher
+        widerrufsgruende([sessionId]) == [(sessionId): null]
+
+        where:
+        fall              | neu
+        '5 Zeichen'       | 'abcde'
+        'mit Leerzeichen' | 'neues passwort'
+    }
+
     def "E-Mail-Änderung auf die eigene Adresse in anderer Schreibweise widerruft keine Session"() {
         given:
         def anna = fixtures.user(email: 'anna@example.de')
@@ -267,10 +304,12 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
     /** Führt die Profilaktion für den angemeldeten Nutzer aus (anna@example.de, Passwort alt). */
     private void ausfuehren(String aktion, Long userId) {
         switch (aktion) {
-            case 'Passwort ändern' -> userProfileService.changePassword(new PasswordChangeDto(userId, 'alt', 'neu'))
+            case 'Passwort ändern' -> userProfileService.changePassword(new PasswordChangeDto(userId, 'alt', 'neues-passwort'))
             case 'Passwort-Reset' -> {
-                def dto = [email: 'anna@example.de']
-                userProfileService.passwordReset('anna@example.de', new MapBindingResult(dto, 'dto'))
+                // zweistufig (DIV-121): Code anfordern, aus der gemockten Mail lesen, bestätigen
+                passwordResetCodeService.issueCode('anna@example.de')
+                def code = (mails.last() =~ /<b>(\d{6})<\/b>/)[0][1]
+                assert passwordResetCodeService.confirm('anna@example.de', code, 'neues-passwort') instanceof PasswordResetResult.Success
             }
             case 'E-Mail ändern' -> {
                 def dto = new UserDto(id: userId, userEmail: 'anna.neu@example.de')

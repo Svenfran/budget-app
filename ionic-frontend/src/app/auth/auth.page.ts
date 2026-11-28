@@ -3,9 +3,8 @@ import { Observable, TimeoutError } from 'rxjs';
 import { AuthResponseData, AuthService, SessionEndedError } from './auth.service';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { AlertController, IonPopover, LoadingController, MenuController, ToastController } from '@ionic/angular';
+import { AlertController, IonPopover, LoadingController, MenuController, ModalController, ToastController } from '@ionic/angular';
 import { AlertService } from '../service/alert.service';
-import { ResetPasswordDto } from '../userprofile/model/reset-password-dto';
 import { EmailValidator } from '../Validator/email-validator';
 import { UserprofileService } from '../userprofile/service/userprofile.service';
 import { INIT_NUMBERS } from '../constants/default-values';
@@ -13,6 +12,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { StorageService } from '../service/storage.service';
 import { authErrorMessage } from './auth-error-message';
+import { PasswordResetModalComponent, PasswordResetModalResult } from './password-reset-modal/password-reset-modal.component';
 
 @Component({
   selector: 'app-auth',
@@ -47,7 +47,8 @@ export class AuthPage implements OnInit {
     private userProfileService: UserprofileService,
     private translate: TranslateService,
     private langService: LanguageService,
-    private storageService: StorageService
+    private storageService: StorageService,
+    private modalCtrl: ModalController
   ) { }
 
   ngOnInit() {
@@ -93,20 +94,13 @@ export class AuthPage implements OnInit {
         text: this.translate.instant('alerts.forgot_password.ok'),
         handler: (data) => {
           let email = data.email.trim();
-          const resetDto: ResetPasswordDto = {email: email};
           if (EmailValidator.isNotValid(email)) {
             let header = this.translate.instant('alerts.forgot_password.error_message.header');
             let message = this.translate.instant('alerts.forgot_password.error_message.message');
             this.alertService.showErrorAlert(header, message);
             return
           }
-          this.loadingCtrl.create({
-            message: this.translate.instant('alerts.forgot_password.loading'),
-          }).then(loadingEl => {
-            loadingEl.present();
-            this.userProfileService.resetPassword(resetDto);
-            loadingEl.dismiss();
-          })
+          this.requestPasswordReset(email);
         }
       }],
       inputs: [
@@ -123,6 +117,45 @@ export class AuthPage implements OnInit {
       const inputField = document.querySelector("ion-alert input") as HTMLElement;
       if (inputField) inputField.focus();
     }));
+  }
+
+  /**
+   * Passwort-Reset Schritt 1 (DIV-121): Code anfordern; die Ladeanzeige bleibt bis zur Antwort (auch bei Fehlern, die
+   * der Service als Hinweis zeigt), danach öffnet sich das Modal für Schritt 2.
+   */
+  async requestPasswordReset(email: string) {
+    const loadingEl = await this.loadingCtrl.create({
+      message: this.translate.instant('alerts.forgot_password.loading'),
+    });
+    await loadingEl.present();
+    this.userProfileService.requestPasswordReset(email,
+      () => this.openPasswordResetModal(email),
+      () => loadingEl.dismiss());
+  }
+
+  /**
+   * Passwort-Reset Schritt 2 (DIV-121): Modal für Code und neues Passwort. Nach Erfolg steht die E-Mail im
+   * Login-Formular (Passwortfeld leer) und ein Hinweis fordert zur Anmeldung auf; ein Abbruch ändert nichts.
+   */
+  async openPasswordResetModal(email: string) {
+    const modal = await this.modalCtrl.create({
+      component: PasswordResetModalComponent,
+      componentProps: { email },
+      cssClass: 'password-reset-modal',
+      backdropDismiss: false,
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss<PasswordResetModalResult>();
+    if (!data?.success) {
+      return;
+    }
+    if (!this.isLogin) {
+      this.onSwitchAuthMode();
+    }
+    this.form.patchValue({ userEmail: email, password: '' });
+    let header = this.translate.instant('alerts.reset_password.success.header');
+    let message = this.translate.instant('alerts.reset_password.success.message');
+    this.alertService.showErrorAlert(header, message);
   }
 
   onSwitchAuthMode() {

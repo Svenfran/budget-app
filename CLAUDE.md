@@ -18,7 +18,8 @@ Project-specific details live in the sub-project files — read the relevant one
 
 ## How frontend and backend fit together
 
-- **REST**: all endpoints under `/api` (`/api/auth` public: login, register, refresh, logout).
+- **REST**: all endpoints under `/api` (`/api/auth` public: login, register, refresh, logout, password reset
+  `password-reset/request|confirm`).
   - **Auth (DIV-65):** short-lived access tokens (JWT, 15 min, claim `sid`) plus server-side refresh-token sessions
     (30 days sliding, max. 90 days, rotation with replay detection). The backend stores sessions in
     `auth_session`/`refresh_token`, refresh tokens only as HMAC hash.

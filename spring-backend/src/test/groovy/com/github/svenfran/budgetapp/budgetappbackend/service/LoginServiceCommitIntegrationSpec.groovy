@@ -1,7 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIp
-import com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope
 import com.github.svenfran.budgetapp.budgetappbackend.dto.AuthenticationRequest
 import com.github.svenfran.budgetapp.budgetappbackend.dto.AuthenticationResponse
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.TooManyLoginAttemptsException
@@ -189,9 +188,9 @@ class LoginServiceCommitIntegrationSpec extends IntegrationSpec {
         }
     }
 
-    /** Zählerstand je Scope (null = keine Zeile). */
+    /** Zählerstand je Login-Scope (null = keine Zeile); Reset-Scopes (DIV-121) zählt der Login nie. */
     private Map<String, Integer> zaehlerstaende(String email, String ip) {
-        LoginAttemptScope.values().collectEntries { scope ->
+        LoginRateLimiter.LOGIN_SCOPES.collectEntries { scope ->
             def werte = jdbcTemplate.queryForList('select attempts from login_attempt where scope = ? and key_hash = ?',
                     Integer, scope.name(), keys.keyHash(scope, email, ip))
             [scope.name(), werte ? werte[0] : null]

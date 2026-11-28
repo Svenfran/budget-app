@@ -1,19 +1,24 @@
 package com.github.svenfran.budgetapp.budgetappbackend.controller
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.github.svenfran.budgetapp.budgetappbackend.entity.AuthSession
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User
 import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
+import com.github.svenfran.budgetapp.budgetappbackend.service.AuthSessionService
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.ApiRequests
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.security.crypto.password.PasswordEncoder
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 
 /**
- * DIV-22: E-Mail ändern und Passwort zurücksetzen unabhängig von Groß-/Kleinschreibung und Leerzeichen.
+ * DIV-22: E-Mail ändern unabhängig von Groß-/Kleinschreibung und Leerzeichen.
+ * DIV-121: der alte Reset-Endpunkt ist stillgelegt (410, ohne Wirkung); der neue Ablauf: PasswordResetControllerApiSpec.
+ * Neues Passwort beim Wechsel unterliegt der Passwortregel (INVALID_PASSWORD); ein falsches altes Passwort bleibt X2.
  * Enthält auch Fälle des Fehlercode-Vertrags mit Legacy-Text-Pins (Liste: {@link CartControllerApiSpec}).
  */
 class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequests {
@@ -22,6 +27,8 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
 
     @Autowired UserRepository userRepository
     @Autowired ObjectMapper objectMapper
+    @Autowired AuthSessionService authSessionService
+    @Autowired PasswordEncoder passwordEncoder
 
     def "E-Mail ändern auf eine nur in der Schreibweise abweichende fremde Adresse wird abgelehnt"() {
         given:
@@ -77,34 +84,36 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         email == 'maximilian@example.de'
     }
 
-    def "Passwort-Reset mit '#eingabe' findet den Nutzer und schreibt an die gespeicherte Adresse"() {
+    def "Alter Reset-Endpunkt (#fall) antwortet 410 ohne Body und ändert nichts (DIV-121, Regression)"() {
         given:
-        def max = fixtures.user(email: 'max@example.de')
-        LOG.info('Szenario: User {} gespeichert als max@example.de, Reset mit \'{}\'', max.id, eingabe)
+        def max = fixtures.user(email: 'max@example.de', password: passwordEncoder.encode('alt-passwort'))
+        def sessionId = authSessionService.createSession(max, 'device-1').sessionId()
+        flushAndClear()
+        def hashVorher = userRepository.findById(max.id).orElseThrow().password
+        LOG.info('Szenario: Nutzer {} mit Session {}; PUT /api/userprofile/password-reset ohne Anmeldung, {}', max.id,
+                sessionId, fall)
 
         when:
-        def response = passwordReset(eingabe)
+        def request = put('/api/userprofile/password-reset').header('X-Error-Format', 'json')
+        def response = body == null ? send(request) : send(request, body: body)
+        flushAndClear()
+        def hashNachher = userRepository.findById(max.id).orElseThrow().password
+        def session = entityManager.find(AuthSession, sessionId)
+        LOG.info('Antwort: {} "{}"; Passwort geändert {}, Session widerrufen {}', response.status,
+                response.contentAsString, hashNachher != hashVorher, session.revokedAt != null)
 
         then:
-        response.status == 201
-        1 * emailSenderService.sendEmail('max@example.de', _, _)
+        response.status == 410
+        response.contentAsString == ''
+        hashNachher == hashVorher
+        session.revokedAt == null
+        0 * emailSenderService.sendEmail(*_)
 
         where:
-        eingabe << ['MAX@example.de', ' Max@Example.DE ']
-    }
-
-    def "Passwort-Reset für unbekannte Adresse: 404, Meldung enthält die Eingabe unverändert"() {
-        given:
-        LOG.info('Szenario: kein Nutzer mit Niemand@Example.de')
-
-        when:
-        def response = passwordReset('Niemand@Example.de')
-        LOG.info('Antwort: {}', response.contentAsString)
-
-        then:
-        response.status == 404
-        response.contentAsString == 'User with email Niemand@Example.de not found'
-        0 * emailSenderService.sendEmail(*_)
+        fall                 | body
+        'bekannte Adresse'   | [email: 'max@example.de']
+        'unbekannte Adresse' | [email: 'niemand@example.de']
+        'ohne Body'          | null
     }
 
     def "Nutzername bereits vergeben: 400 mit dem Namen in der Meldung"() {
@@ -198,6 +207,50 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         response.contentAsString == 'Incorrect password'
     }
 
+    def "Passwortwechsel mit ungültigem neuen Passwort, X-Error-Format #header: 400 #erwartet, nichts geändert (DIV-121)"() {
+        given:
+        def anna = fixtures.user(password: passwordEncoder.encode('alt-passwort'))
+        def sessionId = authSessionService.createSession(anna, 'device-1').sessionId()
+        flushAndClear()
+        def hashVorher = userRepository.findById(anna.id).orElseThrow().password
+        LOG.info('Szenario: User {} mit Session {} wechselt auf das Passwort "abcde"', anna.id, sessionId)
+
+        when:
+        def request = put('/api/userprofile/update-password')
+        if (header) {
+            request.header('X-Error-Format', header)
+        }
+        def response = send(request, user: anna, body: [userId: anna.id, oldPassword: 'alt-passwort', newPassword: 'abcde'])
+        flushAndClear()
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == 400
+        header ? json(response).code == 'INVALID_PASSWORD' : response.contentAsString == 'Invalid password'
+        userRepository.findById(anna.id).orElseThrow().password == hashVorher
+        entityManager.find(AuthSession, sessionId).revokedAt == null
+
+        where:
+        header || erwartet
+        null   || "'Invalid password' (Legacy)"
+        'json' || 'INVALID_PASSWORD'
+    }
+
+    def "Passwortwechsel mit gültigem neuen Passwort: 201 (DIV-121, Regel erfüllt)"() {
+        given:
+        def anna = fixtures.user(password: passwordEncoder.encode('alt-passwort'))
+        LOG.info('Szenario: User {} wechselt auf ein gültiges Passwort', anna.id)
+
+        when:
+        def response = updatePassword(anna, 'alt-passwort', 'neues-passwort')
+        flushAndClear()
+        LOG.info('Antwort: {}', response.status)
+
+        then:
+        response.status == 201
+        passwordEncoder.matches('neues-passwort', userRepository.findById(anna.id).orElseThrow().password)
+    }
+
     def "Mit X-Error-Format json: #fall -> #status mit Code #code und bisherigem Text"() {
         given:
         def anna = fixtures.user()
@@ -206,12 +259,11 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
             case 'Name vergeben (M7)' -> [put('/api/userprofile/update-username'), [id: anna.id, userName: 'Berta']]
             case 'Name reserviert (M8)' -> [put('/api/userprofile/update-username'), [id: anna.id, userName: 'DELETED']]
             case 'E-Mail vergeben (M9)' -> [put('/api/userprofile/update-usermail'), [id: anna.id, userName: anna.name, userEmail: 'berta@example.de']]
-            case 'Reset unbekannte E-Mail (M10)' -> [put('/api/userprofile/password-reset'), [email: 'niemand@example.de']]
             case 'ungültige E-Mail (X1)' -> [put('/api/userprofile/update-usermail'), [id: anna.id, userName: anna.name, userEmail: 'keine-mail']]
             default -> [put('/api/userprofile/update-password'), [userId: anna.id, oldPassword: 'falsch', newPassword: 'neu']]
         }
-        def options = fall == 'Reset unbekannte E-Mail (M10)' ? [body: body] : [user: anna, body: body]
-        LOG.info('Szenario: User {} (angemeldet außer bei M10), User {} Berta berta@example.de; {}', anna.id, berta.id, fall)
+        def options = [user: anna, body: body]
+        LOG.info('Szenario: User {} (angemeldet), User {} Berta berta@example.de; {}', anna.id, berta.id, fall)
 
         when:
         def response = send(options, request.header('X-Error-Format', 'json'))
@@ -230,7 +282,6 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         'Name vergeben (M7)'            || 400    | 'USER_NAME_ALREADY_EXISTS' | 'User with name Berta already exists'
         'Name reserviert (M8)'          || 400    | 'USER_NAME_NOT_ALLOWED'    | 'User name is not allowed'
         'E-Mail vergeben (M9)'          || 400    | 'EMAIL_ALREADY_EXISTS'     | 'User with email berta@example.de already exists'
-        'Reset unbekannte E-Mail (M10)' || 404    | 'USER_NOT_FOUND'           | 'User with email niemand@example.de not found'
         'ungültige E-Mail (X1)'         || 400    | 'INVALID_EMAIL'            | 'Invalid Email'
         'falsches Passwort (X2)'        || 400    | 'INCORRECT_PASSWORD'       | 'Incorrect password'
     }
@@ -247,9 +298,5 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
     private MockHttpServletResponse changeEmail(User angemeldet, String newEmail) {
         send(put('/api/userprofile/update-usermail'), user: angemeldet,
                 body: [id: angemeldet.id, userName: angemeldet.name, userEmail: newEmail])
-    }
-
-    private MockHttpServletResponse passwordReset(String email) {
-        send(put('/api/userprofile/password-reset'), body: [email: email])
     }
 }

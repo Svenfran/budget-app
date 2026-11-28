@@ -282,17 +282,41 @@
             }
         },
         "reset_password": {
+            "code_sent": {
+                "header": "Código enviado",
+                "message": "Si existe una cuenta con la dirección de email \"{{email}}\", te hemos enviado un código. Es válido durante 15 minutos. Revisa también la carpeta de spam."
+            },
             "success": {
-                "header": "Restablecimiento de contraseña",
-                "message": "Hemos enviado un correo con una contraseña temporal a la dirección \"{{email}}\". Es posible que el correo esté en la carpeta de spam. Por favor inicia sesión y cambia tu contraseña."
+                "header": "Contraseña cambiada",
+                "message": "Tu contraseña ha sido cambiada y se ha cerrado la sesión en todos los dispositivos. Inicia sesión con tu nueva contraseña."
             },
             "error_invalid_email": {
                 "header": "Dirección de email inválida",
                 "message": "Por favor ingresa una dirección de email válida."
             },
-            "error_email_not_exists": {
-                "header": "Dirección de email inválida",
-                "message": "No existe un usuario con la dirección de email \"{{email}}\"."
+            "error_code_invalid": {
+                "header": "Código no válido",
+                "message": "El código es incorrecto o ha caducado. Revisa lo que has introducido o solicita un código nuevo."
+            },
+            "error_too_many_requests": {
+                "header": "Demasiadas solicitudes",
+                "message": "Has solicitado un código demasiadas veces. Inténtalo de nuevo más tarde."
+            },
+            "error_too_many_requests_wait": {
+                "header": "Demasiadas solicitudes",
+                "message": "Has solicitado un código demasiadas veces. Inténtalo de nuevo en {{minutes}} minutos."
+            },
+            "error_too_many_attempts": {
+                "header": "Demasiados intentos",
+                "message": "Demasiados intentos. Solicita un código nuevo o inténtalo de nuevo más tarde."
+            },
+            "error_too_many_attempts_wait": {
+                "header": "Demasiados intentos",
+                "message": "Demasiados intentos. Solicita un código nuevo o inténtalo de nuevo en {{minutes}} minutos."
+            },
+            "error_generic": {
+                "header": "Error",
+                "message": "Lamentablemente no ha funcionado. Inténtalo de nuevo más tarde."
             }
         },
         "shoppinglist": {
@@ -475,6 +499,27 @@
         },
         "buttons": {
             "change_password": "Cambiar contraseña"
+        }
+    },
+    "password_reset": {
+        "title": "Restablecer contraseña",
+        "hint": "Introduce el código de 6 dígitos del email enviado a \"{{email}}\" y tu nueva contraseña.",
+        "form": {
+            "code": "Código",
+            "new_password": "Nueva contraseña",
+            "confirm_new_password": "Repetir nueva contraseña",
+            "show_password": "Mostrar contraseña",
+            "error_messages": {
+                "invalid_code": "El código tiene 6 dígitos",
+                "invalid_password_length": "Se requieren al menos 6 caracteres",
+                "invalid_password_whitespace": "La contraseña no puede contener espacios",
+                "passwords_mismatch": "Las contraseñas no coinciden"
+            }
+        },
+        "buttons": {
+            "submit": "Cambiar contraseña",
+            "resend": "Reenviar código",
+            "cancel": "Cancelar"
         }
     },
     "categories": {

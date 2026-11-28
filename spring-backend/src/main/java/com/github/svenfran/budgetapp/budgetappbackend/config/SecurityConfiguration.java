@@ -49,6 +49,7 @@ public class SecurityConfiguration {
                 .configurationSource(corsConfigurationSource())
                 .and()
                 .authorizeHttpRequests()
+                // /api/auth/** enthält den Passwort-Reset (DIV-121); der alte Reset-Pfad bleibt öffentlich und antwortet 410
                 .antMatchers("/api/auth/**", "/api/userprofile/password-reset", "/ws/**", "/wss/**")
                 .permitAll()
                 .antMatchers(HttpMethod.OPTIONS, "/**")

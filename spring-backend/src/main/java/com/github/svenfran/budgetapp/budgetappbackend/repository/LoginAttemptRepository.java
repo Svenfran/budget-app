@@ -6,10 +6,12 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 
 /**
- * Zähler des Login-Rate-Limits (DIV-64) in der Tabelle {@code login_attempt}; native SQL, keine JPA-Entity.
- * Zeitpunkte sind UTC ({@code timestamp} ohne Zone). Transaktionen steuert der Aufrufer ({@code LoginRateLimiter}).
+ * Zähler des Login-Rate-Limits (DIV-64) und des Reset-Rate-Limits (DIV-121) in der Tabelle {@code login_attempt};
+ * native SQL, keine JPA-Entity.
+ * Zeitpunkte sind UTC ({@code timestamp} ohne Zone). Transaktionen steuert der Aufrufer ({@code LoginRateLimiter}, {@code PasswordResetRateLimiter}).
  */
 @Repository
 public class LoginAttemptRepository {
@@ -42,7 +44,7 @@ public class LoginAttemptRepository {
             DELETE FROM login_attempt
             WHERE (scope, key_hash) IN (
               SELECT scope, key_hash FROM login_attempt
-              WHERE window_start <= :threshold
+              WHERE scope IN (:scopes) AND window_start <= :threshold
               LIMIT :batchSize
               FOR UPDATE SKIP LOCKED)
             """;
@@ -73,10 +75,14 @@ public class LoginAttemptRepository {
         return jdbc.update(DELETE_IF_WINDOW, key(scope, keyHash).addValue("windowStart", windowStart));
     }
 
-    /** Löscht bis zu {@code batchSize} abgelaufene, nicht gesperrte Zeilen. Liefert die Anzahl. */
-    public int deleteExpiredBatch(LocalDateTime threshold, int batchSize) {
-        return jdbc.update(DELETE_EXPIRED_BATCH,
-                new MapSqlParameterSource("threshold", threshold).addValue("batchSize", batchSize));
+    /**
+     * Löscht bis zu {@code batchSize} abgelaufene, nicht gesperrte Zeilen der angegebenen Scopes (jeder Limiter nur seine
+     * eigenen: die Fensterlängen unterscheiden sich, DIV-121). Liefert die Anzahl.
+     */
+    public int deleteExpiredBatch(Collection<LoginAttemptScope> scopes, LocalDateTime threshold, int batchSize) {
+        var names = scopes.stream().map(Enum::name).toList();
+        return jdbc.update(DELETE_EXPIRED_BATCH, new MapSqlParameterSource("scopes", names)
+                .addValue("threshold", threshold).addValue("batchSize", batchSize));
     }
 
     private static MapSqlParameterSource key(LoginAttemptScope scope, String keyHash) {

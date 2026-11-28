@@ -66,7 +66,7 @@ class AuthenticationServiceCommitIntegrationSpec extends IntegrationSpec {
         given:
         def anna = fixtures.user(email: EMAIL, password: passwordEncoder.encode('alt'))
         def aufrufe = [login          : { login('alt') },
-                       passwortwechsel: { alsAngemeldet(anna) { userProfileService.changePassword(new PasswordChangeDto(anna.id, 'alt', 'neu')) } }]
+                       passwortwechsel: { alsAngemeldet(anna) { userProfileService.changePassword(new PasswordChangeDto(anna.id, 'alt', 'neues-passwort')) } }]
         LOG.info('Szenario: Nutzer {} mit Passwort alt; T1 {} hält die Nutzersperre, T2 {}', anna.id, erster, zweiter)
 
         when:

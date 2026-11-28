@@ -21,10 +21,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -59,6 +62,14 @@ public class LoginRateLimiter {
 
     static final int DEFAULT_CLEANUP_BATCH_SIZE = 500;
 
+    /**
+     * Die Scopes des Logins in Sperrreihenfolge; {@link LoginAttemptScope} enthält zusätzlich die Reset-Scopes
+     * (DIV-121), die nur {@link PasswordResetRateLimiter} bearbeitet.
+     */
+    static final Set<LoginAttemptScope> LOGIN_SCOPES =
+            Collections.unmodifiableSet(EnumSet.of(LoginAttemptScope.IP, LoginAttemptScope.ACCOUNT, LoginAttemptScope.ACCOUNT_IP));
+    private static final String PROPERTY_PREFIX = "app.security.login-rate-limit.";
+
     private final LoginAttemptRepository repository;
     private final LoginAttemptKeys keys;
     private final TransactionTemplate transaction;
@@ -88,13 +99,13 @@ public class LoginRateLimiter {
         this.keys = keys;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
-        this.mode = parseMode(mode);
-        this.window = parseWindow(window);
+        this.mode = parseMode(PROPERTY_PREFIX + "mode", mode);
+        this.window = parseWindow(PROPERTY_PREFIX + "window", window);
         this.limits = new EnumMap<>(Map.of(
-                LoginAttemptScope.IP, requirePositive("ip-limit", ipLimit),
-                LoginAttemptScope.ACCOUNT, requirePositive("account-limit", accountLimit),
-                LoginAttemptScope.ACCOUNT_IP, requirePositive("account-ip-limit", accountIpLimit)));
-        this.cleanupBatchSize = requirePositive("cleanup batch size", cleanupBatchSize);
+                LoginAttemptScope.IP, requirePositive(PROPERTY_PREFIX + "ip-limit", ipLimit),
+                LoginAttemptScope.ACCOUNT, requirePositive(PROPERTY_PREFIX + "account-limit", accountLimit),
+                LoginAttemptScope.ACCOUNT_IP, requirePositive(PROPERTY_PREFIX + "account-ip-limit", accountIpLimit)));
+        this.cleanupBatchSize = requirePositive("login rate limit cleanup batch size", cleanupBatchSize);
     }
 
     /**
@@ -116,12 +127,12 @@ public class LoginRateLimiter {
         var outcome = Objects.requireNonNull(transaction.execute(status -> {
             var windows = new EnumMap<LoginAttemptScope, LoginReservation.ReservedWindow>(LoginAttemptScope.class);
             var exceeded = new EnumMap<LoginAttemptScope, Long>(LoginAttemptScope.class);
-            for (var scope : LoginAttemptScope.values()) {
+            for (var scope : LOGIN_SCOPES) {
                 var keyHash = keys.keyHash(scope, email, clientIp);
                 var count = repository.increment(scope, keyHash, now, threshold);
                 windows.put(scope, new LoginReservation.ReservedWindow(keyHash, count.windowStart()));
                 if (count.attempts() > limits.get(scope)) {
-                    exceeded.put(scope, retryAfterSeconds(count.windowStart(), now));
+                    exceeded.put(scope, retryAfterSeconds(count.windowStart().plus(window), now));
                 }
             }
             if (!exceeded.isEmpty()) {
@@ -155,7 +166,7 @@ public class LoginRateLimiter {
             return;
         }
         transaction.executeWithoutResult(status -> {
-            for (var scope : LoginAttemptScope.values()) {
+            for (var scope : LOGIN_SCOPES) {
                 var reserved = reservation.windows().get(scope);
                 if (reserved == null) {
                     continue;
@@ -175,14 +186,17 @@ public class LoginRateLimiter {
                 reservation.accountPseudonym(), reservation.ipPseudonym(), reservation.ipSource());
     }
 
-    /** Löscht abgelaufene Fenster in Batches (je Batch eine eigene Transaktion), ohne auf Sperren zu warten. */
+    /**
+     * Löscht abgelaufene Fenster der Login-Scopes in Batches (je Batch eine eigene Transaktion), ohne auf Sperren zu
+     * warten. Reset-Zeilen (längeres Fenster, DIV-121) bleiben unberührt.
+     */
     @Scheduled(cron = "${task.clearLoginAttempts.schedule}")
     public void deleteExpiredAttempts() {
         var threshold = now().minus(window);
         int total = 0;
         int deleted;
         do {
-            deleted = Objects.requireNonNull(transaction.execute(status -> repository.deleteExpiredBatch(threshold, cleanupBatchSize)));
+            deleted = Objects.requireNonNull(transaction.execute(status -> repository.deleteExpiredBatch(LOGIN_SCOPES, threshold, cleanupBatchSize)));
             total += deleted;
         } while (deleted == cleanupBatchSize);
         if (total > 0) {
@@ -195,9 +209,12 @@ public class LoginRateLimiter {
         return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
     }
 
-    /** Restlaufzeit des Fensters in ganzen Sekunden (aufgerundet, mindestens 1). */
-    private long retryAfterSeconds(LocalDateTime windowStart, LocalDateTime now) {
-        var remainingNanos = Duration.between(now, windowStart.plus(window)).toNanos();
+    /**
+     * Restzeit bis {@code until} in ganzen Sekunden (aufgerundet, mindestens 1) – Wert für {@code Retry-After}. Geteilt
+     * mit dem Passwort-Reset (DIV-121: Code-Sperre bis Ablauf des Codes).
+     */
+    static long retryAfterSeconds(LocalDateTime until, LocalDateTime now) {
+        var remainingNanos = Duration.between(now, until).toNanos();
         var seconds = (remainingNanos + 999_999_999L) / 1_000_000_000L;
         return Math.max(1, seconds);
     }
@@ -206,30 +223,33 @@ public class LoginRateLimiter {
                            Map<LoginAttemptScope, Long> exceeded) {
     }
 
-    private static LoginRateLimitMode parseMode(String mode) {
+    /** Liest den Modus der Property {@code property} (auch für das Reset-Rate-Limit, DIV-121). */
+    static LoginRateLimitMode parseMode(String property, String mode) {
         try {
             return LoginRateLimitMode.valueOf(mode.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException | NullPointerException e) {
-            throw new IllegalStateException("app.security.login-rate-limit.mode must be one of ENFORCE, OBSERVE, OFF but was '" + mode + "'");
+            throw new IllegalStateException(property + " must be one of ENFORCE, OBSERVE, OFF but was '" + mode + "'");
         }
     }
 
-    private static Duration parseWindow(String window) {
+    /** Liest die Fensterlänge der Property {@code property} (> 0; auch für das Reset-Rate-Limit, DIV-121). */
+    static Duration parseWindow(String property, String window) {
         Duration parsed;
         try {
             parsed = DurationStyle.detectAndParse(window);
         } catch (IllegalArgumentException | NullPointerException e) {
-            throw new IllegalStateException("app.security.login-rate-limit.window is not a duration: '" + window + "'");
+            throw new IllegalStateException(property + " is not a duration: '" + window + "'");
         }
         if (parsed.isNegative() || parsed.isZero()) {
-            throw new IllegalStateException("app.security.login-rate-limit.window must be > 0 but was '" + window + "'");
+            throw new IllegalStateException(property + " must be > 0 but was '" + window + "'");
         }
         return parsed;
     }
 
-    private static int requirePositive(String name, int value) {
+    /** Prüft einen Grenzwert (>= 1; auch für das Reset-Rate-Limit, DIV-121). */
+    static int requirePositive(String name, int value) {
         if (value < 1) {
-            throw new IllegalStateException("login rate limit " + name + " must be >= 1 but was " + value);
+            throw new IllegalStateException(name + " must be >= 1 but was " + value);
         }
         return value;
     }

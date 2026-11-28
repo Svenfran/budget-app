@@ -71,4 +71,6 @@
 
     <include context="prod" file="db/changelog/release-1.x/20261126120000-1_dropTokenTable.xml" relativeToChangelogFile="false"/>
 
+    <include context="prod" file="db/changelog/release-1.x/20261127120000-1_createPasswordResetCodeTable.xml" relativeToChangelogFile="false"/>
+
 </databaseChangeLog>

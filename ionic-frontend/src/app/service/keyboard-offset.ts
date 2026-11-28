@@ -90,3 +90,22 @@ export class KeyboardOffset {
 export function offsetMinusViewportShift(offset: number, viewportOffsetTop: number): number {
   return Math.max(0, offset - Math.max(0, viewportOffsetTop));
 }
+
+/** Abstände eines Alerts zum Layout-Rand, damit er im sichtbaren Bereich zentriert wird (DIV-121). */
+export interface VisibleAreaInsets {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Abstände für Alerts direkt aus dem sichtbaren Bereich (`visualViewport`), ohne Tastatur-Ereignisse und Messung
+ * (DIV-121, Phase 7): oben um die Verschiebung des sichtbaren Bereichs, unten um den Rest unter ihm. Unter Edge-to-Edge
+ * (Android 15+) schrumpft nur der sichtbare Bereich (unten = Tastatur, oben = Verschiebung durch die WebView); bei
+ * `adjustResize` schrumpft das ganze Fenster mit, beide Abstände sind 0. Der sichtbare Bereich ist schon beim ersten
+ * `resize` der Tastatur klein – der Alert steht damit sofort über der Tastatur, und die WebView muss den Bereich nicht
+ * zum fokussierten Feld hochschieben (das war das sichtbare Springen). Seiten-Zoom ist abgeschaltet (index.html).
+ */
+export function visibleAreaInsets(layoutHeight: number, viewportOffsetTop: number, viewportHeight: number): VisibleAreaInsets {
+  const top = Math.max(0, viewportOffsetTop);
+  return { top, bottom: Math.max(0, layoutHeight - top - viewportHeight) };
+}

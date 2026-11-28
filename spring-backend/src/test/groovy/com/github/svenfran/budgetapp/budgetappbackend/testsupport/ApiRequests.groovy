@@ -40,7 +40,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
  *   (Authorization-Header ohne user:, Wert wird nie geloggt, Identität steht in der Szenario-Zeile der Spec) oder
  *   "ohne Anmeldung". Welche Rolle die User-ID hat, loggt die Szenario-Zeile der Spec.
  * - DEBUG: Request- und Response-Body. Felder, deren Name "token" oder "password" enthält (Groß-/Kleinschreibung
- *   egal, auch verschachtelt), werden als "***" geloggt; ein nicht lesbarer JSON-Body nur als Hinweis.
+ *   egal, auch verschachtelt), werden als "***" geloggt, im Request-Body auch "code" (Reset-Code, DIV-121); ein nicht
+ *   lesbarer JSON-Body nur als Hinweis.
  *   Header werden nicht geloggt.
  */
 trait ApiRequests {
@@ -89,7 +90,7 @@ trait ApiRequests {
                 result.response.status)
         if (log.isDebugEnabled()) {
             if (options.containsKey('body')) {
-                log.debug('Request-Body: {}', masked(objectMapper.valueToTree(options.body)))
+                log.debug('Request-Body: {}', masked(objectMapper.valueToTree(options.body), true))
             }
             log.debug('Response-Body: {}', responseBody(result.response))
         }
@@ -114,34 +115,37 @@ trait ApiRequests {
             return new String(bytes, UTF_8)
         }
         try {
-            masked(objectMapper.readTree(bytes))
+            masked(objectMapper.readTree(bytes), false)
         } catch (IOException ignored) {
             "<kein lesbares JSON, ${bytes.length} Bytes>"
         }
     }
 
-    /** Kopie des Baums, in der Werte von Feldern mit "token"/"password" im Namen durch "***" ersetzt sind. */
-    private String masked(JsonNode node) {
+    /**
+     * Kopie des Baums, in der Werte von Feldern mit "token"/"password" im Namen durch "***" ersetzt sind; im
+     * Request-Body zusätzlich das Feld "code" (Reset-Code, DIV-121) – nicht in Antworten, dort ist "code" der Fehlercode.
+     */
+    private String masked(JsonNode node, boolean requestBody) {
         JsonNode copy = node.deepCopy()
-        mask(copy)
+        mask(copy, requestBody)
         copy.toString()
     }
 
-    private void mask(JsonNode node) {
+    private void mask(JsonNode node, boolean requestBody) {
         if (node instanceof ObjectNode) {
             ObjectNode object = (ObjectNode) node
             // for statt each: eine Closure im Trait findet die private Methode mask nicht zuverlässig
             for (String name : object.fieldNames().toList()) {
                 def lower = name.toLowerCase()
-                if (lower.contains('token') || lower.contains('password')) {
+                if (lower.contains('token') || lower.contains('password') || (requestBody && lower == 'code')) {
                     object.set(name, new TextNode('***'))
                 } else {
-                    mask(object.get(name))
+                    mask(object.get(name), requestBody)
                 }
             }
         } else if (node?.isArray()) {
             for (JsonNode element : node) {
-                mask(element)
+                mask(element, requestBody)
             }
         }
     }

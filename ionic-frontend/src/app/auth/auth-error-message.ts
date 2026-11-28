@@ -64,8 +64,8 @@ export function retryAfterMinutes(retryAfter: string | null | undefined): number
   return Math.max(1, Math.ceil(Number(value) / 60));
 }
 
-/** HTTP-Status einer Fehlerantwort (`HttpErrorResponse` o. ä.), sonst `null`. */
-function errorStatus(err: unknown): number | null {
+/** HTTP-Status einer Fehlerantwort (`HttpErrorResponse` o. ä.), sonst `null`. Auch für den Passwort-Reset (DIV-121). */
+export function errorStatus(err: unknown): number | null {
   const status = typeof err === 'object' && err !== null ? (err as { status?: unknown }).status : undefined;
   return typeof status === 'number' ? status : null;
 }

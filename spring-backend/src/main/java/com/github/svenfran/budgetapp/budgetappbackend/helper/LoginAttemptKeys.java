@@ -16,7 +16,8 @@ import java.util.HexFormat;
 import java.util.Locale;
 
 /**
- * Schlüssel und Log-Pseudonyme des Login-Rate-Limits (DIV-64).
+ * Schlüssel und Log-Pseudonyme des Login-Rate-Limits (DIV-64), auch für das Reset-Rate-Limit (DIV-121: die
+ * {@code RESET_*}-Scopes nutzen dieselben Werte wie {@code ACCOUNT} bzw. {@code IP}, der Scope-Name trennt die Schlüssel).
  *
  * <ul>
  *   <li>Zählerschlüssel = {@code HMAC-SHA256(pepper, "<scope>:<wert>")} als Hex (64 Zeichen); {@code scope} klein
@@ -91,8 +92,8 @@ public class LoginAttemptKeys {
 
     private String value(LoginAttemptScope scope, String email, String canonicalIp) {
         return switch (scope) {
-            case IP -> ipValue(canonicalIp);
-            case ACCOUNT -> accountValue(email);
+            case IP, RESET_REQ_IP, RESET_CONF_IP -> ipValue(canonicalIp);
+            case ACCOUNT, RESET_REQ_ACCOUNT, RESET_CONF_ACCOUNT -> accountValue(email);
             // Die IP enthält kein '|', die Trennung ist also eindeutig
             case ACCOUNT_IP -> accountValue(email) + "|" + ipValue(canonicalIp);
         };

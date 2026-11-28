@@ -10,7 +10,6 @@ import com.github.svenfran.budgetapp.budgetappbackend.entity.Group;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.*;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.EmailUtils;
-import com.github.svenfran.budgetapp.budgetappbackend.helper.Translator;
 import com.github.svenfran.budgetapp.budgetappbackend.repository.*;
 import liquibase.repackaged.org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -23,11 +22,13 @@ import java.time.LocalDate;
 import java.util.HashSet;
 
 /**
- * Profilaktionen. Passwortänderung, Passwort-Reset, E-Mail-Änderung und Konto löschen beenden alle Sessions des
- * Nutzers (DIV-65, E4): Sie sperren zuerst die Nutzerzeile (erster Zugriff auf die Entity, feste Reihenfolge Nutzer
- * vor Sessions) und widerrufen bzw. löschen die Sessions in derselben Transaktion. Ein paralleler Login wartet auf die
+ * Profilaktionen. Passwortänderung, E-Mail-Änderung und Konto löschen beenden alle Sessions des Nutzers (DIV-65, E4;
+ * der Passwort-Reset liegt seit DIV-121 in {@link PasswordResetCodeService}): Sie sperren zuerst die Nutzerzeile
+ * (erster Zugriff auf die Entity, feste Reihenfolge Nutzer vor Sessions) und widerrufen bzw. löschen die Sessions in
+ * derselben Transaktion. Ein paralleler Login wartet auf die
  * Sperre und prüft danach das neue Passwort bzw. findet die alte E-Mail nicht mehr - oder er war vorher fertig, dann
- * trifft der Widerruf auch seine Session.
+ * trifft der Widerruf auch seine Session. E-Mail-Änderung und Konto löschen verwerfen zusätzlich einen offenen
+ * Reset-Code (DIV-121).
  */
 @Service
 public class UserProfileService {
@@ -56,8 +57,6 @@ public class UserProfileService {
 
     private final PasswordEncoder passwordEncoder;
 
-    private final EmailSenderService senderService;
-
     private final VerificationService verificationService;
 
     private final CartTemplateRepository cartTemplateRepository;
@@ -66,11 +65,11 @@ public class UserProfileService {
 
     private final GroupMembershipHistoryRepository gmhRepository;
 
-    private final Translator translator;
-
     private final Clock clock;
 
     private final AuthSessionService authSessionService;
+
+    private final PasswordResetCodeRepository passwordResetCodeRepository;
 
     public UserProfileService(UserRepository userRepository, DataLoaderService dataLoaderService,
                               GroupService groupService, CartRepository cartRepository, GroupRepository groupRepository,
@@ -78,10 +77,11 @@ public class UserProfileService {
                               ShoppingItemRepository shoppingItemRepository,
                               ShoppingPurchaseRepository shoppingPurchaseRepository, SettlementRepository settlementRepository,
                               GroupMembershipHistoryService gmhService,
-                              PasswordEncoder passwordEncoder, EmailSenderService senderService, VerificationService verificationService,
+                              PasswordEncoder passwordEncoder, VerificationService verificationService,
                               CartTemplateRepository cartTemplateRepository, NotificationService notificationService,
-                              GroupMembershipHistoryRepository gmhRepository, Translator translator,
-                              Clock clock, AuthSessionService authSessionService) {
+                              GroupMembershipHistoryRepository gmhRepository,
+                              Clock clock, AuthSessionService authSessionService,
+                              PasswordResetCodeRepository passwordResetCodeRepository) {
         this.userRepository = userRepository;
         this.dataLoaderService = dataLoaderService;
         this.groupService = groupService;
@@ -94,14 +94,13 @@ public class UserProfileService {
         this.settlementRepository = settlementRepository;
         this.gmhService = gmhService;
         this.passwordEncoder = passwordEncoder;
-        this.senderService = senderService;
         this.verificationService = verificationService;
         this.cartTemplateRepository = cartTemplateRepository;
         this.notificationService = notificationService;
         this.gmhRepository = gmhRepository;
-        this.translator = translator;
         this.clock = clock;
         this.authSessionService = authSessionService;
+        this.passwordResetCodeRepository = passwordResetCodeRepository;
     }
 
     @Transactional
@@ -123,6 +122,8 @@ public class UserProfileService {
         }
 
         authSessionService.deleteAllForUser(userDelete);
+        // Der Nutzer wird nur anonymisiert (Ersatzadresse vorhersagbar): ein offener Reset-Code darf nicht gültig bleiben (DIV-121)
+        passwordResetCodeRepository.deleteByUserId(userDelete.getId());
         anonymizeUser(userDelete);
     }
 
@@ -203,52 +204,21 @@ public class UserProfileService {
         userChange.setEmail(userDto.getUserEmail());
         var saved = userRepository.save(userChange);
         authSessionService.revokeAllSessions(saved, SessionRevokeReason.EMAIL_CHANGED);
+        // Ein an die alte Adresse gemailter Reset-Code belegt nicht den Besitz der neuen (DIV-121)
+        passwordResetCodeRepository.deleteByUserId(saved.getId());
         return new UserDto(saved, saved.getEmail());
     }
 
     @Transactional
-    public void changePassword(PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException {
+    public void changePassword(PasswordChangeDto passwordChangeDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, WrongPasswordException, InvalidPasswordException {
         var userPwChange = lockUser(passwordChangeDto.getUserId());
         var userAuth = dataLoaderService.getAuthenticatedUser();
         verificationService.verifyIsAuthenticatedUser(userPwChange, userAuth);
         verificationService.verifyIsCorrectPassword(userPwChange, passwordChangeDto.getOldPassword());
+        // Nach der Prüfung des alten Passworts: ein falsches altes Passwort bleibt INCORRECT_PASSWORD (DIV-121, X2)
+        verificationService.verifyNewPasswordIsValid(passwordChangeDto.getNewPassword());
         userPwChange.setPassword(passwordEncoder.encode(passwordChangeDto.getNewPassword()));
         userRepository.save(userPwChange);
         authSessionService.revokeAllSessions(userPwChange, SessionRevokeReason.PASSWORD_CHANGED);
-    }
-
-    /**
-     * Setzt ein Zufallspasswort und mailt es (öffentlich). Beendet alle Sessions des Nutzers (DIV-65, E4).
-     * Scheitert der Mailversand (Brevo wirft eine geprüfte Exception), wird alles zurückgerollt: das alte Passwort
-     * gilt weiter, die Sessions bleiben aktiv – sonst wäre der Nutzer ohne Mail ausgesperrt.
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public void passwordReset(String email, BindingResult bindingResult) throws Exception {
-        verificationService.verifyEmailIsValid(bindingResult, "email");
-        var user = userRepository.findByEmailForUpdate(EmailUtils.normalize(email))
-                .orElseThrow(() -> new UserNotFoundException(String.format("User with email %s not found", email)));
-        var generatedPassword = RandomStringUtils.randomNumeric(6);
-        var subject = translator.translate("email.reset.password.subject");
-
-        var body = """
-        <html>
-          <body style="font-family: Arial, sans-serif; color: #333;">
-            <p>%s</p>
-            <p>%s</p>
-            <p>%s</p>
-            <p>%s</p>
-          </body>
-        </html>
-        """.formatted(
-                translator.translate("email.reset.password.greeting", user.getName()),
-                translator.translate("email.reset.password.passwordLine", generatedPassword),
-                translator.translate("email.reset.password.instruction"),
-                translator.translate("email.reset.password.footer")
-        );
-
-        user.setPassword(passwordEncoder.encode(generatedPassword));
-        userRepository.save(user);
-        authSessionService.revokeAllSessions(user, SessionRevokeReason.PASSWORD_RESET);
-        senderService.sendEmail(user.getEmail(), body, subject);
     }
 }
