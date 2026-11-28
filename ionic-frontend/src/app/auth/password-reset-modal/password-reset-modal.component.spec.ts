@@ -119,6 +119,38 @@ describe('PasswordResetModalComponent (DIV-121)', () => {
     expect(resendButton().disabled).toBeFalse();
   });
 
+  // Regression Codex-Review F-001: Bestätigung und neue Code-Anforderung dürfen sich nicht überschneiden
+  it('sperrt Absenden, solange ein neuer Code angefordert wird, und gibt es nach onDone wieder frei', () => {
+    fillValid();
+    component.resend();
+    fixture.detectChanges();
+
+    expect(submitButton().disabled).toBeTrue();
+    component.submit();
+    expect(userprofile.confirmPasswordReset).not.toHaveBeenCalled();
+    expect(component.saving()).toBeFalse();
+
+    const [, onDone] = callbacks(userprofile.requestPasswordReset);
+    onDone();
+    fixture.detectChanges();
+
+    expect(submitButton().disabled).toBeFalse();
+    component.submit();
+    expect(userprofile.confirmPasswordReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('fordert während des Absendens keinen neuen Code an', () => {
+    fillValid();
+    component.submit();
+    fixture.detectChanges();
+
+    expect(resendButton().disabled).toBeTrue();
+    component.resend();
+
+    expect(userprofile.requestPasswordReset).not.toHaveBeenCalled();
+    expect(component.resending()).toBeFalse();
+  });
+
   it('Abbrechen schließt ohne Daten', () => {
     component.cancel();
 

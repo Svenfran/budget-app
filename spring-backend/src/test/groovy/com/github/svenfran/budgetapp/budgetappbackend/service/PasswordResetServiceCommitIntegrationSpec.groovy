@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.validation.BeanPropertyBindingResult
 
 /**
@@ -42,10 +43,18 @@ class PasswordResetServiceCommitIntegrationSpec extends IntegrationSpec {
     /** Gesendete Mails [empfaenger, body, betreff]; ab der Nummer {@code scheitertAb} (1-basiert) wirft der Versand. */
     List<List<String>> mails = []
     Integer scheitertAb = null
+    /**
+     * Je Mail: lief der Versand in einer Transaktion, und welcher Passwort-Hash war per JDBC sichtbar (ohne Transaktion
+     * = committeter Stand; in einer Transaktion nutzt JdbcTemplate deren Verbindung, daher zählt erst beides zusammen).
+     */
+    List<Boolean> transaktionBeimVersand = []
+    List<String> passwortHashBeimVersand = []
 
     def setup() {
         databaseCleaner.truncateAll()
         emailSenderService.sendEmail(*_) >> { String to, String body, String subject ->
+            transaktionBeimVersand << TransactionSynchronizationManager.isActualTransactionActive()
+            passwortHashBeimVersand << jdbcTemplate.queryForObject('select password from user_details where email = ?', String, to)
             mails << [to, body, subject]
             if (scheitertAb != null && mails.size() >= scheitertAb) {
                 throw new Exception('Brevo nicht erreichbar')
@@ -100,7 +109,7 @@ class PasswordResetServiceCommitIntegrationSpec extends IntegrationSpec {
 
         when:
         bestaetigen(code, 'neues-passwort')
-        LOG.info('Mails an {}', mails*.get(0))
+        LOG.info('Mails an {}, Transaktion beim Versand: {}', mails*.get(0), transaktionBeimVersand)
 
         then:
         mails.size() == 2
@@ -109,6 +118,21 @@ class PasswordResetServiceCommitIntegrationSpec extends IntegrationSpec {
         !mails[1][1].contains('neues-passwort')
         passwordEncoder.matches('neues-passwort', passwortHash(anna.id))
         widerrufsgrund(sessionId) == 'PASSWORD_RESET'
+    }
+
+    def "Bestätigungsmail geht erst nach dem Commit raus: keine Transaktion mehr, neues Passwort schon sichtbar (E5, Codex-Review F-003)"() {
+        given:
+        def anna = fixtures.user(email: EMAIL, password: passwordEncoder.encode('alt'))
+        def code = anfordern()
+        LOG.info('Szenario: Nutzer {} bestätigt seinen Code; Zustand beim Versand der Bestätigungsmail wird festgehalten', anna.id)
+
+        when:
+        bestaetigen(code, 'neues-passwort')
+        LOG.info('Transaktion beim Versand je Mail: {}', transaktionBeimVersand)
+
+        then: 'Code-Mail lief in der Transaktion (zeigt, dass die Prüfung greift), die Bestätigungsmail nicht mehr'
+        transaktionBeimVersand == [true, false]
+        passwordEncoder.matches('neues-passwort', passwortHashBeimVersand[1])
     }
 
     def "Bestätigungsmail scheitert: kein Fehler, Passwort und Session-Widerruf trotzdem committet (E5)"() {

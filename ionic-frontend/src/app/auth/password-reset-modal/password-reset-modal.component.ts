@@ -49,8 +49,11 @@ export class PasswordResetModalComponent {
     this.showPassword.update(show => !show);
   }
 
+  // Absenden und „Code erneut senden“ sperren sich gegenseitig: ein neuer Code würde den eingegebenen ersetzen und die
+  // laufende Bestätigung einen Fehlversuch kosten; nach erfolgreichem Reset wäre ein neuer Code überflüssig.
   submit() {
-    if (this.form.invalid || this.saving()) {
+    if (this.saving() || this.resending()) return;
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
     }
@@ -62,7 +65,7 @@ export class PasswordResetModalComponent {
   }
 
   resend() {
-    if (this.resending()) return;
+    if (this.resending() || this.saving()) return;
     this.resending.set(true);
     this.userprofileService.requestPasswordReset(this.email,
       () => {

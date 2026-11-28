@@ -220,4 +220,3 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
     }));
   });
 });
-
