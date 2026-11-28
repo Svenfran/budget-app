@@ -262,25 +262,28 @@ describe('ShoppinglistService', () => {
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
-    it('hängt einen neuen Eintrag nach dem Speichern nur an die Zielliste an', () => {
+    it('hängt einen neuen Eintrag nach dem Speichern nur an die Zielliste an, Ergebnis true', async () => {
       const dto = itemDto({ shoppingListId: 20 });
 
-      service.addItemToShoppingList(dto);
+      const ergebnis = service.addItemToShoppingList(dto);
       const req = http.expectOne(`${api}/shopping-list/add-item`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(dto);
       req.flush({ ...dto, id: 22 }, created);
 
+      expect(await ergebnis).toBeTrue();
       expect(service.getShoppingLists()()).toEqual([
         existing[0],
         { ...existing[1], shoppingItems: [...existing[1].shoppingItems, { id: 22, name: 'Milch', completed: false }] },
       ]);
     });
 
-    it('lässt die Listen unverändert und zeigt einen Toast, wenn das Anlegen eines Eintrags fehlschlägt', () => {
-      service.addItemToShoppingList(itemDto({ shoppingListId: 20 }));
+    it('lässt die Listen unverändert und zeigt einen Toast, wenn das Anlegen eines Eintrags fehlschlägt, Ergebnis false', async () => {
+      spyOn(console, 'error');
+      const ergebnis = service.addItemToShoppingList(itemDto({ shoppingListId: 20 }));
       http.expectOne(`${api}/shopping-list/add-item`).flush(forbiddenBody, forbidden);
 
+      expect(await ergebnis).toBeFalse();
       expect(service.getShoppingLists()()).toEqual(existing);
       expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
     });
@@ -1386,8 +1389,8 @@ describe('ShoppinglistService', () => {
         expect(alerts.showToast).not.toHaveBeenCalled();
       });
 
-      it('200 nach einem Gruppenwechsel: kein Toast, keine Änderung', () => {
-        service.addItemToShoppingList(itemDto({ shoppingListId: 10, groupId: 1 }));
+      it('200 nach einem Gruppenwechsel: kein Toast, keine Änderung', async () => {
+        const ergebnis = service.addItemToShoppingList(itemDto({ shoppingListId: 10, groupId: 1 }));
         const req = http.expectOne(`${api}/shopping-list/add-item`);
 
         switchTo(andereGruppe);
@@ -1398,6 +1401,7 @@ describe('ShoppinglistService', () => {
 
         expect(alerts.showToast).not.toHaveBeenCalled();
         expect(service.getShoppingLists()()).toBe(listenDerNeuenGruppe);
+        expect(await ergebnis).withContext('Antwort kam an, Ergebnis trotzdem true (DIV-84)').toBeTrue();
       });
     });
 

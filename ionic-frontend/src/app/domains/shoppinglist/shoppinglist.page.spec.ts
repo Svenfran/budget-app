@@ -429,6 +429,82 @@ describe('ShoppinglistPage – Drag & Drop', () => {
     });
   });
 
+  // DIV-84 (F-04): das Eingabefeld wird erst nach erfolgreichem Anlegen geleert
+  describe('Eintrag anlegen', () => {
+    const addUrl = `${api}/shopping-list/add-item`;
+    const created = { status: 201, statusText: 'Created' };
+    const angelegt = (name: string) => ({ id: 14, name, completed: false, shoppingListId: 1, groupId: 1 });
+
+    // der Fokus-Timer (300 ms) läuft nicht in andere Specs
+    beforeEach(() => jasmine.clock().install());
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('Erfolg: Eintrag angehängt, Eingabe danach leer (nicht schon während des Requests)', async () => {
+      page.newItemInputs[1] = ' Brot ';
+
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      expect(req.request.body.name).toBe('Brot');
+      expect(page.newItemInputs[1]).withContext('während des Requests').toBe(' Brot ');
+      req.flush(angelegt('Brot'), created);
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('');
+      expect(itemIdsOfA()).toEqual([11, 12, 13, 14]);
+    });
+
+    it('Fehler (z. B. ohne Netz): Text bleibt im Eingabefeld, Toast', async () => {
+      const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      http.expectOne(addUrl).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('Brot');
+      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+      expect(itemIdsOfA()).toEqual([11, 12, 13]);
+    });
+
+    it('während des Requests weitergetippt: der neue Text bleibt nach dem Erfolg stehen', async () => {
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      page.newItemInputs[1] = 'Butter';
+      req.flush(angelegt('Brot'), created);
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('Butter');
+    });
+
+    it('dieselbe Eingabe wird bis zur Antwort nicht erneut gesendet (doppeltes Enter), danach wieder möglich', async () => {
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      req.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await Promise.resolve();
+
+      page.onCreateItem(listA());
+      http.expectOne(addUrl).flush(angelegt('Brot'), created);
+      await Promise.resolve();
+      expect(page.newItemInputs[1]).toBe('');
+    });
+
+    it('andere Eingabe während des Requests wird sofort gesendet', () => {
+      page.newItemInputs[1] = 'Brot';
+      page.onCreateItem(listA());
+      page.newItemInputs[1] = 'Butter';
+      page.onCreateItem(listA());
+
+      const reqs = http.match(addUrl);
+      expect(reqs.map(req => req.request.body.name)).toEqual(['Brot', 'Butter']);
+      reqs.forEach(req => req.flush(angelegt(req.request.body.name), created));
+    });
+  });
+
   describe('Puffer für Updates während des Drags (WebSocket, GET, REST, PUT-Antworten)', () => {
     it('ein Update während des Drags wird erst nach dem Drop angewandt', () => {
       page.onDragStarted();

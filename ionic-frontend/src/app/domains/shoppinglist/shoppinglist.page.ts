@@ -34,6 +34,8 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   /** Aufklappzustand je Listen-ID (nicht Index), damit hinzukommende/entfernte Listen ihn nicht verschieben. */
   public toggleLists: { [listId: number]: boolean } = {};
   public newItemInputs: { [listId: number]: string } = {};
+  /** Gerade gesendeter Eintrag je Liste: dieselbe Eingabe wird bis zur Antwort nicht erneut gesendet (DIV-84). */
+  private pendingItemInputs: { [listId: number]: string } = {};
   public activeGroup = this.groupService.activeGroup();
   /** Drag & Drop startet nach Antippen und kurzem Halten (DIV-1, E1); Wert am Gerät abgestimmt (Phase 4a). */
   public dragStartDelay = { touch: 300, mouse: 0 };
@@ -205,10 +207,16 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     }).then(alertEl => alertEl.present());
   }
   
+  /**
+   * Eintrag anlegen. Das Eingabefeld wird erst nach erfolgreicher Antwort geleert und nur, wenn es noch den gesendeten
+   * Text enthält; bei einem Fehler bleibt der Text stehen (DIV-84, F-04). Solange der Request läuft, wird dieselbe
+   * Eingabe nicht erneut gesendet (früher verhinderte das sofortige Leeren ein doppeltes Absenden).
+   */
   onCreateItem(list: ShoppinglistDto) {
-    if (!this.newItemInputs[list.id]?.trim()) return;
-    const trimmedItemName = this.newItemInputs[list.id]?.trim();
-    if (trimmedItemName === "") return;
+    const sentInput = this.newItemInputs[list.id];
+    if (!sentInput?.trim()) return;
+    const trimmedItemName = sentInput.trim();
+    if (this.pendingItemInputs[list.id] === sentInput) return;
 
     const newItem: AddEditShoppingItemDto = {
       id: null,
@@ -217,8 +225,11 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
       shoppingListId: list.id,
       groupId: this.activeGroup.id,
     }
-    this.newItemInputs[list.id] = '';
-    this.shoppinglistService.addItemToShoppingList(newItem);
+    this.pendingItemInputs[list.id] = sentInput;
+    this.shoppinglistService.addItemToShoppingList(newItem).then(success => {
+      if (this.pendingItemInputs[list.id] === sentInput) delete this.pendingItemInputs[list.id];
+      if (success && this.newItemInputs[list.id] === sentInput) this.newItemInputs[list.id] = '';
+    });
     setTimeout(() => { this.focusInput(list.id); }, 300);
   }
 

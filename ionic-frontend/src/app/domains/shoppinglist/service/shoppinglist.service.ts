@@ -281,26 +281,32 @@ export class ShoppinglistService {
   /**
    * 200 statt 201 (DIV-23): ein offener Eintrag gleichen Namens steht schon auf der Liste, die Antwort ist dieser
    * Eintrag. Hinweis per Toast; `appendItem` ist idempotent und ergänzt ihn nur, falls er lokal noch fehlt.
+   * Ergebnis für den Aufrufer (DIV-84, Eingabefeld): `true` nach erfolgreicher Antwort – auch wenn sie wegen eines
+   * Kontextwechsels verworfen oder während eines Drags zurückgestellt wird –, `false` nach einem Fehler.
    */
-  addItemToShoppingList(newShoppingItem: AddEditShoppingItemDto): void {
+  addItemToShoppingList(newShoppingItem: AddEditShoppingItemDto): Promise<boolean> {
     const inContext = this.captureContext();
-    this.http
-      .post<AddEditShoppingItemDto>(this.addItemToShoppingListUrl, newShoppingItem, { observe: 'response' })
-      .subscribe({
-        next: (response) => {
-          if (!inContext()) return;
-          const result = response.body!;
-          if (response.status === 200) {
-            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.item.duplicate', { itemName: result.name }));
+    return new Promise(resolve => {
+      this.http
+        .post<AddEditShoppingItemDto>(this.addItemToShoppingListUrl, newShoppingItem, { observe: 'response' })
+        .subscribe({
+          next: (response) => {
+            resolve(true);
+            if (!inContext()) return;
+            const result = response.body!;
+            if (response.status === 200) {
+              this.alertService.showToast(this.translate.instant('alerts.shoppinglist.item.duplicate', { itemName: result.name }));
+            }
+            this.applyOrDefer(() => this.appendItem(result));
+          },
+          error: (err) => {
+            console.error("Error adding shopping item:", err);
+            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+            resolve(false);
           }
-          this.applyOrDefer(() => this.appendItem(result));
-        },
-        error: (err) => {
-          console.error("Error adding shopping item:", err);
-          this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
-        }
-      })
-    }
+        });
+    });
+  }
 
     /** Einkaufsvorschläge einer Liste (DIV-23); transiente Dialogdaten, kein State. */
     getSuggestions(groupId: number, shoppingListId: number): Observable<ShoppingSuggestionsDto> {
