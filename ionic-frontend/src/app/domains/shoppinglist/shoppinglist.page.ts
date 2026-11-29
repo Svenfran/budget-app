@@ -13,7 +13,7 @@ import { WebSocketService } from 'src/app/service/websocket.service';
 import { GroupService } from 'src/app/service/group.service';
 import { INIT_NUMBERS, INIT_VALUES } from 'src/app/constants/default-values';
 import { TranslateService } from '@ngx-translate/core';
-import { deleteAllItems, deleteItem, deleteList, itemsToDelete, updateItem, updateList } from './shoppinglist-events';
+import { deleteAllItems, deleteItem, deleteList, itemsToDelete, updateList } from './shoppinglist-events';
 import { ShoppinglistOrderDto } from './model/shoppinglist-order-dto';
 import { ShoppingitemOrderDto } from './model/shoppingitem-order-dto';
 import { ShoppingitemMovedDto } from './model/shoppingitem-moved-dto';
@@ -545,7 +545,8 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
       this.shoppinglistService.removeItemScope(data.id!);
     });
     on<AddEditShoppingItemDto>('add-item', data => this.shoppinglistService.onItemAdded(data));
-    onItem('update-item', updateItem);
+    // Abhaken (DIV-84): der Service schreibt den Serverstand fort, eigene ausstehende Haken bleiben sichtbar
+    on<AddEditShoppingItemDto>('update-item', data => this.shoppinglistService.onItemUpdated(data));
     onItem('delete-item', deleteItem);
     on<AddEditShoppingItemDto[]>('delete-all-items', data => this.shoppingLists.update(lists => deleteAllItems(lists, data)));
     // Reihenfolge (DIV-1): der Service übernimmt nur neuere Revisionen

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TimeoutError } from 'rxjs';
 import { aShoppingItem, aShoppingList } from 'src/testing/test-data';
 import { ShoppinglistDto } from './model/shoppinglist-dto';
-import { findItem, isTransientError, setCompleted } from './shoppinglist-completion';
+import { findItem, isTransientError, setCompleted, withCompletions } from './shoppinglist-completion';
 
 describe('shoppinglist-completion', () => {
   let lists: ShoppinglistDto[];
@@ -35,6 +35,23 @@ describe('shoppinglist-completion', () => {
     it('unbekannter Eintrag oder unveränderter Status: dasselbe Array', () => {
       expect(setCompleted(lists, 99, true)).toBe(lists);
       expect(setCompleted(lists, 21, true)).toBe(lists);
+    });
+  });
+
+  describe('withCompletions', () => {
+    it('setzt den Status je ID als neue Objekte, übrige Einträge und Listen bleiben dieselben Objekte', () => {
+      const result = withCompletions(lists, new Map([[11, true], [21, false]]));
+
+      expect(result[0].shoppingItems[0]).toEqual({ ...lists[0].shoppingItems[0], completed: true });
+      expect(result[0].shoppingItems[1]).toBe(lists[0].shoppingItems[1]);
+      expect(result[1].shoppingItems[0].completed).toBeFalse();
+      expect(lists[0].shoppingItems[0].completed).withContext('nicht mutiert').toBeFalse();
+    });
+
+    it('nur unbekannte IDs oder unveränderter Status: dasselbe Array; unveränderte Listen bleiben dieselben Objekte', () => {
+      expect(withCompletions(lists, new Map())).toBe(lists);
+      expect(withCompletions(lists, new Map([[99, true], [21, true]]))).toBe(lists);
+      expect(withCompletions(lists, new Map([[11, true]]))[1]).toBe(lists[1]);
     });
   });
 

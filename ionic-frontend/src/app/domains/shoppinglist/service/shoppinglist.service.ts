@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { effect, Injectable, OnDestroy, signal, untracked, WritableSignal } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 import { Observable, timeout } from 'rxjs';
@@ -6,7 +6,6 @@ import { environment } from 'src/environments/environment';
 import { AddEditShoppinglistDto } from '../model/add-edit-shoppinglist-dto';
 import { ShoppinglistDto } from '../model/shoppinglist-dto';
 import { AddEditShoppingItemDto } from '../model/add-edit-shopping-item-dto';
-import { ShoppingitemDto } from '../model/shoppingitem-dto';
 import { ShoppinglistOrderDto } from '../model/shoppinglist-order-dto';
 import { ShoppingitemOrderDto } from '../model/shoppingitem-order-dto';
 import { MoveShoppingItemDto } from '../model/move-shopping-item-dto';
@@ -24,13 +23,15 @@ import {
 import {
   accept, acceptFromLoad, begin, confirmAdded, emptyScope, finish, OrderScope, UNKNOWN_REVISION
 } from '../shoppinglist-order';
-import { findItem, isTransientError, setCompleted } from '../shoppinglist-completion';
+import { findItem, isTransientError, setCompleted, withCompletions } from '../shoppinglist-completion';
 
 /**
  * Eigenes Abhaken eines Eintrags, bis der Server es bestätigt hat (DIV-84). `completed` ist der Wunsch (letzter Tap),
- * `confirmed` der zuletzt bekannte Server-Stand (Rücksprungziel). Name, Liste und Gruppe sind der Stand beim Antippen,
- * Fallback, wenn der Eintrag beim Senden nicht mehr in den angezeigten Listen steht. `failed`: der letzte Versuch
- * scheiterte vorübergehend, der Wunsch wird nachgesendet.
+ * `confirmed` der zuletzt bekannte Server-Stand (Rücksprungziel; fortgeschrieben aus Antworten, GETs und Events).
+ * Name, Liste und Gruppe sind der Stand beim Antippen, Fallback, wenn der Eintrag beim Senden nicht mehr in den
+ * angezeigten Listen steht. `failed`: der letzte Versuch scheiterte, der Wunsch wird nachgesendet.
+ * `awaitingRefresh`: 404 für einen nicht angezeigten Eintrag (andere Gruppe aktiv); erst ein erfolgreicher GET seiner
+ * Gruppe entscheidet, ob er nachgesendet (Eintrag vorhanden) oder verworfen wird (inzwischen gelöscht).
  */
 interface PendingCompletion {
   completed: boolean;
@@ -40,6 +41,7 @@ interface PendingCompletion {
   groupId: number;
   inFlight: boolean;
   failed: boolean;
+  awaitingRefresh: boolean;
 }
 
 @Injectable({
@@ -88,19 +90,21 @@ export class ShoppinglistService implements OnDestroy {
    */
   private pendingMoves = new Map<number, { sourceListId: number; targetListId: number; conflict: boolean }>();
   /**
-   * Bestätigte Zuordnungswechsel, solange ein GET läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt.
-   * `openLoads` hält je laufendem GET (eindeutige `loadId`) den `moveSeq` beim Start.
+   * Bestätigte Zuordnungswechsel und Status-Meldungen (DIV-84: eigene Abhak-Antwort, WebSocket `update-item`,
+   * Umbenennen-Antwort), solange ein GET läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt. Beide
+   * Logs nutzen dieselbe Sequenz `logSeq`; `openLoads` hält je laufendem GET (eindeutige `loadId`) ihren Stand beim Start.
    */
   private moveLog: { seq: number; itemId: number; sourceListId: number; targetListId: number }[] = [];
-  private moveSeq = 0;
+  private statusLog: { seq: number; itemId: number; completed: boolean }[] = [];
+  private logSeq = 0;
   private openLoads = new Map<number, number>();
   private loadSeq = 0;
   /** Eigenes Abhaken je Eintrag-ID (DIV-84); überlebt Gruppenwechsel, nicht aber einen Sitzungswechsel. */
   private pendingCompletions = new Map<number, PendingCompletion>();
-  /** IDs der vorübergehend gescheiterten, noch nicht bestätigten Haken (für den Indikator). */
+  /** IDs der gescheiterten, noch nicht bestätigten Haken (für den Indikator), auch solche mit `awaitingRefresh`. */
   private pendingIds = signal<ReadonlySet<number>>(new Set());
   public readonly pendingCompletionIds = this.pendingIds.asReadonly();
-  /** Takt zum Nachsenden; läuft nur, solange mindestens ein Haken vorübergehend gescheitert ist. */
+  /** Takt zum Nachsenden; läuft nur, solange mindestens ein Haken nachzusenden ist (ohne `awaitingRefresh`). */
   private retryTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -160,7 +164,7 @@ export class ShoppinglistService implements OnDestroy {
 
     const inContext = this.captureContext();
     const loadId = ++this.loadSeq;
-    this.openLoads.set(loadId, this.moveSeq);
+    this.openLoads.set(loadId, this.logSeq);
     this.http
       .get<ShoppinglistDto[]>(`${this.shoppingListsWithItemsUrl}/${group.id}`)
       .subscribe({
@@ -169,8 +173,12 @@ export class ShoppinglistService implements OnDestroy {
           if (inContext() && options.isCurrent?.() !== false) {
             this.applyOrDefer(() => {
               const visible = this.shoppingLists();
-              // Inhalte: Antwort + seither bestätigte und offene Zuordnungswechsel; Reihenfolgen aus der rohen Antwort
-              this.shoppingLists.set(this.withMoves(result || [], this.openLoads.get(loadId) ?? this.moveSeq));
+              const startSeq = this.openLoads.get(loadId) ?? this.logSeq;
+              // Inhalte: Antwort + seither bestätigte und offene Zuordnungswechsel + seither gemeldete Status
+              // (= Serverstand); darüber die Wünsche ausstehender Haken (DIV-84). Reihenfolgen aus der rohen Antwort.
+              const loaded = this.withLoggedStatus(this.withMoves(result || [], startSeq), startSeq);
+              this.acceptLoadedCompletions(group.id, loaded);
+              this.shoppingLists.set(this.withWishes(loaded));
               this.acceptLoadedOrder(result || [], visible);
               this.endLoad(loadId);
               // Netz ist da: ausstehende Haken mit den frisch geladenen Namen/Listen nachsenden (DIV-84)
@@ -382,24 +390,7 @@ export class ShoppinglistService implements OnDestroy {
         .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, updateShoppingItem)
         .subscribe({
           next: (result) => {
-            const updatedItem: ShoppingitemDto = {
-              id: result.id!,
-              name: result.name,
-              completed: result.completed
-            }
-
-            this.applyOrDefer(() => this.shoppingLists.update(lists =>
-              lists.map(list =>
-                list.shoppingItems.some(item => item.id === updatedItem.id)
-                  ? {
-                      ...list,
-                      shoppingItems: list.shoppingItems.map(item =>
-                        item.id === updatedItem.id ? updatedItem : item
-                      )
-                    }
-                  : list
-              )
-            ));
+            this.applyOrDefer(() => this.applyServerItem(result));
           },
           error: (err) => {
             console.error("Error updating shopping item:", err);
@@ -421,10 +412,11 @@ export class ShoppinglistService implements OnDestroy {
     const pending = this.pendingCompletions.get(itemId);
     if (pending) {
       pending.completed = completed;
+      pending.awaitingRefresh = false; // wieder angezeigt, also wieder sendbar
     } else {
       this.pendingCompletions.set(itemId, {
         completed, confirmed: item.completed, name: item.name, shoppingListId: listId,
-        groupId: this.groupService.activeGroupId(), inFlight: false, failed: false,
+        groupId: this.groupService.activeGroupId(), inFlight: false, failed: false, awaitingRefresh: false,
       });
     }
     this.shoppingLists.update(lists => setCompleted(lists, itemId, completed));
@@ -432,14 +424,21 @@ export class ShoppinglistService implements OnDestroy {
   }
 
   /**
-   * Vorübergehend gescheiterte Haken erneut senden (DIV-84, ÜA-1), außer es läuft für sie schon ein Request. Auslöser:
-   * Takt, erfolgreicher GET, erfolgreiches Abhaken sowie Reconnect und Resume (`AppComponent`).
+   * Gescheiterte Haken erneut senden (DIV-84, ÜA-1), außer es läuft für sie schon ein Request oder sie warten auf das
+   * Laden ihrer Gruppe. Auslöser: Takt, erfolgreicher GET, erfolgreiches Abhaken sowie Reconnect und Resume
+   * (`AppComponent`).
    */
   retryPendingCompletions(): void {
     this.syncContext();
     for (const [itemId, pending] of this.pendingCompletions) {
-      if (pending.failed && !pending.inFlight) this.sendCompletion(itemId);
+      if (pending.failed && !pending.inFlight && !pending.awaitingRefresh) this.sendCompletion(itemId);
     }
+  }
+
+  /** WebSocket `update-item` eines anderen Mitglieds (DIV-84): Serverstand übernehmen, eigene Wünsche bleiben sichtbar. */
+  onItemUpdated(data: AddEditShoppingItemDto): void {
+    this.syncContext();
+    this.applyServerItem(data);
   }
 
     deleteItemFromShoppingList(deleteShoppingItem: AddEditShoppingItemDto): void {
@@ -662,13 +661,14 @@ export class ShoppinglistService implements OnDestroy {
    * übrigen ausstehenden Haken nachsenden (Netz ist offensichtlich da).
    */
   private completionSaved(itemId: number, pending: PendingCompletion, result: AddEditShoppingItemDto): void {
+    this.logStatus(itemId, result.completed);
     pending.confirmed = result.completed;
     pending.failed = false;
     if (pending.completed !== result.completed) {
       this.sendCompletion(itemId);
     } else {
       this.pendingCompletions.delete(itemId);
-      this.applyOrDefer(() => this.shoppingLists.update(lists => updateItem(lists, result)));
+      this.applyOrDefer(() => this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result))));
     }
     this.updateRetryState();
     this.retryPendingCompletions();
@@ -676,7 +676,8 @@ export class ShoppinglistService implements OnDestroy {
 
   /**
    * Vorübergehender Fehler: der Haken bleibt stehen und wird nachgesendet (kein Toast). Dauerhafter Fehler: Rücksprung
-   * auf den letzten bestätigten Stand und Toast, solange der Eintrag angezeigt wird.
+   * auf den letzten bekannten Serverstand und Toast, solange der Eintrag angezeigt wird. Ein 404 für einen nicht
+   * angezeigten Eintrag (andere Gruppe aktiv) wartet auf das Laden seiner Gruppe (F-003), andere werden still verworfen.
    */
   private completionFailed(itemId: number, pending: PendingCompletion, err: unknown): void {
     if (isTransientError(err)) {
@@ -685,23 +686,69 @@ export class ShoppinglistService implements OnDestroy {
       this.updateRetryState();
       return;
     }
+    const visible = !!findItem(this.shoppingLists(), itemId);
+    if (!visible && err instanceof HttpErrorResponse && err.status === 404) {
+      console.warn('Saving completion of shopping item failed, waiting for its group to load:', err);
+      pending.failed = true;
+      pending.awaitingRefresh = true;
+      this.updateRetryState();
+      return;
+    }
     console.error('Error saving completion of shopping item:', err);
     this.pendingCompletions.delete(itemId);
     this.updateRetryState();
-    if (!findItem(this.shoppingLists(), itemId)) return;
+    if (!visible) return;
     this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
     this.applyOrDefer(() => this.shoppingLists.update(lists => setCompleted(lists, itemId, pending.confirmed)));
   }
 
-  /** Indikator-IDs aktualisieren und den Takt starten bzw. stoppen, je nachdem, ob Haken vorübergehend gescheitert sind. */
+  /**
+   * Server-Stand eines Eintrags (WebSocket `update-item`, Umbenennen-Antwort): für laufende GETs protokollieren, den
+   * Serverstand eines ausstehenden Hakens fortschreiben und übernehmen; der eigene Wunsch bleibt sichtbar (F-004).
+   */
+  private applyServerItem(data: AddEditShoppingItemDto): void {
+    this.logStatus(data.id!, data.completed);
+    const pending = this.pendingCompletions.get(data.id!);
+    if (pending) pending.confirmed = data.completed;
+    this.shoppingLists.update(lists => this.withWishes(updateItem(lists, data)));
+  }
+
+  /** Wünsche aller ausstehenden Haken über die Listen legen. */
+  private withWishes(lists: ShoppinglistDto[]): ShoppinglistDto[] {
+    const wishes = new Map<number, boolean>();
+    for (const [itemId, pending] of this.pendingCompletions) wishes.set(itemId, pending.completed);
+    return withCompletions(lists, wishes);
+  }
+
+  /**
+   * GET-Erfolg der Gruppe `groupId` (Inhalte bereits mit Log, ohne Wünsche): Serverstand ausstehender Haken
+   * fortschreiben; wartende Haken dieser Gruppe werden wieder sendbar (Eintrag vorhanden) oder still verworfen (F-003).
+   */
+  private acceptLoadedCompletions(groupId: number, loaded: ShoppinglistDto[]): void {
+    for (const [itemId, pending] of this.pendingCompletions) {
+      const item = findItem(loaded, itemId);
+      if (item) {
+        pending.confirmed = item.completed;
+        pending.awaitingRefresh = false;
+      } else if (pending.awaitingRefresh && pending.groupId === groupId) {
+        this.pendingCompletions.delete(itemId);
+      }
+    }
+    this.updateRetryState();
+  }
+
+  /** Indikator-IDs aktualisieren und den Takt starten bzw. stoppen, je nachdem, ob Haken nachzusenden sind. */
   private updateRetryState(): void {
     const failedIds = new Set<number>();
+    let retryable = false;
     for (const [itemId, pending] of this.pendingCompletions) {
-      if (pending.failed) failedIds.add(itemId);
+      if (!pending.failed) continue;
+      failedIds.add(itemId);
+      retryable ||= !pending.awaitingRefresh;
     }
     const current = this.pendingIds();
     if (failedIds.size !== current.size || [...failedIds].some(id => !current.has(id))) this.pendingIds.set(failedIds);
-    if (failedIds.size === 0) {
+    if (!retryable) {
       this.stopRetryTimer();
     } else if (this.retryTimer === null) {
       this.retryTimer = setInterval(() => this.retryPendingCompletions(), INIT_NUMBERS.SHOPPING_COMPLETION_RETRY_MS);
@@ -737,6 +784,7 @@ export class ShoppinglistService implements OnDestroy {
     this.deferredUpdates = [];
     this.pendingMoves.clear();
     this.moveLog = [];
+    this.statusLog = [];
     this.openLoads.clear();
     this.shoppingLists.set([]);
   }
@@ -863,7 +911,22 @@ export class ShoppinglistService implements OnDestroy {
   /** Bestätigten Zuordnungswechsel für laufende GETs merken (nur solange einer läuft). */
   private logMove(itemId: number, sourceListId: number, targetListId: number): void {
     if (this.openLoads.size === 0) return;
-    this.moveLog.push({ seq: ++this.moveSeq, itemId, sourceListId, targetListId });
+    this.moveLog.push({ seq: ++this.logSeq, itemId, sourceListId, targetListId });
+  }
+
+  /** Status-Meldung des Servers für laufende GETs merken (nur solange einer läuft, DIV-84). */
+  private logStatus(itemId: number, completed: boolean): void {
+    if (this.openLoads.size === 0) return;
+    this.statusLog.push({ seq: ++this.logSeq, itemId, completed });
+  }
+
+  /** GET-Inhalte + je Eintrag die neueste seit `startSeq` gemeldete Status-Meldung. */
+  private withLoggedStatus(lists: ShoppinglistDto[], startSeq: number): ShoppinglistDto[] {
+    const latest = new Map<number, boolean>();
+    for (const entry of this.statusLog) {
+      if (entry.seq > startSeq) latest.set(entry.itemId, entry.completed);
+    }
+    return withCompletions(lists, latest);
   }
 
   /** GET-Inhalte + seit `startSeq` bestätigte und offene eigene Zuordnungswechsel (wirken nur bei passender Quelle). */
@@ -878,15 +941,17 @@ export class ShoppinglistService implements OnDestroy {
     return result;
   }
 
-  /** GET beendet (Erfolg, Fehler oder verworfen): Log bis zum ältesten noch laufenden GET kürzen. */
+  /** GET beendet (Erfolg, Fehler oder verworfen): Logs bis zum ältesten noch laufenden GET kürzen. */
   private endLoad(loadId: number): void {
     this.openLoads.delete(loadId);
     if (this.openLoads.size === 0) {
       this.moveLog = [];
+      this.statusLog = [];
       return;
     }
     const oldestStart = Math.min(...this.openLoads.values());
     this.moveLog = this.moveLog.filter(entry => entry.seq > oldestStart);
+    this.statusLog = this.statusLog.filter(entry => entry.seq > oldestStart);
   }
 
   /** Sichtbare Listenreihenfolge = bestätigte, solange keine eigenen Requests offen sind. */

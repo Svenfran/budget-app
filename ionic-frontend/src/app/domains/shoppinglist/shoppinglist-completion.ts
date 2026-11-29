@@ -21,6 +21,29 @@ export function setCompleted(lists: ShoppinglistDto[], itemId: number, completed
   );
 }
 
+/**
+ * Setzt den Erledigt-Status je Eintrag-ID aus `completions` (z. B. Wünsche ausstehender Haken oder protokollierte
+ * Server-Meldungen) als neue Objekte; nicht enthaltene Einträge und Listen bleiben dieselben Objekte. Ändert sich
+ * nichts, kommt dasselbe Array zurück.
+ */
+export function withCompletions(lists: ShoppinglistDto[], completions: ReadonlyMap<number, boolean>): ShoppinglistDto[] {
+  if (completions.size === 0) return lists;
+  let changed = false;
+  const result = lists.map(list => {
+    let listChanged = false;
+    const items = list.shoppingItems.map(item => {
+      const completed = completions.get(item.id);
+      if (completed === undefined || completed === item.completed) return item;
+      listChanged = true;
+      return { ...item, completed };
+    });
+    if (!listChanged) return list;
+    changed = true;
+    return { ...list, shoppingItems: items };
+  });
+  return changed ? result : lists;
+}
+
 /** Der Eintrag mit `itemId` in irgendeiner Liste, sonst `undefined`. */
 export function findItem(lists: ShoppinglistDto[], itemId: number): ShoppingitemDto | undefined {
   for (const list of lists) {
