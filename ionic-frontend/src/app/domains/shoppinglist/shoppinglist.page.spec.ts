@@ -391,14 +391,29 @@ describe('ShoppinglistPage – Drag & Drop', () => {
     });
   });
 
+  // DIV-84 (F-03): optimistisch über den Service, ohne das Item-Objekt zu mutieren; bei Fehler Rücksprung und Toast
   describe('Abhaken', () => {
-    it('ein fehlgeschlagenes Abhaken zeigt keinen Toast (Abhaken ohne Netz, eigene Offline-Story)', () => {
+    it('setzt den Haken über den State, das Item-Objekt bleibt unverändert', () => {
+      const item = listA().shoppingItems[0];
+
+      page.markAsDone(listA(), item);
+
+      expect(item.completed).toBeFalse();
+      expect(listA().shoppingItems[0].completed).toBeTrue();
+      const req = http.expectOne(`${api}/shopping-list/update-item`);
+      expect(req.request.body).toEqual(jasmine.objectContaining({ id: 11, completed: true, shoppingListId: 1, groupId: 1 }));
+      req.flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
+      expect(listA().shoppingItems[0].completed).toBeTrue();
+    });
+
+    it('ein fehlgeschlagenes Abhaken springt zurück und zeigt einen Toast', () => {
       const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
 
       page.markAsDone(listA(), listA().shoppingItems[0]);
       http.expectOne(`${api}/shopping-list/update-item`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
-      expect(alerts.showToast).not.toHaveBeenCalled();
+      expect(listA().shoppingItems[0].completed).toBeFalse();
+      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
     });
   });
 

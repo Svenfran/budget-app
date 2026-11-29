@@ -306,17 +306,10 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     this.toggleLists[list.id] = !this.toggleLists[list.id];
   }
 
+  /** Abhaken bzw. Reaktivieren; der Service setzt den Status im State, das Item-Objekt bleibt unverändert (DIV-84). */
   markAsDone(list: ShoppinglistDto, item: ShoppingitemDto) {
     if (this.isClickAfterDrag()) return;
-    item.completed = !item.completed;
-    let updateShoppingItem: AddEditShoppingItemDto = {
-      id: item.id,
-      name: item.name,
-      completed: item.completed,
-      groupId: this.activeGroup.id,
-      shoppingListId: list.id
-    };
-    this.shoppinglistService.updateItemOfShoppingList(updateShoppingItem, false);
+    this.shoppinglistService.setItemCompleted(list.id, item.id, !item.completed);
   }
 
   /**

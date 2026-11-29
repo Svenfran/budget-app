@@ -19,11 +19,26 @@ import { LoadOptions } from 'src/app/model/load-options';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import {
-  addItem, addList, deleteAllItems, deleteItem, locateItem, moveItem, reorderItems, reorderLists
+  addItem, addList, deleteAllItems, deleteItem, locateItem, moveItem, reorderItems, reorderLists, updateItem
 } from '../shoppinglist-events';
 import {
   accept, acceptFromLoad, begin, confirmAdded, emptyScope, finish, OrderScope, UNKNOWN_REVISION
 } from '../shoppinglist-order';
+import { findItem, setCompleted } from '../shoppinglist-completion';
+
+/**
+ * Eigenes Abhaken eines Eintrags, solange ein Request dafür läuft (DIV-84). `completed` ist der Wunsch (letzter Tap),
+ * `confirmed` der zuletzt bekannte Server-Stand (Rücksprungziel). Name, Liste und Gruppe sind der Stand beim Antippen,
+ * Fallback, wenn der Eintrag beim Senden nicht mehr in den angezeigten Listen steht.
+ */
+interface PendingCompletion {
+  completed: boolean;
+  confirmed: boolean;
+  name: string;
+  shoppingListId: number;
+  groupId: number;
+  inFlight: boolean;
+}
 
 @Injectable({
   providedIn: 'root'
@@ -78,6 +93,8 @@ export class ShoppinglistService {
   private moveSeq = 0;
   private openLoads = new Map<number, number>();
   private loadSeq = 0;
+  /** Eigenes Abhaken je Eintrag-ID (DIV-84); überlebt Gruppenwechsel, nicht aber einen Sitzungswechsel. */
+  private pendingCompletions = new Map<number, PendingCompletion>();
 
   constructor(
     private http: HttpClient,
@@ -346,11 +363,8 @@ export class ShoppinglistService {
       });
     }
 
-    /**
-     * `notifyOnError = false` beim Abhaken: kein Toast, damit Abhaken ohne Netz (Offline-Story) nicht bei jedem
-     * Antippen einen Fehler meldet.
-     */
-    updateItemOfShoppingList(updateShoppingItem: AddEditShoppingItemDto, notifyOnError = true): void {
+    /** Eintrag umbenennen; Abhaken läuft über `setItemCompleted`. */
+    updateItemOfShoppingList(updateShoppingItem: AddEditShoppingItemDto): void {
       this.http
         .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, updateShoppingItem)
         .subscribe({
@@ -376,10 +390,32 @@ export class ShoppinglistService {
           },
           error: (err) => {
             console.error("Error updating shopping item:", err);
-            if (notifyOnError) this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
           }
         })
     }
+
+  /**
+   * Abhaken bzw. Reaktivieren (DIV-84, F-03): der Status wird sofort im State gesetzt (neues Objekt, keine Mutation)
+   * und gespeichert. Je Eintrag läuft höchstens ein Request; weitere Taps ändern nur den Wunsch, der nach der Antwort
+   * nachgesendet wird. Bei einem Fehler springt der Eintrag auf den letzten bestätigten Stand zurück (Toast).
+   */
+  setItemCompleted(listId: number, itemId: number, completed: boolean): void {
+    this.syncContext();
+    const item = findItem(this.shoppingLists(), itemId);
+    if (!item) return;
+    const pending = this.pendingCompletions.get(itemId);
+    if (pending) {
+      pending.completed = completed;
+    } else {
+      this.pendingCompletions.set(itemId, {
+        completed, confirmed: item.completed, name: item.name, shoppingListId: listId,
+        groupId: this.groupService.activeGroupId(), inFlight: false,
+      });
+    }
+    this.shoppingLists.update(lists => setCompleted(lists, itemId, completed));
+    if (!this.pendingCompletions.get(itemId)!.inFlight) this.sendCompletion(itemId);
+  }
 
     deleteItemFromShoppingList(deleteShoppingItem: AddEditShoppingItemDto): void {
       this.http
@@ -557,6 +593,62 @@ export class ShoppinglistService {
     this.appendItem(data);
   }
 
+  // Abhaken: Hilfsmethoden (DIV-84)
+
+  /**
+   * Sendet den aktuellen Wunsch. Name und Liste kommen aus den angezeigten Listen (z. B. inzwischen umbenannt oder
+   * verschoben), sonst aus dem Stand beim Antippen. Eine Antwort, deren Eintrag inzwischen verworfen ist
+   * (Sitzungswechsel), ändert nichts mehr.
+   */
+  private sendCompletion(itemId: number): void {
+    const pending = this.pendingCompletions.get(itemId);
+    if (!pending) return;
+    const lists = this.shoppingLists();
+    const body: AddEditShoppingItemDto = {
+      id: itemId,
+      name: findItem(lists, itemId)?.name ?? pending.name,
+      completed: pending.completed,
+      shoppingListId: locateItem(lists, itemId) ?? pending.shoppingListId,
+      groupId: pending.groupId,
+    };
+    pending.inFlight = true;
+    const isCurrent = () => {
+      this.syncContext();
+      return this.pendingCompletions.get(itemId) === pending;
+    };
+    this.http
+      .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, body)
+      .subscribe({
+        next: (result) => {
+          if (isCurrent()) this.completionSaved(itemId, pending, result);
+        },
+        error: (err) => {
+          if (isCurrent()) this.completionFailed(itemId, pending, err);
+        },
+      });
+  }
+
+  /** Erfolg: weiterer Tap während des Requests → nachsenden, sonst Eintrag aus der Antwort übernehmen. */
+  private completionSaved(itemId: number, pending: PendingCompletion, result: AddEditShoppingItemDto): void {
+    pending.inFlight = false;
+    pending.confirmed = result.completed;
+    if (pending.completed !== result.completed) {
+      this.sendCompletion(itemId);
+      return;
+    }
+    this.pendingCompletions.delete(itemId);
+    this.applyOrDefer(() => this.shoppingLists.update(lists => updateItem(lists, result)));
+  }
+
+  /** Fehler: Rücksprung auf den letzten bestätigten Stand und Toast, solange der Eintrag angezeigt wird. */
+  private completionFailed(itemId: number, pending: PendingCompletion, err: unknown): void {
+    console.error('Error saving completion of shopping item:', err);
+    this.pendingCompletions.delete(itemId);
+    if (!findItem(this.shoppingLists(), itemId)) return;
+    this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+    this.applyOrDefer(() => this.shoppingLists.update(lists => setCompleted(lists, itemId, pending.confirmed)));
+  }
+
   // Reihenfolge: Hilfsmethoden
 
   /**
@@ -567,6 +659,8 @@ export class ShoppinglistService {
     const groupId = this.groupService.activeGroupId();
     const session = this.groupService.session();
     if (groupId === this.contextGroupId && session === this.contextSession) return;
+    // eigenes Abhaken überlebt einen Gruppenwechsel, nicht aber Logout bzw. Wechsel der Anmelde-Sitzung (DIV-84)
+    if (session !== this.contextSession) this.pendingCompletions.clear();
     this.contextGroupId = groupId;
     this.contextSession = session;
     this.generation++;

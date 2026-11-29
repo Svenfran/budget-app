@@ -16,6 +16,7 @@ import { AddEditShoppinglistDto } from '../model/add-edit-shoppinglist-dto';
 import { ShoppinglistDto } from '../model/shoppinglist-dto';
 import { ShoppingitemMovedDto } from '../model/shoppingitem-moved-dto';
 import { deleteItem, updateItem } from '../shoppinglist-events';
+import { findItem } from '../shoppinglist-completion';
 import { ShoppinglistService } from './shoppinglist.service';
 
 // Die Einkaufslisten-Specs prüfen nur Zustand und HTTP, keine Navigation (z. B. server-unavailable),
@@ -254,14 +255,176 @@ describe('ShoppinglistService', () => {
     });
   });
 
-  describe('Einträge', () => {
-    it('Abhaken (notifyOnError = false) scheitert: kein Toast', () => {
-      service.updateItemOfShoppingList(itemDto({ id: 11, completed: true, shoppingListId: 10 }), false);
-      http.expectOne(`${api}/shopping-list/update-item`).flush(forbiddenBody, forbidden);
+  // DIV-84 (F-03, E-15): optimistisch über den State, keine Mutation, bei Fehler Rücksprung und Toast
+  describe('Abhaken (setItemCompleted)', () => {
+    const updateUrl = `${api}/shopping-list/update-item`;
+    const serverError = { status: 500, statusText: 'Server Error' };
+    const itemOf = (itemId: number) => findItem(service.getShoppingLists()(), itemId)!;
+    const antwort = (overrides: Partial<AddEditShoppingItemDto> = {}): AddEditShoppingItemDto =>
+      ({ id: 11, name: itemOf(11).name, completed: true, shoppingListId: 10, groupId: 1, ...overrides });
+
+    beforeEach(() => {
+      spyOn(console, 'error');
+      groupService.setActiveGroup(aGroup({ id: 1 }));
+      TestBed.flushEffects();
+      service.getShoppingLists().set(existing);
+    });
+
+    it('setzt den Status sofort als neues Objekt und sendet den Eintrag', () => {
+      const original = existing[0].shoppingItems[0];
+
+      service.setItemCompleted(10, 11, true);
+
+      expect(itemOf(11).completed).toBeTrue();
+      expect(itemOf(11)).not.toBe(original);
+      expect(original.completed).withContext('Item-Objekt nicht mutiert').toBeFalse();
+      expect(service.getShoppingLists()()[1]).withContext('andere Liste unverändert').toBe(existing[1]);
+      const req = http.expectOne(updateUrl);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ id: 11, name: original.name, completed: true, shoppingListId: 10, groupId: 1 });
+      req.flush(antwort());
+    });
+
+    it('Erfolg: Status und Name aus der Antwort, kein Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      http.expectOne(updateUrl).flush(antwort({ name: 'Hafermilch' }));
+
+      expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+      expect(alerts.showToast).not.toHaveBeenCalled();
+    });
+
+    it('Fehler: der Haken springt zurück, dezenter Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      http.expectOne(updateUrl).flush('Server error', serverError);
+
+      expect(itemOf(11).completed).toBeFalse();
+      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+    });
+
+    it('Reaktivieren scheitert: der Eintrag ist wieder erledigt', () => {
+      service.setItemCompleted(10, 12, false);
+      http.expectOne(updateUrl).flush(forbiddenBody, forbidden);
+
+      expect(itemOf(12).completed).toBeTrue();
+    });
+
+    it('zweiter Tap während des Requests: nur ein Request, danach der neue Wunsch, Ergebnis aus der letzten Antwort', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      http.expectNone(updateUrl);
+      expect(itemOf(11).completed).toBeFalse();
+
+      first.flush(antwort({ completed: true }));
+      expect(itemOf(11).completed).withContext('Wunsch bleibt sichtbar').toBeFalse();
+      const second = http.expectOne(updateUrl);
+      expect(second.request.body.completed).toBeFalse();
+      second.flush(antwort({ completed: false }));
+
+      expect(itemOf(11).completed).toBeFalse();
+      http.expectNone(updateUrl);
+    });
+
+    it('zweimal schnell, der erste Request scheitert: Rücksprung auf den Stand vor dem ersten Tap, kein Nachsenden', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      service.setItemCompleted(10, 11, true);
+
+      first.flush('Server error', serverError);
+
+      expect(itemOf(11).completed).toBeFalse();
+      expect(alerts.showToast).toHaveBeenCalledTimes(1);
+      http.expectNone(updateUrl);
+    });
+
+    it('zweimal schnell, der Folge-Request scheitert: Rücksprung auf den Stand aus der ersten Antwort', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      first.flush(antwort({ completed: true }));
+
+      http.expectOne(updateUrl).flush('Server error', serverError);
+
+      expect(itemOf(11).completed).toBeTrue();
+      expect(alerts.showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('Folge-Request sendet Name und Liste aus dem aktuellen State (inzwischen umbenannt und verschoben)', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      // fremde Änderungen per WebSocket: Umbenennung, dann Verschieben in Liste 20
+      service.getShoppingLists().update(lists => updateItem(lists, antwort({ name: 'Hafermilch', completed: false })));
+      const moved = itemOf(11);
+      service.getShoppingLists().update(lists => [
+        { ...lists[0], shoppingItems: lists[0].shoppingItems.filter(item => item.id !== 11) },
+        { ...lists[1], shoppingItems: [...lists[1].shoppingItems, moved] },
+      ]);
+
+      first.flush(antwort({ completed: true }));
+
+      const second = http.expectOne(updateUrl);
+      expect(second.request.body).toEqual({ id: 11, name: 'Hafermilch', completed: false, shoppingListId: 20, groupId: 1 });
+      second.flush(antwort({ name: 'Hafermilch', completed: false, shoppingListId: 20 }));
+    });
+
+    it('unbekannter Eintrag: weder State-Änderung noch Request', () => {
+      service.setItemCompleted(10, 99, true);
+
+      expect(service.getShoppingLists()()).toBe(existing);
+      http.expectNone(updateUrl);
+    });
+
+    it('Logout während des Requests: die Antwort ändert nichts, kein Toast, kein Nachsenden', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+
+      user$.next(null);
+      req.flush(antwort({ completed: true }));
+
+      expect(service.getShoppingLists()()).toEqual([]);
+      expect(alerts.showToast).not.toHaveBeenCalled();
+      http.expectNone(updateUrl);
+    });
+
+    it('Logout während des Requests: ein Fehler zeigt keinen Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+
+      user$.next(null);
+      req.flush('Server error', serverError);
 
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
+    it('Gruppenwechsel während des Requests: Fehler für den nicht mehr angezeigten Eintrag ohne Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+
+      groupService.setActiveGroup(aGroup({ id: 2 }));
+      TestBed.flushEffects();
+      req.flush('Server error', serverError);
+
+      expect(alerts.showToast).not.toHaveBeenCalled();
+      expect(service.getShoppingLists()()).toEqual([]);
+    });
+
+    it('Antwort während eines Drags wird erst nach dem Release übernommen, der Tap selbst wirkt sofort', () => {
+      service.holdUpdates();
+      service.setItemCompleted(10, 11, true);
+      expect(itemOf(11).completed).toBeTrue();
+
+      http.expectOne(updateUrl).flush(antwort({ name: 'Hafermilch' }));
+      expect(itemOf(11).name).withContext('während des Drags zurückgestellt').not.toBe('Hafermilch');
+
+      service.releaseUpdates();
+      expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+    });
+  });
+
+  describe('Einträge', () => {
     it('hängt einen neuen Eintrag nach dem Speichern nur an die Zielliste an, Ergebnis true', async () => {
       const dto = itemDto({ shoppingListId: 20 });
 
