@@ -15,6 +15,7 @@ import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'sr
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { AlertService } from './alert.service';
 import { GroupService } from './group.service';
+import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
 
 describe('GroupService', () => {
@@ -799,21 +800,24 @@ describe('GroupService', () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
-    it('leitet nach dem eigenen Austritt aus der letzten Gruppe zu no-group', async () => {
+    it('leitet nach dem eigenen Austritt aus der letzten Gruppe zu no-group', fakeAsync(() => {
       const only = aGroup({ id: 1 });
       service.groupsSideNav.set([only]);
       service.groupOverviewList.set([anOverview(only)]);
       service.activeGroup.set(only);
+      let ok: boolean | undefined;
 
-      const result = service.removeMemberFromGroup(removeMember({ id: me.id, userName: me.name }));
+      service.removeMemberFromGroup(removeMember({ id: me.id, userName: me.name })).then(r => ok = r);
       http.expectOne(`${api}/remove-member-from-group`).flush(someMembers({ id: 1, members: [] }));
+      // enterNoGroupsState navigiert erst nach dem Lesen des Willkommensstatus (DIV-112)
+      flushMicrotasks();
 
-      expect(await result).toBeTrue();
+      expect(ok).toBeTrue();
       expect(service.groupOverviewList()).toEqual([]);
       expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
       expect(service.hasNoGroups()).toBeTrue();
       expect(navigate).toHaveBeenCalledWith('/no-group', { replaceUrl: true });
-    });
+    }));
 
     it('lässt Übersicht, Mitglieder und Zähler bei einem Fehler unverändert, meldet false und zeigt einen Hinweis', async () => {
       const { overview } = givenGroups();
@@ -1320,5 +1324,183 @@ describe('GroupService – Antwort nach Sitzungswechsel (DIV-58)', () => {
 
       expect(service.groupMembershipHistory()).toEqual(historyOf(7));
     });
+  });
+});
+
+// DIV-112: zentraler 0-Gruppen-Zustand (enterNoGroupsState/leaveNoGroupsState), Willkommensstatus und die Absicherung
+// asynchroner Fortsetzungen gegen Sitzungswechsel, Gruppenbeitritt und spätere Onboarding-Navigation.
+describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
+  let service: GroupService;
+  let http: HttpTestingController;
+  let onboarding: OnboardingService;
+  let navigate: jasmine.Spy;
+  let session: BehaviorSubject<User | null>;
+  const sideNavUrl = `${environment.apiBaseUrl}/api/groups/sidenav`;
+  const userId = 7;
+
+  const login = (id: number) => session.next(aLoggedInUser({ id }));
+
+  function sideNav(groups: Group[], silent = false) {
+    service.getGroupsForSideNav({ silent });
+    http.expectOne(sideNavUrl).flush(groups);
+    flushMicrotasks();
+  }
+
+  function pending(id = userId): boolean | undefined {
+    let value: boolean | undefined;
+    onboarding.isWelcomePending(id).then(v => value = v);
+    flushMicrotasks();
+    return value;
+  }
+
+  /** Der nächste Lesezugriff auf den Willkommensstatus bleibt offen, bis der Test ihn auflöst. */
+  function holdWelcomeRead(): (value: boolean) => void {
+    let release!: (value: boolean) => void;
+    spyOn(onboarding, 'isWelcomePending').and.returnValue(new Promise<boolean>(resolve => release = resolve));
+    return value => release(value);
+  }
+
+  const noGroupNavigations = () => navigate.calls.allArgs().filter(([url]) => url === '/no-group').length;
+
+  beforeEach(() => {
+    session = new BehaviorSubject<User | null>(null);
+    const auth = authServiceStub(null);
+    (Object.getOwnPropertyDescriptor(auth, 'user')!.get as jasmine.Spy).and.returnValue(session);
+    TestBed.configureTestingModule({
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AlertService, useValue: alertServiceSpy() },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: auth },
+      ],
+    });
+    service = TestBed.inject(GroupService);
+    onboarding = TestBed.inject(OnboardingService);
+    http = TestBed.inject(HttpTestingController);
+    navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    login(userId);
+  });
+
+  afterEach(() => http.verify());
+
+  it('ohne Gruppen: setzt den Zustand und navigiert genau einmal zur Seite ohne Gruppen', fakeAsync(() => {
+    sideNav([]);
+
+    expect(service.hasNoGroups()).toBeTrue();
+    expect(noGroupNavigations()).toBe(1);
+  }));
+
+  it('navigiert nicht erneut, wenn die Seite ohne Gruppen schon offen ist', fakeAsync(() => {
+    spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/no-group');
+
+    sideNav([]);
+
+    expect(service.hasNoGroups()).toBeTrue();
+    expect(navigate).not.toHaveBeenCalled();
+  }));
+
+  it('navigiert nicht, wenn die Sitzung während des Lesens wechselt (Logout bzw. anderer Nutzer)', fakeAsync(() => {
+    const release = holdWelcomeRead();
+    sideNav([]);
+
+    login(8);
+    release(false);
+    flushMicrotasks();
+
+    expect(navigate).not.toHaveBeenCalled();
+  }));
+
+  it('Race: ein inzwischen übernommener Gruppenbeitritt gewinnt gegen den älteren Eintritt', fakeAsync(() => {
+    const release = holdWelcomeRead();
+    sideNav([]);
+    expect(service.hasNoGroups()).toBeTrue();
+
+    sideNav([aGroup({ id: 5, name: 'WG' })], true);
+    expect(navigate).toHaveBeenCalledWith('/domains/tabs/overview', { replaceUrl: true });
+
+    release(false);
+    flushMicrotasks();
+
+    expect(noGroupNavigations()).toBe(0);
+    expect(service.hasNoGroups()).toBeFalse();
+  }));
+
+  it('Navigationszähler: eine inzwischen veranlasste Onboarding-Navigation wird nicht überschrieben', fakeAsync(() => {
+    const release = holdWelcomeRead();
+    sideNav([]);
+
+    service.navigateInOnboarding('/somewhere-in-onboarding');
+    release(true);
+    flushMicrotasks();
+
+    expect(noGroupNavigations()).toBe(0);
+    expect(navigate).toHaveBeenCalledOnceWith('/somewhere-in-onboarding', { replaceUrl: true });
+  }));
+
+  it('verlässt den Zustand beim Resync mit Gruppen und löscht ein offenes Willkommen', fakeAsync(() => {
+    onboarding.markWelcomePending(userId);
+    sideNav([]);
+    navigate.calls.reset();
+
+    sideNav([aGroup({ id: 5 })], true);
+
+    expect(service.hasNoGroups()).toBeFalse();
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(pending()).toBeFalse();
+  }));
+
+  it('löscht ein veraltetes Willkommen beim normalen Start mit Gruppen ohne Navigation; danach führt der Verlust der letzten Gruppe nicht mehr dorthin', fakeAsync(() => {
+    onboarding.markWelcomePending(userId);
+    flushMicrotasks();
+    const isPending = spyOn(onboarding, 'isWelcomePending').and.callThrough();
+
+    sideNav([aGroup({ id: 5 })]);
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(pending()).toBeFalse();
+
+    isPending.calls.reset();
+    sideNav([], true);
+
+    expect(isPending).toHaveBeenCalledOnceWith(userId);
+    expect(noGroupNavigations()).toBe(1);
+  }));
+
+  it('leaveNoGroupsState navigiert auch, wenn das Löschen des Willkommensstatus hängt oder scheitert', fakeAsync(() => {
+    spyOn(onboarding, 'clearWelcomePending').and.returnValue(new Promise<boolean>(() => undefined));
+    service.hasNoGroups.set(true);
+
+    service.leaveNoGroupsState('/domains/tabs/overview');
+
+    expect(service.hasNoGroups()).toBeFalse();
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(onboarding.clearWelcomePending).toHaveBeenCalledOnceWith(userId);
+  }));
+
+  describe('onboardingGuard', () => {
+    it('gilt bei derselben Sitzung, ohne Austritt und ohne Gruppen', () => {
+      expect(service.onboardingGuard()()).toBeTrue();
+    });
+
+    it('gilt nicht mehr nach einem Sitzungswechsel, einem Austritt oder sobald Gruppen bekannt sind', () => {
+      const nachSitzungswechsel = service.onboardingGuard();
+      login(8);
+      const nachAustritt = service.onboardingGuard();
+      service.leaveNoGroupsState('/domains/tabs/overview');
+      const mitGruppen = service.onboardingGuard();
+      service.groupsSideNav.set([aGroup()]);
+
+      expect(nachSitzungswechsel()).toBeFalse();
+      expect(nachAustritt()).toBeFalse();
+      expect(mitGruppen()).toBeFalse();
+    });
+
+    it('bleibt gültig, wenn nur ein weiterer Eintritt stattfindet', fakeAsync(() => {
+      const guard = service.onboardingGuard();
+
+      sideNav([]);
+
+      expect(guard()).toBeTrue();
+    }));
   });
 });

@@ -20,6 +20,7 @@ import { AddMemberResult } from '../groupoverview/model/add-member-result';
 import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent } from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
+import { OnboardingService } from '../onboarding/service/onboarding.service';
 
 @Injectable({
   providedIn: 'root'
@@ -62,6 +63,14 @@ export class GroupService {
 
   private user: User | undefined;
   private sessionUserId: number | null = null;
+  /**
+   * Austritte aus dem 0-Gruppen-Zustand (DIV-112): Jeder `leaveNoGroupsState` macht noch laufende Onboarding-
+   * Fortsetzungen ungültig. Ein Eintritt zählt bewusst nicht hoch, sonst verwürfe der Eintritt aus `initUser` die
+   * Navigation der Registrierung.
+   */
+  private onboardingLeaveCount = 0;
+  /** Navigationen innerhalb des 0-Gruppen-Zustands (`navigateInOnboarding`), schon beim Veranlassen gezählt. */
+  private onboardingNavCount = 0;
 
   constructor(
     private http: HttpClient,
@@ -69,7 +78,8 @@ export class GroupService {
     private authService: AuthService,
     private alertService: AlertService,
     private router: Router,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private onboardingService: OnboardingService
   ) {
     this.authService.user.pipe().subscribe(user => {
       if (user) {
@@ -108,6 +118,60 @@ export class GroupService {
   sessionGuard(): () => boolean {
     const session = this.session();
     return () => this.session() === session;
+  }
+
+  /**
+   * Prüfung für Onboarding-Fortsetzungen nach einem `await` (DIV-112): gültig, solange dieselbe Anmelde-Sitzung besteht,
+   * kein Austritt aus dem 0-Gruppen-Zustand stattgefunden hat und weiterhin keine Gruppe bekannt ist. Ein inzwischen
+   * übernommener Gruppenbeitritt gewinnt so immer.
+   */
+  onboardingGuard(): () => boolean {
+    const isCurrent = this.sessionGuard();
+    const leaveCount = this.onboardingLeaveCount;
+    return () => isCurrent() && leaveCount === this.onboardingLeaveCount && this.groupsSideNav().length === 0;
+  }
+
+  /**
+   * Navigation innerhalb des 0-Gruppen-Zustands (DIV-112). Zählt synchron vor dem Navigieren, damit ein älterer
+   * `enterNoGroupsState` eine inzwischen veranlasste Navigation nicht mehr überschreibt.
+   */
+  navigateInOnboarding(url: string): void {
+    this.onboardingNavCount++;
+    this.router.navigateByUrl(url, { replaceUrl: true });
+  }
+
+  /**
+   * Der Nutzer hat keine Gruppe (mehr): Zustand setzen und, falls noch nicht dort, zur Seite ohne Gruppen navigieren
+   * (DIV-112). Navigiert nach dem Lesen des Willkommensstatus nur, wenn die Fortsetzung noch gilt (`onboardingGuard`)
+   * und inzwischen keine andere Onboarding-Navigation veranlasst wurde.
+   */
+  async enterNoGroupsState(): Promise<void> {
+    const stillValid = this.onboardingGuard();
+    const navCount = this.onboardingNavCount;
+    const userId = this.sessionUserId;
+    this.hasNoGroups.set(true);
+    if (this.router.url.includes(INIT_VALUES.NO_GROUP)) return;
+
+    // Ziel abhängig vom Willkommensstatus folgt mit der Willkommensseite (DIV-113); bis dahin immer die Seite ohne Gruppen.
+    if (userId !== null) await this.onboardingService.isWelcomePending(userId);
+    if (!stillValid() || navCount !== this.onboardingNavCount) return;
+    this.navigateInOnboarding('/no-group');
+  }
+
+  /**
+   * Der Nutzer hat wieder eine Gruppe (eigene angelegt oder aufgenommen): Zustand verlassen und navigieren (DIV-112).
+   * Synchron; den Willkommensstatus löscht er im Hintergrund, damit der Übergang nie am Storage hängt.
+   */
+  leaveNoGroupsState(url: string): void {
+    this.onboardingLeaveCount++;
+    this.hasNoGroups.set(false);
+    this.router.navigateByUrl(url, { replaceUrl: true });
+    this.clearWelcomePendingInBackground();
+  }
+
+  private clearWelcomePendingInBackground(): void {
+    const userId = this.sessionUserId;
+    if (userId !== null) this.onboardingService.clearWelcomePending(userId);
   }
 
   public setActiveGroup(group: Group) {
@@ -165,8 +229,10 @@ export class GroupService {
           this.updateActiveGroup(groups, activeGroup);
 
           if (groups.length === 0) {
-            this.router.navigateByUrl('/no-group', { replaceUrl: true });
-            this.hasNoGroups.set(true);
+            this.enterNoGroupsState();
+          } else {
+            // ein veralteter Willkommensstatus (z. B. Gruppe auf einem anderen Gerät angelegt) soll später nicht mehr greifen
+            this.clearWelcomePendingInBackground();
           }
         },
         error: (err) => {
@@ -192,10 +258,7 @@ export class GroupService {
 
     if (groups.length === 0) {
       if (!wasPlaceholder) this.setActiveGroup(Init.DEFAULT_GROUP);
-      this.hasNoGroups.set(true);
-      if (!this.router.url.includes(INIT_VALUES.NO_GROUP)) {
-        this.router.navigateByUrl('/no-group', { replaceUrl: true });
-      }
+      this.enterNoGroupsState();
       return;
     }
 
@@ -209,8 +272,9 @@ export class GroupService {
     }
 
     if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.NO_GROUP)) {
-      this.hasNoGroups.set(false);
-      this.router.navigateByUrl('/domains/tabs/overview', { replaceUrl: true });
+      this.leaveNoGroupsState('/domains/tabs/overview');
+    } else {
+      this.clearWelcomePendingInBackground();
     }
   }
 
@@ -271,8 +335,7 @@ export class GroupService {
 
           // navigate to overview page if called from no-group page
           if (callingPage?.includes("no-group")) {
-            this.hasNoGroups.set(false);
-            this.router.navigateByUrl('/domains/tabs/overview', { replaceUrl: true });
+            this.leaveNoGroupsState('/domains/tabs/overview');
           };
           resolve(true);
         },
@@ -466,8 +529,7 @@ export class GroupService {
           this.triggerUpdate();
 
           if (this.groupOverviewList().length === 0) {
-            this.hasNoGroups.set(true);
-            this.router.navigateByUrl('/no-group', { replaceUrl: true });
+            this.enterNoGroupsState();
           }
           resolve(true);
         },

@@ -423,8 +423,7 @@ export class AppComponent {
         }
 
         if (this.sideNavGroups().length === 0) {
-          this.groupService.hasNoGroups.set(true);
-          this.router.navigateByUrl("/no-group", { replaceUrl: true });
+          this.groupService.enterNoGroupsState();
         }
       },
       { owner: 'app' }
@@ -446,8 +445,7 @@ export class AppComponent {
         }
 
         if (this.sideNavGroups().length === 0) {
-          this.groupService.hasNoGroups.set(true);
-          this.router.navigateByUrl("/no-group", { replaceUrl: true });
+          this.groupService.enterNoGroupsState();
         }
       
       },
@@ -472,7 +470,7 @@ export class AppComponent {
 
         if (this.router.url.includes(INIT_VALUES.NO_GROUP)) {
           this.groupService.setActiveGroup(group);
-          this.router.navigateByUrl("/domains/tabs/overview", { replaceUrl: true });
+          this.groupService.leaveNoGroupsState("/domains/tabs/overview");
         }
         // Eigene Aufnahme: still neu laden, falls die Währung inzwischen gewechselt wurde (DIV-77, D8)
         this.groupService.refreshAfterMembershipEvent(parsedData, this.user);
