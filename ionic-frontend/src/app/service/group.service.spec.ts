@@ -1483,6 +1483,108 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(onboarding.clearWelcomePending).toHaveBeenCalledOnceWith(userId);
   }));
 
+  describe('Ziel ohne Gruppen: Willkommen oder Ersteinrichtung (DIV-113)', () => {
+    const welcomeNavigations = () => navigate.calls.allArgs().filter(([url]) => url === '/onboarding/welcome').length;
+
+    it('neu registrierter Nutzer (Willkommen offen) → Willkommen', fakeAsync(() => {
+      onboarding.markWelcomePending(userId);
+      flushMicrotasks();
+
+      sideNav([]);
+
+      expect(welcomeNavigations()).toBe(1);
+      expect(startNavigations()).toBe(0);
+    }));
+
+    it('bestehender Nutzer ohne Gruppe (kein Status) → Ersteinrichtung, kein Willkommen', fakeAsync(() => {
+      sideNav([]);
+
+      expect(startNavigations()).toBe(1);
+      expect(welcomeNavigations()).toBe(0);
+    }));
+
+    it('offenes Willkommen eines anderen Nutzers auf dem Gerät zählt nicht', fakeAsync(() => {
+      onboarding.markWelcomePending(99);
+      flushMicrotasks();
+
+      sideNav([]);
+
+      expect(startNavigations()).toBe(1);
+      expect(welcomeNavigations()).toBe(0);
+    }));
+
+    it('Willkommen abgeschlossen → beim nächsten Start ohne Gruppen die Ersteinrichtung', fakeAsync(() => {
+      onboarding.markWelcomePending(userId);
+      onboarding.clearWelcomePending(userId);
+      flushMicrotasks();
+
+      sideNav([]);
+
+      expect(startNavigations()).toBe(1);
+      expect(welcomeNavigations()).toBe(0);
+    }));
+
+    it('Reihenfolge a: ein älterer false-Read überschreibt die Navigation der Registrierung zum Willkommen nicht', fakeAsync(() => {
+      const release = holdWelcomeRead();
+      sideNav([]);
+
+      service.navigateInOnboarding('/onboarding/welcome');
+      release(false);
+      flushMicrotasks();
+
+      expect(startNavigations()).toBe(0);
+      expect(navigate.calls.mostRecent().args[0]).toBe('/onboarding/welcome');
+    }));
+
+    it('Reihenfolge b: ein älterer true-Read öffnet ein abgeschlossenes Willkommen nicht erneut', fakeAsync(() => {
+      const release = holdWelcomeRead();
+      sideNav([]);
+
+      service.navigateInOnboarding('/onboarding/start');
+      release(true);
+      flushMicrotasks();
+
+      expect(welcomeNavigations()).toBe(0);
+      expect(navigate.calls.mostRecent().args[0]).toBe('/onboarding/start');
+    }));
+  });
+
+  describe('registrationGuard', () => {
+    it('welcome: dieselbe Sitzung, kein Austritt, keine Gruppen', () => {
+      expect(service.registrationGuard()()).toBe('welcome');
+    });
+
+    it('app: der erste Gruppenabruf hat schon eine Mitgliedschaft geliefert', fakeAsync(() => {
+      const target = service.registrationGuard();
+
+      sideNav([aGroup({ id: 5 })]);
+
+      expect(target()).toBe('app');
+    }));
+
+    it('none: Sitzung gewechselt', () => {
+      const target = service.registrationGuard();
+      login(8);
+
+      expect(target()).toBe('none');
+    });
+
+    it('none: ein Austritt aus dem 0-Gruppen-Zustand hat schon navigiert', () => {
+      const target = service.registrationGuard();
+      service.leaveNoGroupsState('/domains/tabs/overview');
+
+      expect(target()).toBe('none');
+    });
+
+    it('ein weiterer Eintritt (initUser) macht das Ziel nicht ungültig', fakeAsync(() => {
+      const target = service.registrationGuard();
+
+      sideNav([]);
+
+      expect(target()).toBe('welcome');
+    }));
+  });
+
   describe('sideNavLoaded (Start-Guard)', () => {
     function loaded(): { value: () => Group[] | null | undefined } {
       let value: Group[] | null | undefined;

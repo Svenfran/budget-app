@@ -681,6 +681,26 @@
         }
     },
     "onboarding": {
+        "welcome": {
+            "skip": "Überspringen",
+            "title": "Willkommen bei Divvy! 👋",
+            "claim": "Gemeinsam ausgeben. Einfach aufteilen.",
+            "features": {
+                "expenses": {
+                    "title": "Ausgaben gemeinsam verwalten",
+                    "text": "Mit Partner, Freunden oder Familie – oder einfach für dich selbst."
+                },
+                "shopping": {
+                    "title": "Einkäufe organisieren",
+                    "text": "Erstelle Einkaufslisten und teile sie mit deiner Gruppe."
+                },
+                "overview": {
+                    "title": "Kosten im Blick behalten",
+                    "text": "Übersicht und Auswertungen für deine Ausgaben."
+                }
+            },
+            "cta": "Divvy entdecken"
+        },
         "start": {
             "title": "Wie möchtest du Divvy nutzen?",
             "subtitle": "Wähle aus, womit du starten möchtest. Du kannst später jederzeit weitere Gruppen erstellen.",

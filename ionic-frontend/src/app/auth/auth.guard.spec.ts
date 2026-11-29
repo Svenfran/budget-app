@@ -79,6 +79,14 @@ describe('AuthGuard', () => {
     expect(domains?.canActivate).toEqual([AuthGuard, NoGroupsGuard]);
   });
 
+  it('schützt den Willkommensbildschirm per canLoad und canActivate (DIV-113)', () => {
+    const welcome = routes.find(route => route.path === 'onboarding/welcome');
+
+    expect(welcome).withContext('Route onboarding/welcome').toBeDefined();
+    expect(welcome?.canLoad ?? []).toContain(AuthGuard);
+    expect(welcome?.canActivate ?? []).toContain(AuthGuard);
+  });
+
   it('schützt die Ersteinrichtung per canLoad und canActivate (DIV-114)', () => {
     // wie bei der Statistik: der generische Test sieht nur Routen mit canLoad
     const start = routes.find(route => route.path === 'onboarding/start');

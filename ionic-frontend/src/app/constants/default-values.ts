@@ -13,6 +13,8 @@ export enum INIT_VALUES {
 
 /** Ersteinrichtung „Wie möchtest du Divvy nutzen?“ (DIV-114). */
 export const ONBOARDING_START_URL = '/onboarding/start';
+/** Willkommensbildschirm, einmalig nach der Registrierung (DIV-113). */
+export const ONBOARDING_WELCOME_URL = '/onboarding/welcome';
 
 export class Init {
     public static DEFAULT_GROUP: Group = { id: 0, name: '', dateCreated: new Date(), flag: INIT_VALUES.DEFAULT, currencyCode: DEFAULT_CURRENCY };

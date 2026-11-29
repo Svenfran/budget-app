@@ -7,7 +7,9 @@ import { AlertController, IonPopover, LoadingController, MenuController, ModalCo
 import { AlertService } from '../service/alert.service';
 import { EmailValidator } from '../Validator/email-validator';
 import { UserprofileService } from '../userprofile/service/userprofile.service';
-import { INIT_NUMBERS } from '../constants/default-values';
+import { INIT_NUMBERS, ONBOARDING_WELCOME_URL } from '../constants/default-values';
+import { GroupService } from '../service/group.service';
+import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { StorageService } from '../service/storage.service';
@@ -48,7 +50,9 @@ export class AuthPage implements OnInit {
     private translate: TranslateService,
     private langService: LanguageService,
     private storageService: StorageService,
-    private modalCtrl: ModalController
+    private modalCtrl: ModalController,
+    private groupService: GroupService,
+    private onboardingService: OnboardingService
   ) { }
 
   ngOnInit() {
@@ -168,6 +172,25 @@ export class AuthPage implements OnInit {
     this.form.controls['userName'].updateValueAndValidity();
   }
 
+  /**
+   * Nach der Registrierung direkt ins Onboarding (DIV-113), ohne Erfolgsseite: Willkommensstatus speichern (weist nie
+   * zurück; scheitert es, sieht der Nutzer das Willkommen trotzdem, nur ohne Wiederaufnahme nach einem Neustart), dann je
+   * nach `registrationGuard` zum Willkommen, in die App (erster Gruppenabruf lieferte schon eine Mitgliedschaft) oder gar
+   * nicht (Sitzung gewechselt bzw. ein Austritt aus dem 0-Gruppen-Zustand hat schon navigiert).
+   */
+  private async startOnboarding(userId: number) {
+    const target = this.groupService.registrationGuard();
+    await this.onboardingService.markWelcomePending(userId);
+    switch (target()) {
+      case 'welcome':
+        this.groupService.navigateInOnboarding(ONBOARDING_WELCOME_URL);
+        break;
+      case 'app':
+        this.router.navigateByUrl('/domains/tabs/overview', { replaceUrl: true });
+        break;
+    }
+  }
+
   authenticate(userName: string, userEmail: string, password: string) {
     const USER_EMAIL = userEmail.trim();
     const USER_NAME = userName ? userName.trim() : "";
@@ -183,11 +206,16 @@ export class AuthPage implements OnInit {
       } else {
         authObs = this.authService.register(USER_NAME, USER_EMAIL, password);
       }
+      const isRegistration = !this.isLogin;
       authObs.subscribe(resData => {
         // console.log(resData);
         this.isLoading = false;
         loadingEl.dismiss();
-        this.router.navigateByUrl('/domains/tabs/overview', { replaceUrl: true });
+        if (isRegistration) {
+          this.startOnboarding(resData.id);
+        } else {
+          this.router.navigateByUrl('/domains/tabs/overview', { replaceUrl: true });
+        }
         let message = this.translate.instant('alerts.authenticate.message');
         this.showToast(message);
       }, errRes => {

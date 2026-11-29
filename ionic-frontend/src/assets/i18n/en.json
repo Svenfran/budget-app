@@ -681,6 +681,26 @@
         }
     },
     "onboarding": {
+        "welcome": {
+            "skip": "Skip",
+            "title": "Welcome to Divvy! 👋",
+            "claim": "Spend together. Split easily.",
+            "features": {
+                "expenses": {
+                    "title": "Manage expenses together",
+                    "text": "With your partner, friends or family – or just for yourself."
+                },
+                "shopping": {
+                    "title": "Organize shopping",
+                    "text": "Create shopping lists and share them with your group."
+                },
+                "overview": {
+                    "title": "Keep track of costs",
+                    "text": "Overview and statistics for your expenses."
+                }
+            },
+            "cta": "Discover Divvy"
+        },
         "start": {
             "title": "How do you want to use Divvy?",
             "subtitle": "Choose how you want to start. You can create more groups at any time.",

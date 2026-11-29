@@ -3,7 +3,7 @@ import { environment } from 'src/environments/environment';
 import { HttpClient } from '@angular/common/http';
 import { Group } from '../model/group';
 import { StorageService } from './storage.service';
-import { Init, INIT_VALUES, ONBOARDING_START_URL } from '../constants/default-values';
+import { Init, INIT_VALUES, ONBOARDING_START_URL, ONBOARDING_WELCOME_URL } from '../constants/default-values';
 import { Zeitraum } from '../domains/cartlist/new-edit-cart/model/gmh-zeitraum';
 import { GroupOverview } from '../groupoverview/model/group-overview';
 import { User } from '../auth/user';
@@ -134,6 +134,33 @@ export class GroupService {
     return () => isCurrent() && leaveCount === this.onboardingLeaveCount && this.groupsSideNav().length === 0;
   }
 
+  /** Angemeldeter Nutzer der aktuellen Sitzung (`null` ohne Anmeldung). */
+  get currentUserId(): number | null {
+    return this.sessionUserId;
+  }
+
+  /**
+   * Ziel der Navigation nach der Registrierung (DIV-113), ausgewertet nach dem Speichern des Willkommensstatus:
+   * `'none'`, wenn die Sitzung inzwischen gewechselt hat oder ein Austritt aus dem 0-Gruppen-Zustand schon navigiert hat;
+   * `'app'`, wenn der erste Gruppenabruf schon eine Mitgliedschaft geliefert hat (dann normaler Einstieg, keine
+   * Gruppenanlage); sonst `'welcome'`. Den Navigationszähler prüft er bewusst nicht: Nach einer Registrierung ist das
+   * Willkommen das richtige Ziel und darf ein älteres `start` aus `enterNoGroupsState` überschreiben.
+   */
+  registrationGuard(): () => RegistrationTarget {
+    const isCurrent = this.sessionGuard();
+    const leaveCount = this.onboardingLeaveCount;
+    return () => {
+      if (!isCurrent() || leaveCount !== this.onboardingLeaveCount) return 'none';
+      return this.groupsSideNav().length > 0 ? 'app' : 'welcome';
+    };
+  }
+
+  /** Einstieg ohne Gruppe: das Willkommen, solange es für diesen Nutzer offen ist, sonst die Ersteinrichtung (DIV-113). */
+  async noGroupsEntryUrl(userId: number | null = this.sessionUserId): Promise<string> {
+    const welcomePending = userId !== null && await this.onboardingService.isWelcomePending(userId);
+    return welcomePending ? ONBOARDING_WELCOME_URL : ONBOARDING_START_URL;
+  }
+
   /**
    * Navigation innerhalb des 0-Gruppen-Zustands (DIV-112). Zählt synchron vor dem Navigieren, damit ein älterer
    * `enterNoGroupsState` eine inzwischen veranlasste Navigation nicht mehr überschreibt.
@@ -174,10 +201,9 @@ export class GroupService {
     this.hasNoGroups.set(true);
     if (this.router.url.includes(INIT_VALUES.ONBOARDING)) return;
 
-    // Ziel abhängig vom Willkommensstatus folgt mit der Willkommensseite (DIV-113); bis dahin immer die Ersteinrichtung.
-    if (userId !== null) await this.onboardingService.isWelcomePending(userId);
+    const url = await this.noGroupsEntryUrl(userId);
     if (!stillValid() || navCount !== this.onboardingNavCount) return;
-    this.navigateInOnboarding(ONBOARDING_START_URL);
+    this.navigateInOnboarding(url);
   }
 
   /**
@@ -601,6 +627,9 @@ export class GroupService {
 
 /** Ergebnis von `GroupService.updateGroup` (DIV-77). */
 export type UpdateGroupResult = 'ok' | 'confirmation-required' | 'error';
+
+/** Ziel nach der Registrierung (`GroupService.registrationGuard`, DIV-113). */
+export type RegistrationTarget = 'welcome' | 'app' | 'none';
 
 /** Ergebnis von `addGroup` (DIV-112): `'stale'` = Antwort einer beendeten Anmelde-Sitzung, ohne jede Wirkung verworfen. */
 export type AddGroupResult = 'ok' | 'error' | 'stale';

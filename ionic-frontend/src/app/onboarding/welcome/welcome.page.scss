@@ -1,0 +1,84 @@
+// Willkommensbildschirm (DIV-113) nach der Referenzgrafik. Nur Ionic-Theme-Variablen: Dark/Light folgt dem color-theme.
+// Ohne ion-header/ion-footer berücksichtigt ion-content Status- und Navigationsleiste nicht selbst.
+.welcome-content {
+  --padding-top: calc(var(--ion-safe-area-top, 0px) + 8px);
+  --padding-bottom: calc(var(--ion-safe-area-bottom, 0px) + 32px);
+}
+
+.welcome-top {
+  display: flex;
+  justify-content: flex-end;
+  margin-right: -12px;
+  min-height: 44px;
+
+  .btn-skip {
+    min-height: 44px;
+    text-transform: none;
+  }
+}
+
+.welcome-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 24px;
+
+  .welcome-brand {
+    color: var(--ion-color-primary);
+    font-weight: 700;
+    font-size: 1.3rem;
+    letter-spacing: 0.08em;
+  }
+
+  ion-icon {
+    font-size: 2.4rem;
+    margin: 8px 0;
+  }
+}
+
+.welcome-title {
+  margin: 4px 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.welcome-claim {
+  margin: 0;
+  color: var(--ion-color-medium);
+}
+
+.welcome-features {
+  list-style: none;
+  margin: 0 0 28px;
+  padding: 0;
+}
+
+.welcome-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.4rem;
+    margin-top: 2px;
+  }
+
+  h2 {
+    margin: 0 0 2px;
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ion-color-medium);
+  }
+}
+
+.btn-discover {
+  min-height: 48px;
+}

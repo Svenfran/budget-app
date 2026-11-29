@@ -11,10 +11,13 @@ import { NoGroupsGuard } from './no-groups.guard';
 describe('NoGroupsGuard', () => {
   let guard: NoGroupsGuard;
   let release: (groups: Group[] | null) => void;
+  let entryUrl: string;
 
   beforeEach(() => {
+    entryUrl = '/onboarding/start';
     const groupService = {
       sideNavLoaded: () => new Promise<Group[] | null>(resolve => release = resolve),
+      noGroupsEntryUrl: () => Promise.resolve(entryUrl),
     };
     TestBed.configureTestingModule({
       providers: [...provideServiceTesting(), { provide: GroupService, useValue: groupService }],
@@ -37,6 +40,15 @@ describe('NoGroupsGuard', () => {
     flushMicrotasks();
 
     expect(TestBed.inject(Router).serializeUrl(result() as UrlTree)).toBe('/onboarding/start');
+  }));
+
+  it('leitet bei 0 Gruppen und offenem Willkommen zum Willkommen (DIV-113)', fakeAsync(() => {
+    entryUrl = '/onboarding/welcome';
+    const { result } = activate();
+    release([]);
+    flushMicrotasks();
+
+    expect(TestBed.inject(Router).serializeUrl(result() as UrlTree)).toBe('/onboarding/welcome');
   }));
 
   it('lässt mit Gruppen durch', fakeAsync(() => {

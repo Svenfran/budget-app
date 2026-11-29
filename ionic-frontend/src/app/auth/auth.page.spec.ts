@@ -3,15 +3,17 @@ import { HttpTestingController, TestRequest } from '@angular/common/http/testing
 import { fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { IonicModule, LoadingController, ModalController } from '@ionic/angular';
+import { IonicModule, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { throwError, TimeoutError } from 'rxjs';
+import { of, throwError, TimeoutError } from 'rxjs';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { AlertService } from '../service/alert.service';
 import { LanguageService } from '../service/language.service';
 import { StorageService } from '../service/storage.service';
 import { AuthPage } from './auth.page';
-import { AuthService, SessionEndedError } from './auth.service';
+import { AuthResponseData, AuthService, SessionEndedError } from './auth.service';
+import { GroupService, RegistrationTarget } from '../service/group.service';
+import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { PasswordResetModalComponent } from './password-reset-modal/password-reset-modal.component';
 import { environment } from 'src/environments/environment';
 
@@ -219,4 +221,111 @@ describe('AuthPage – Passwort-Reset anfordern', () => {
         `alerts.reset_password.${c.key}.header`, `alerts.reset_password.${c.key}.message`);
     }));
   });
+});
+
+// DIV-113: Nach der Registrierung direkt ins Onboarding (keine Erfolgsseite), abgesichert gegen Sitzungswechsel und
+// eine schon gelieferte Gruppenzugehörigkeit (registrationGuard); Login unverändert zur Übersicht.
+describe('AuthPage – erfolgreiche Anmeldung (DIV-113)', () => {
+  let page: AuthPage;
+  let auth: jasmine.SpyObj<AuthService>;
+  let navigate: jasmine.Spy;
+  let groupService: { registrationGuard: jasmine.Spy; navigateInOnboarding: jasmine.Spy };
+  let onboarding: { markWelcomePending: jasmine.Spy };
+  let target: RegistrationTarget;
+  const loading = jasmine.createSpyObj<HTMLIonLoadingElement>('Loading', ['present', 'dismiss']);
+  const response = { id: 42, name: 'Neu', email: 'neu@divvy.test' } as AuthResponseData;
+
+  beforeEach(() => {
+    target = 'welcome';
+    auth = authServiceStub(null);
+    auth.register.and.returnValue(of(response));
+    auth.login.and.returnValue(of(response));
+    groupService = {
+      registrationGuard: jasmine.createSpy('registrationGuard').and.callFake(() => () => target),
+      navigateInOnboarding: jasmine.createSpy('navigateInOnboarding'),
+    };
+    onboarding = { markWelcomePending: jasmine.createSpy('markWelcomePending').and.resolveTo(true) };
+    TestBed.configureTestingModule({
+      declarations: [AuthPage],
+      imports: [IonicModule.forRoot(), ReactiveFormsModule, TranslateModule],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AuthService, useValue: auth },
+        { provide: AlertService, useValue: alertServiceSpy() },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: LoadingController, useValue: { create: () => Promise.resolve(loading) } },
+        { provide: LanguageService, useValue: { currentLang: 'de', setLanguage: () => undefined } },
+        { provide: ToastController, useValue: { create: () => Promise.resolve({ present: () => Promise.resolve() }) } },
+        { provide: GroupService, useValue: groupService },
+        { provide: OnboardingService, useValue: onboarding },
+      ],
+    });
+    page = TestBed.createComponent(AuthPage).componentInstance;
+    navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+  });
+
+  function register() {
+    page.isLogin = false;
+    page.authenticate('Neu', 'neu@divvy.test', 'geheim123');
+    flushMicrotasks();
+  }
+
+  it('Registrierung: merkt das Willkommen für den neuen Nutzer und öffnet es direkt (nicht die Übersicht)', fakeAsync(() => {
+    register();
+
+    expect(onboarding.markWelcomePending).toHaveBeenCalledOnceWith(42);
+    expect(groupService.navigateInOnboarding).toHaveBeenCalledOnceWith('/onboarding/welcome');
+    expect(navigate).not.toHaveBeenCalled();
+  }));
+
+  it('Registrierung: Speichern des Status scheitert → trotzdem zum Willkommen', fakeAsync(() => {
+    onboarding.markWelcomePending.and.resolveTo(false);
+
+    register();
+
+    expect(groupService.navigateInOnboarding).toHaveBeenCalledOnceWith('/onboarding/welcome');
+  }));
+
+  it('Registrierung: erster Gruppenabruf lieferte schon eine Mitgliedschaft → normaler Einstieg, kein Willkommen', fakeAsync(() => {
+    target = 'app';
+
+    register();
+
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(groupService.navigateInOnboarding).not.toHaveBeenCalled();
+  }));
+
+  it('Registrierung: Sitzung gewechselt bzw. Austritt schon navigiert → keine Navigation', fakeAsync(() => {
+    target = 'none';
+
+    register();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(groupService.navigateInOnboarding).not.toHaveBeenCalled();
+  }));
+
+  it('Registrierung: das Ziel wird erst nach dem Speichern des Status ausgewertet', fakeAsync(() => {
+    let settle!: (stored: boolean) => void;
+    onboarding.markWelcomePending.and.returnValue(new Promise<boolean>(resolve => settle = resolve));
+
+    register();
+    expect(groupService.navigateInOnboarding).not.toHaveBeenCalled();
+
+    target = 'app';
+    settle(true);
+    flushMicrotasks();
+
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(groupService.navigateInOnboarding).not.toHaveBeenCalled();
+  }));
+
+  it('Login: unverändert zur Übersicht, kein Willkommensstatus', fakeAsync(() => {
+    page.isLogin = true;
+    page.authenticate('', 'anna@divvy.test', 'geheim123');
+    flushMicrotasks();
+
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(onboarding.markWelcomePending).not.toHaveBeenCalled();
+    expect(groupService.navigateInOnboarding).not.toHaveBeenCalled();
+  }));
 });

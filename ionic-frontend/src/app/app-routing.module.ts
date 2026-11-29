@@ -69,6 +69,13 @@ export const routes: Routes = [
     canActivate: [AuthGuard]
   },
   {
+    // Willkommensbildschirm, einmalig nach der Registrierung (DIV-113)
+    path: 'onboarding/welcome',
+    loadChildren: () => import('./onboarding/welcome/welcome.module').then( m => m.WelcomePageModule),
+    canLoad: [AuthGuard],
+    canActivate: [AuthGuard]
+  },
+  {
     // Ersteinrichtung für Nutzer ohne Gruppe (DIV-114, ersetzt no-group)
     path: 'onboarding/start',
     loadChildren: () => import('./onboarding/start/onboarding-start.module').then( m => m.OnboardingStartPageModule),
