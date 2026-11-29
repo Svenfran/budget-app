@@ -584,19 +584,20 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         LocaleContextHolder.resetLocaleContext()
     }
 
-    def "Standardgruppe enthält genau eine gekennzeichnete Settlement-Kategorie (Locale #locale)"() {
+    // DIV-112: Die Registrierung legt keine Standardgruppe mehr an; die Standardkategorien entstehen bei jeder neuen Gruppe.
+    def "Neue Gruppe enthält genau eine gekennzeichnete Settlement-Kategorie (Locale #locale)"() {
         given:
         LocaleContextHolder.setLocale(locale)
         def anna = fixtures.user()
         flushAndClear()
-        LOG.info('Szenario: neuer Nutzer {}, Locale {}', anna.id, locale)
+        loginAs(anna)
+        LOG.info('Szenario: Nutzer {} (angemeldet) legt Gruppe "Haushalt" an, Locale {}', anna.id, locale)
 
         when:
-        groupService.createDefaultGroup(anna)
+        def groupId = groupService.addGroup(new GroupDto(name: 'Haushalt')).id
         flushAndClear()
-        def groupId = groupRepository.findGroupsByOwnerOrderById(userRepository.findById(anna.id).get()).first().id
         def kategorien = categoryRepository.findAllByGroup_IdOrderByName(groupId)
-        LOG.info('groupService.createDefaultGroup(Nutzer {}) -> Gruppe {}, Kategorien {}, gekennzeichnet {}', anna.id, groupId,
+        LOG.info('groupService.addGroup(Haushalt) -> Gruppe {}, Kategorien {}, gekennzeichnet {}', groupId,
                 kategorien*.name, kategorien.findAll { it.settlement }*.name)
 
         then:
@@ -711,22 +712,6 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         thrown(UnsupportedCurrencyException)
         flushAndClear()
         groupRepository.findGroupsByOwnerOrderById(userRepository.findById(annaId).get()).isEmpty()
-    }
-
-    def "Standardgruppe bei der Registrierung hat EUR"() {
-        given:
-        def anna = fixtures.user()
-        flushAndClear()
-        LOG.info('Szenario: neuer Nutzer {}', anna.id)
-
-        when:
-        groupService.createDefaultGroup(anna)
-        flushAndClear()
-        def waehrung = groupRepository.findGroupsByOwnerOrderById(userRepository.findById(anna.id).get()).first().currencyCode
-        LOG.info('groupService.createDefaultGroup(Nutzer {}) -> Währung {}', anna.id, waehrung)
-
-        then:
-        waehrung == SupportedCurrency.EUR
     }
 
     def "Währungswechsel einer Gruppe ohne Einkäufe braucht keine Bestätigung, wird protokolliert und synchronisiert"() {

@@ -44,19 +44,16 @@ public class AuthenticationService {
 
     private final VerificationService verificationService;
 
-    private final GroupService groupService;
-
     private final AuthSessionService authSessionService;
 
     public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
                                  AuthenticationManager authManager, VerificationService verificationService,
-                                 GroupService groupService, AuthSessionService authSessionService) {
+                                 AuthSessionService authSessionService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.authManager = authManager;
         this.verificationService = verificationService;
-        this.groupService = groupService;
         this.authSessionService = authSessionService;
     }
 
@@ -75,7 +72,7 @@ public class AuthenticationService {
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         var savedUser = userRepository.save(user);
-        groupService.createDefaultGroup(savedUser);
+        // Keine Standardgruppe mehr (DIV-112): Die erste Gruppe legt der Nutzer im Onboarding der App selbst an.
         return response(authSessionService.createSession(savedUser, request.getDeviceId()));
     }
 

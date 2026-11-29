@@ -23,8 +23,7 @@ class AuthenticationServiceSpec extends Specification {
     AuthenticationManager authManager = Mock()
     AuthSessionService authSessionService = Mock()
     def service = new AuthenticationService(userRepository, Mock(PasswordEncoder), Mock(JwtService), authManager,
-            new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)),
-            Mock(GroupService), authSessionService)
+            new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), authSessionService)
 
     def "Registrierung mit ungültigem Passwort (#fall): abgelehnt, bevor etwas gespeichert oder eine Session angelegt wird (DIV-121)"() {
         given:
