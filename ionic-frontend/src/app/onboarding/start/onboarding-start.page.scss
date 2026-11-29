@@ -1,0 +1,118 @@
+// Ersteinrichtung (DIV-114). Nur Ionic-Theme-Variablen: Dark/Light folgt dem color-theme automatisch. Der Inhalt
+// scrollt, der Button steht am Ende des Inhalts (nicht fixiert), damit die Tastatur auf kleinen Displays nichts verdeckt.
+
+// Ohne ion-header/ion-footer berücksichtigt ion-content Statusleiste und Navigationsleiste nicht selbst; unten etwas
+// mehr Luft, damit der Button nicht am unteren Rand klebt.
+.onboarding-content {
+  --padding-top: calc(var(--ion-safe-area-top, 0px) + 16px);
+  --padding-bottom: calc(var(--ion-safe-area-bottom, 0px) + 32px);
+}
+
+// Titel links, Profil-Icon rechts in derselben Zeile; das Icon rückt an den Rand, ein langer Titel bricht um.
+.onboarding-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+
+  .btn-profile {
+    flex-shrink: 0;
+    margin: -2px -12px 0 0;
+    --padding-start: 8px;
+    --padding-end: 8px;
+    min-height: 44px;
+
+    ion-icon {
+      font-size: 1.8rem;
+    }
+  }
+}
+
+.onboarding-title {
+  flex: 1;
+  min-width: 0;
+  margin: 8px 0 4px;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.onboarding-subtitle {
+  margin: 0 0 16px;
+  color: var(--ion-color-medium);
+}
+
+// Abstand über die Karten selbst statt `gap`: ion-radio-group bringt eigene Display-Regeln mit, `gap` griff dort nicht.
+.use-cases {
+  display: block;
+  margin-bottom: 20px;
+}
+
+.use-case-card + .use-case-card {
+  margin-top: 12px;
+}
+
+.use-case-card {
+  --background: var(--ion-color-light);
+  --border-radius: 12px;
+  --padding-start: 14px;
+  --inner-padding-end: 14px;
+  --min-height: 64px;
+  border: 1px solid var(--ion-color-step-200, var(--ion-color-medium-tint));
+  border-radius: 12px;
+
+  &.selected {
+    border-color: var(--ion-color-primary);
+    --background: rgba(var(--ion-color-primary-rgb), 0.12);
+
+    ion-icon {
+      color: var(--ion-color-primary);
+    }
+  }
+
+  ion-icon {
+    font-size: 1.4rem;
+    margin-inline-end: 12px;
+  }
+
+  ion-radio::part(label) {
+    display: flex;
+    flex-direction: column;
+    white-space: normal;
+  }
+}
+
+.use-case-title {
+  font-weight: 600;
+}
+
+.use-case-description {
+  font-size: 0.85rem;
+  color: var(--ion-color-medium);
+}
+
+.onboarding-field {
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --background: var(--ion-color-light);
+  border-radius: 10px;
+  margin-top: 4px;
+}
+
+.field-hint,
+.field-error {
+  margin: 4px 4px 12px;
+  font-size: 0.8rem;
+}
+
+.field-hint {
+  color: var(--ion-color-medium);
+}
+
+.field-error {
+  color: var(--ion-color-danger);
+  margin-bottom: 0;
+}
+
+.btn-create {
+  margin-top: 12px;
+  min-height: 48px;
+}

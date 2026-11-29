@@ -120,7 +120,7 @@ describe('GroupService', () => {
       expect(service.activeGroup().id).toBe(1);
     }));
 
-    it('setzt ohne Gruppen die Platzhalter-Gruppe und leitet zu no-group', fakeAsync(() => {
+    it('setzt ohne Gruppen die Platzhalter-Gruppe und leitet zur Ersteinrichtung', fakeAsync(() => {
       storage.setItem('ACTIVE_GROUP', aGroup({ id: 99 }));
 
       service.getGroupsForSideNav();
@@ -129,7 +129,7 @@ describe('GroupService', () => {
 
       expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
       expect(service.hasNoGroups()).toBeTrue();
-      expect(navigate).toHaveBeenCalledWith('/no-group', { replaceUrl: true });
+      expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
     }));
 
     it('leert die Seitenleiste bei einem Ladefehler', fakeAsync(() => {
@@ -201,17 +201,17 @@ describe('GroupService', () => {
       expect(navigate).not.toHaveBeenCalled();
     }));
 
-    it('setzt ohne Gruppen die Platzhalter-Gruppe und leitet zu no-group', fakeAsync(() => {
+    it('setzt ohne Gruppen die Platzhalter-Gruppe und leitet zur Ersteinrichtung', fakeAsync(() => {
       givenActive(aGroup({ id: 1 }));
 
       resyncSideNav([]);
 
       expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
       expect(service.hasNoGroups()).toBeTrue();
-      expect(navigate).toHaveBeenCalledWith('/no-group', { replaceUrl: true });
+      expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
     }));
 
-    it('verlässt no-group, wenn nach einer Zeit ohne Gruppen wieder eine Gruppe existiert (z. B. Einladung offline erhalten)', fakeAsync(() => {
+    it('verlässt die Ersteinrichtung, wenn nach einer Zeit ohne Gruppen wieder eine Gruppe existiert (z. B. Einladung offline erhalten)', fakeAsync(() => {
       givenActive(Init.DEFAULT_GROUP);
       service.hasNoGroups.set(true);
       const wg = aGroup({ id: 5, name: 'WG' });
@@ -413,7 +413,7 @@ describe('GroupService', () => {
   });
 
   describe('addGroup', () => {
-    it('fügt die neue Gruppe nach dem Speichern in beide Listen ein und macht sie aktiv', async () => {
+    it('fügt die neue Gruppe nach dem Speichern in beide Listen ein, macht sie aktiv und speichert sie (ohne zu navigieren)', async () => {
       const { sideNav, overview } = givenGroups();
       const newGroup = aGroup({ id: undefined, name: 'Verein' });
 
@@ -425,33 +425,34 @@ describe('GroupService', () => {
 
       // ohne currencyCode in der Antwort (Backend vor DIV-77) gilt EUR; neue Gruppe hat noch keine Buchungen
       const created = { id: 4, name: 'Verein', dateCreated: newGroup.dateCreated, currencyCode: 'EUR' };
-      expect(await result).toBeTrue();
+      expect(await result).toBe('ok');
       expect(service.groupsSideNav()).toEqual([...sideNav, created]);
       expect(service.groupOverviewList()).toEqual([...overview,
         { ...created, ownerName: 'Anna', ownerId: me.id, memberCount: 0, hasBookings: false }]);
-      expect(service.activeGroup()).toEqual(created);
+      expect(service.activeGroup()).toEqual(jasmine.objectContaining(created));
+      // DIV-112: als ACTIVE_GROUP gespeichert, damit ein Neustart nach der Ersteinrichtung in dieser Gruppe startet
+      expect(await storage.getItem<Group>('ACTIVE_GROUP')).toEqual(jasmine.objectContaining({ id: 4, name: 'Verein' }));
       expect(navigate).not.toHaveBeenCalled();
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
-    it('wechselt nach dem Anlegen der ersten Gruppe von no-group zur Übersicht', () => {
-      service.hasNoGroups.set(true);
+    it('sendet genau einen POST mit Name und gewählter Währung (DIV-114)', async () => {
+      const result = service.addGroup(aGroup({ id: undefined, name: 'Reisekasse', currencyCode: 'CHF' }));
+      const req = http.expectOne(`${api}/add`);
 
-      service.addGroup(aGroup({ id: undefined }), 'no-group');
-      http.expectOne(`${api}/add`).flush(aGroup({ id: 4 }));
-
-      expect(service.hasNoGroups()).toBeFalse();
-      expect(navigate).toHaveBeenCalledWith('/domains/tabs/overview', { replaceUrl: true });
+      expect(req.request.body).toEqual(jasmine.objectContaining({ name: 'Reisekasse', currencyCode: 'CHF' }));
+      req.flush(aGroup({ id: 4, name: 'Reisekasse', currencyCode: 'CHF' }));
+      expect(await result).toBe('ok');
     });
 
-    it('lässt beide Listen und die aktive Gruppe bei einem Fehler unverändert, meldet false und zeigt einen Hinweis', async () => {
+    it('lässt beide Listen und die aktive Gruppe bei einem Fehler unverändert, meldet error und zeigt einen Hinweis', async () => {
       const { wg, sideNav, overview } = givenGroups();
       service.activeGroup.set(wg);
 
-      const result = service.addGroup(aGroup({ id: undefined }), 'no-group');
+      const result = service.addGroup(aGroup({ id: undefined }));
       http.expectOne(`${api}/add`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
-      expect(await result).toBeFalse();
+      expect(await result).toBe('error');
       expect(service.groupsSideNav()).toEqual(sideNav);
       expect(service.groupOverviewList()).toEqual(overview);
       expect(service.activeGroup()).toBe(wg);
@@ -459,11 +460,11 @@ describe('GroupService', () => {
       expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.add_group');
     });
 
-    it('meldet bei einem Netzwerkfehler false (weist nicht zurück)', async () => {
+    it('meldet bei einem Netzwerkfehler error (weist nicht zurück)', async () => {
       const result = service.addGroup(aGroup({ id: undefined }));
       http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
 
-      expect(await result).toBeFalse();
+      expect(await result).toBe('error');
     });
   });
 
@@ -800,7 +801,7 @@ describe('GroupService', () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
-    it('leitet nach dem eigenen Austritt aus der letzten Gruppe zu no-group', fakeAsync(() => {
+    it('leitet nach dem eigenen Austritt aus der letzten Gruppe zur Ersteinrichtung', fakeAsync(() => {
       const only = aGroup({ id: 1 });
       service.groupsSideNav.set([only]);
       service.groupOverviewList.set([anOverview(only)]);
@@ -816,7 +817,7 @@ describe('GroupService', () => {
       expect(service.groupOverviewList()).toEqual([]);
       expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
       expect(service.hasNoGroups()).toBeTrue();
-      expect(navigate).toHaveBeenCalledWith('/no-group', { replaceUrl: true });
+      expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
     }));
 
     it('lässt Übersicht, Mitglieder und Zähler bei einem Fehler unverändert, meldet false und zeigt einen Hinweis', async () => {
@@ -1052,7 +1053,7 @@ describe('GroupService – Antwort nach Sitzungswechsel (DIV-58)', () => {
       expect(navigate).not.toHaveBeenCalled();
     }));
 
-    it('leitet bei einer leeren Antwort nach dem Logout nicht zu no-group', fakeAsync(() => {
+    it('leitet bei einer leeren Antwort nach dem Logout nicht zur Ersteinrichtung', fakeAsync(() => {
       login(7);
       service.getGroupsForSideNav();
       const request = http.expectOne(sideNavUrl);
@@ -1333,9 +1334,12 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
   let service: GroupService;
   let http: HttpTestingController;
   let onboarding: OnboardingService;
+  let storage: StorageService;
+  let alerts: jasmine.SpyObj<AlertService>;
   let navigate: jasmine.Spy;
   let session: BehaviorSubject<User | null>;
   const sideNavUrl = `${environment.apiBaseUrl}/api/groups/sidenav`;
+  const addUrl = `${environment.apiBaseUrl}/api/groups/add`;
   const userId = 7;
 
   const login = (id: number) => session.next(aLoggedInUser({ id }));
@@ -1360,17 +1364,19 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     return value => release(value);
   }
 
-  const noGroupNavigations = () => navigate.calls.allArgs().filter(([url]) => url === '/no-group').length;
+  const startNavigations = () => navigate.calls.allArgs().filter(([url]) => url === '/onboarding/start').length;
 
   beforeEach(() => {
     session = new BehaviorSubject<User | null>(null);
     const auth = authServiceStub(null);
     (Object.getOwnPropertyDescriptor(auth, 'user')!.get as jasmine.Spy).and.returnValue(session);
+    alerts = alertServiceSpy();
+    storage = storageServiceFake();
     TestBed.configureTestingModule({
       providers: [
         ...provideServiceTesting(),
-        { provide: AlertService, useValue: alertServiceSpy() },
-        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AlertService, useValue: alerts },
+        { provide: StorageService, useValue: storage },
         { provide: AuthService, useValue: auth },
       ],
     });
@@ -1383,15 +1389,15 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
 
   afterEach(() => http.verify());
 
-  it('ohne Gruppen: setzt den Zustand und navigiert genau einmal zur Seite ohne Gruppen', fakeAsync(() => {
+  it('ohne Gruppen: setzt den Zustand und navigiert genau einmal zur Ersteinrichtung', fakeAsync(() => {
     sideNav([]);
 
     expect(service.hasNoGroups()).toBeTrue();
-    expect(noGroupNavigations()).toBe(1);
+    expect(startNavigations()).toBe(1);
   }));
 
-  it('navigiert nicht erneut, wenn die Seite ohne Gruppen schon offen ist', fakeAsync(() => {
-    spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/no-group');
+  it('navigiert nicht erneut, wenn eine Onboarding-Seite schon offen ist', fakeAsync(() => {
+    spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/onboarding/start');
 
     sideNav([]);
 
@@ -1421,7 +1427,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     release(false);
     flushMicrotasks();
 
-    expect(noGroupNavigations()).toBe(0);
+    expect(startNavigations()).toBe(0);
     expect(service.hasNoGroups()).toBeFalse();
   }));
 
@@ -1433,7 +1439,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     release(true);
     flushMicrotasks();
 
-    expect(noGroupNavigations()).toBe(0);
+    expect(startNavigations()).toBe(0);
     expect(navigate).toHaveBeenCalledOnceWith('/somewhere-in-onboarding', { replaceUrl: true });
   }));
 
@@ -1463,7 +1469,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     sideNav([], true);
 
     expect(isPending).toHaveBeenCalledOnceWith(userId);
-    expect(noGroupNavigations()).toBe(1);
+    expect(startNavigations()).toBe(1);
   }));
 
   it('leaveNoGroupsState navigiert auch, wenn das Löschen des Willkommensstatus hängt oder scheitert', fakeAsync(() => {
@@ -1476,6 +1482,90 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
     expect(onboarding.clearWelcomePending).toHaveBeenCalledOnceWith(userId);
   }));
+
+  describe('sideNavLoaded (Start-Guard)', () => {
+    function loaded(): { value: () => Group[] | null | undefined } {
+      let value: Group[] | null | undefined;
+      service.sideNavLoaded().then(v => value = v);
+      return { value: () => value };
+    }
+
+    it('wartet auf den Ladevorgang der Sitzung und liefert die Gruppen', fakeAsync(() => {
+      const waiting = loaded();
+      flushMicrotasks();
+      expect(waiting.value()).toBeUndefined();
+
+      sideNav([aGroup({ id: 5 })]);
+
+      expect(waiting.value()!.map(g => g.id)).toEqual([5]);
+    }));
+
+    it('liefert sofort, wenn die Liste in dieser Sitzung schon geladen ist (auch leer)', fakeAsync(() => {
+      sideNav([]);
+
+      const now = loaded();
+      flushMicrotasks();
+
+      expect(now.value()).toEqual([]);
+    }));
+
+    it('liefert null, wenn das Laden fehlschlägt', fakeAsync(() => {
+      spyOn(console, 'error');
+      const waiting = loaded();
+      service.getGroupsForSideNav();
+      http.expectOne(sideNavUrl).flush('boom', { status: 500, statusText: 'Server Error' });
+      flushMicrotasks();
+
+      expect(waiting.value()).toBeNull();
+    }));
+
+    it('wartet nach einem Sitzungswechsel auf die Liste der neuen Sitzung', fakeAsync(() => {
+      sideNav([aGroup({ id: 5 })]);
+      login(8);
+
+      const waiting = loaded();
+      flushMicrotasks();
+      expect(waiting.value()).toBeUndefined();
+
+      sideNav([]);
+      expect(waiting.value()).toEqual([]);
+    }));
+
+    it('zählt auch einen erfolgreichen stillen Abgleich', fakeAsync(() => {
+      const waiting = loaded();
+
+      sideNav([aGroup({ id: 6 })], true);
+
+      expect(waiting.value()!.map(g => g.id)).toEqual([6]);
+    }));
+  });
+
+  describe('addGroup – Antwort nach Sitzungswechsel (stale)', () => {
+    [
+      { fall: 'Erfolg', flush: (req: TestRequest) => req.flush(aGroup({ id: 4, name: 'Haushalt' })) },
+      { fall: 'Fehler', flush: (req: TestRequest) => req.flush('Server error', { status: 500, statusText: 'Server Error' }) },
+    ].forEach(({ fall, flush }) => {
+      it(`${fall} nach Logout bzw. Nutzerwechsel: kein State, kein ACTIVE_GROUP, kein Hinweis, Ergebnis stale`, fakeAsync(() => {
+        let result: string | undefined;
+        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' })).then(r => result = r);
+        const req = http.expectOne(addUrl);
+
+        login(8);
+        flush(req);
+        flushMicrotasks();
+
+        expect(result).toBe('stale');
+        expect(service.groupsSideNav()).toEqual([]);
+        expect(service.groupOverviewList()).toEqual([]);
+        expect(service.activeGroupId()).toBe(Init.DEFAULT_GROUP.id);
+        let stored: Group | null = null;
+        storage.getItem<Group>('ACTIVE_GROUP').then(g => stored = g);
+        flushMicrotasks();
+        expect(stored).toBeNull();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+      }));
+    });
+  });
 
   describe('onboardingGuard', () => {
     it('gilt bei derselben Sitzung, ohne Austritt und ohne Gruppen', () => {

@@ -1,0 +1,64 @@
+<!-- Ohne Header und Footer: einzige Nebenaktion ist das Profil (Logout, Konto löschen) als Icon oben rechts. -->
+<ion-content class="ion-padding onboarding-content">
+  <ion-grid>
+    <ion-row>
+      <ion-col size-md="6" offset-md="3">
+        <!-- Profil-Icon in der Titelzeile statt in einer eigenen Zeile: kein leerer Streifen über dem Inhalt -->
+        <div class="onboarding-heading">
+          <h1 class="onboarding-title">{{ 'onboarding.start.title' | translate }}</h1>
+          <ion-button fill="clear" color="medium" class="btn-profile" routerLink="/userprofile"
+                      [attr.aria-label]="'onboarding.start.profile' | translate">
+            <ion-icon slot="icon-only" name="person-circle-outline"></ion-icon>
+          </ion-button>
+        </div>
+        <p class="onboarding-subtitle">{{ 'onboarding.start.subtitle' | translate }}</p>
+
+        <!-- Karten als Radiogruppe: Screenreader lesen Auswahl und Anzahl vor, die ganze Karte ist antippbar -->
+        <ion-radio-group class="use-cases" [value]="selected()" (ionChange)="select($event.detail.value)">
+          <ion-item *ngFor="let useCase of useCases" lines="none" class="use-case-card"
+                    [class.selected]="selected() === useCase.key" [disabled]="saving()">
+            <ion-icon slot="start" [name]="useCase.icon" aria-hidden="true"></ion-icon>
+            <ion-radio [value]="useCase.key" justify="space-between" labelPlacement="start">
+              <span class="use-case-title">{{ useCaseText(useCase.key, 'title') | translate }}</span>
+              <span class="use-case-description">{{ useCaseText(useCase.key, 'description') | translate }}</span>
+            </ion-radio>
+          </ion-item>
+        </ion-radio-group>
+
+        <!-- Kein <form>-Element: Enter erstellt über onSubmit(), das während der Anlage gesperrt ist. -->
+        <div [formGroup]="form">
+          <ion-item lines="none" class="onboarding-field">
+            <ion-input formControlName="name" class="group-name-input" type="text" enterkeyhint="done"
+                       labelPlacement="stacked" [maxlength]="maxLength"
+                       [label]="'onboarding.start.name_label' | translate"
+                       (keyup.enter)="onSubmit()"></ion-input>
+          </ion-item>
+          <p class="field-error error-name" *ngIf="showNameError()" role="alert">
+            <ng-container *ngIf="name.errors?.['required']">{{ 'groups.form_sheet.name_required' | translate }}</ng-container>
+            <ng-container *ngIf="name.errors?.['maxlength']">{{ 'groups.form_sheet.name_too_long' | translate }}</ng-container>
+          </p>
+          <p class="field-hint name-hint">{{ 'onboarding.start.name_hint' | translate }}</p>
+
+          <!-- Währung wie im Gruppen-Sheet (DIV-77): Action-Sheet, damit lange Einträge umbrechen können -->
+          <ion-item lines="none" class="onboarding-field">
+            <ion-select formControlName="currencyCode" class="currency-select" interface="action-sheet"
+                        labelPlacement="stacked"
+                        [label]="'groups.form_sheet.currency_label' | translate"
+                        [cancelText]="'groups.form_sheet.btn_cancel' | translate">
+              <ion-select-option *ngFor="let option of currencyOptions" [value]="option.code">
+                {{ option.code }}<ng-container *ngIf="option.known"> – {{ ('currency.name.' + option.code) | translate }}</ng-container> ({{ option.symbol }})
+              </ion-select-option>
+            </ion-select>
+          </ion-item>
+          <p class="field-hint currency-hint">{{ 'onboarding.start.currency_hint' | translate }}</p>
+        </div>
+
+        <ion-button expand="block" shape="round" class="btn-create" (click)="onSubmit()"
+                    [disabled]="saving() || form.invalid">
+          <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+          {{ 'onboarding.start.submit' | translate }}
+        </ion-button>
+      </ion-col>
+    </ion-row>
+  </ion-grid>
+</ion-content>

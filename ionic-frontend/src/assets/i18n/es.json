@@ -655,15 +655,6 @@
         "retry": "Volver a cargar"
     },
     "error_pages": {
-        "no_group": {
-            "title": "No hay grupos disponibles",
-            "message": "Añade un nuevo grupo para empezar.",
-            "btn_text": "Crear grupo",
-            "footer": {
-                "link_profile": "Perfil",
-                "exit_app": "Salida"
-            }
-        },
         "server_unreachable": {
             "title": "Servidor no disponible.",
             "message": "Vuelva a intentarlo más tarde.",
@@ -687,6 +678,34 @@
             "CZK": "Corona checa",
             "NOK": "Corona noruega",
             "SEK": "Corona sueca"
+        }
+    },
+    "onboarding": {
+        "start": {
+            "title": "¿Cómo quieres usar Divvy?",
+            "subtitle": "Elige cómo quieres empezar. Puedes crear más grupos en cualquier momento.",
+            "use_cases": {
+                "own": {
+                    "title": "Gastos propios",
+                    "description": "Gestionar mis gastos personales",
+                    "default_name": "Mis gastos"
+                },
+                "household": {
+                    "title": "Hogar",
+                    "description": "Compartir gastos con tu pareja o familia",
+                    "default_name": "Hogar"
+                },
+                "travel": {
+                    "title": "Fondo de viaje",
+                    "description": "Dividir los gastos comunes de un viaje",
+                    "default_name": "Fondo de viaje"
+                }
+            },
+            "name_label": "Nombre del grupo",
+            "name_hint": "Puedes cambiar el nombre en cualquier momento.",
+            "currency_hint": "Puedes cambiar la moneda más tarde en los ajustes del grupo.",
+            "submit": "Crear grupo",
+            "profile": "Perfil"
         }
     }
 }

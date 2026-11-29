@@ -3,7 +3,7 @@ import { environment } from 'src/environments/environment';
 import { HttpClient } from '@angular/common/http';
 import { Group } from '../model/group';
 import { StorageService } from './storage.service';
-import { Init, INIT_VALUES } from '../constants/default-values';
+import { Init, INIT_VALUES, ONBOARDING_START_URL } from '../constants/default-values';
 import { Zeitraum } from '../domains/cartlist/new-edit-cart/model/gmh-zeitraum';
 import { GroupOverview } from '../groupoverview/model/group-overview';
 import { User } from '../auth/user';
@@ -71,6 +71,9 @@ export class GroupService {
   private onboardingLeaveCount = 0;
   /** Navigationen innerhalb des 0-Gruppen-Zustands (`navigateInOnboarding`), schon beim Veranlassen gezählt. */
   private onboardingNavCount = 0;
+  /** Sitzung, für die die Gruppenliste schon erfolgreich geladen wurde (`sideNavLoaded`, Start-Guard; DIV-112). */
+  private sideNavLoadedSession: number | null = null;
+  private sideNavWaiters: ((groups: Group[] | null) => void)[] = [];
 
   constructor(
     private http: HttpClient,
@@ -141,6 +144,25 @@ export class GroupService {
   }
 
   /**
+   * Gruppenliste der aktuellen Anmelde-Sitzung, sobald sie geladen ist (DIV-112, für den Start-Guard): sofort, wenn sie
+   * in dieser Sitzung schon geladen wurde, sonst nach dem nächsten Ladevorgang (den `AppComponent.initUser` startet).
+   * `null`, wenn dieser Ladevorgang fehlschlägt. Weist nie zurück; eine Zeitgrenze setzt der Aufrufer.
+   */
+  sideNavLoaded(): Promise<Group[] | null> {
+    if (this.sessionUserId !== null && this.sideNavLoadedSession === this.session()) {
+      return Promise.resolve(this.groupsSideNav());
+    }
+    return new Promise(resolve => this.sideNavWaiters.push(resolve));
+  }
+
+  private finishSideNavLoad(groups: Group[] | null): void {
+    if (groups !== null) this.sideNavLoadedSession = this.session();
+    const waiters = this.sideNavWaiters;
+    this.sideNavWaiters = [];
+    waiters.forEach(resolve => resolve(groups));
+  }
+
+  /**
    * Der Nutzer hat keine Gruppe (mehr): Zustand setzen und, falls noch nicht dort, zur Seite ohne Gruppen navigieren
    * (DIV-112). Navigiert nach dem Lesen des Willkommensstatus nur, wenn die Fortsetzung noch gilt (`onboardingGuard`)
    * und inzwischen keine andere Onboarding-Navigation veranlasst wurde.
@@ -150,12 +172,12 @@ export class GroupService {
     const navCount = this.onboardingNavCount;
     const userId = this.sessionUserId;
     this.hasNoGroups.set(true);
-    if (this.router.url.includes(INIT_VALUES.NO_GROUP)) return;
+    if (this.router.url.includes(INIT_VALUES.ONBOARDING)) return;
 
-    // Ziel abhängig vom Willkommensstatus folgt mit der Willkommensseite (DIV-113); bis dahin immer die Seite ohne Gruppen.
+    // Ziel abhängig vom Willkommensstatus folgt mit der Willkommensseite (DIV-113); bis dahin immer die Ersteinrichtung.
     if (userId !== null) await this.onboardingService.isWelcomePending(userId);
     if (!stillValid() || navCount !== this.onboardingNavCount) return;
-    this.navigateInOnboarding('/no-group');
+    this.navigateInOnboarding(ONBOARDING_START_URL);
   }
 
   /**
@@ -215,7 +237,10 @@ export class GroupService {
       .subscribe({
         next: async (result) => {
           if (options.silent) {
-            if (isCurrent()) this.applyGroupsSilently(result || []);
+            if (isCurrent()) {
+              this.applyGroupsSilently(result || []);
+              this.finishSideNavLoad(this.groupsSideNav());
+            }
             return;
           }
           if (!isCurrent()) return;
@@ -227,6 +252,7 @@ export class GroupService {
           const groups = this.groupsSideNav();
 
           this.updateActiveGroup(groups, activeGroup);
+          this.finishSideNavLoad(groups);
 
           if (groups.length === 0) {
             this.enterNoGroupsState();
@@ -243,13 +269,14 @@ export class GroupService {
           if (!isCurrent()) return;
           console.error("Error fetching groups:", err);
           this.groupsSideNav.set([]);
+          this.finishSideNavLoad(null);
         }
       });
   }
 
   /**
    * Stiller Resync der Seitenleiste: die aktive Gruppe wird nur neu gesetzt, wenn sich ihr Name oder ihre Währung
-   * (DIV-77) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird `/no-group` verlassen.
+   * (DIV-77) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird die Ersteinrichtung verlassen.
    */
   private applyGroupsSilently(groups: Group[]): void {
     this.groupsSideNav.set(groups);
@@ -271,7 +298,7 @@ export class GroupService {
       this.updateActiveGroup(groups, activeGroup);
     }
 
-    if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.NO_GROUP)) {
+    if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.ONBOARDING)) {
       this.leaveNoGroupsState('/domains/tabs/overview');
     } else {
       this.clearWelcomePendingInBackground();
@@ -302,14 +329,21 @@ export class GroupService {
   }
 
   /**
-   * Legt die Gruppe an; State erst nach Erfolg. Das Promise meldet den Erfolg und weist nie zurück (DIV-80, für die
-   * Bottom Sheets: schließen nach Erfolg, offen bleiben bei Fehler).
+   * Legt die Gruppe an; State erst nach Erfolg, die neue Gruppe wird aktiv und als `ACTIVE_GROUP` gespeichert. Das
+   * Promise weist nie zurück (DIV-80): `'ok'`, `'error'` (mit Hinweis) oder `'stale'`, wenn die Antwort erst nach einem
+   * Logout bzw. Nutzerwechsel eintrifft – dann ändert sie weder State noch Storage und zeigt keinen Hinweis (DIV-112).
+   * Navigiert selbst nicht; das übernimmt der Aufrufer (Bottom Sheet, Ersteinrichtung).
    */
-  addGroup(group: Group, callingPage?: string): Promise<boolean> {
+  addGroup(group: Group): Promise<AddGroupResult> {
+    const isCurrent = this.sessionGuard();
     return new Promise(resolve => this.http
       .post<Group>(this.addGroupUrl, group)
       .subscribe({
         next: (result) => {
+          if (!isCurrent()) {
+            resolve('stale');
+            return;
+          }
           // groups for sidenav
           const newGroupSidenav: Group = {
             id: result.id,
@@ -318,7 +352,7 @@ export class GroupService {
             currencyCode: result.currencyCode ?? DEFAULT_CURRENCY
           }
           this.groupsSideNav.update(groups => [...groups, newGroupSidenav]);
-          this.activeGroup.set(newGroupSidenav);
+          this.setActiveGroup(newGroupSidenav);
 
           //groups for overview
           const newGroupOverview: GroupOverview = {
@@ -332,17 +366,16 @@ export class GroupService {
             hasBookings: false
           }
           this.groupOverviewList.update(groups => [...groups, newGroupOverview]);
-
-          // navigate to overview page if called from no-group page
-          if (callingPage?.includes("no-group")) {
-            this.leaveNoGroupsState('/domains/tabs/overview');
-          };
-          resolve(true);
+          resolve('ok');
         },
         error: (err) => {
+          if (!isCurrent()) {
+            resolve('stale');
+            return;
+          }
           console.error("Error adding group:", err);
           this.showErrorToast("alerts.group.error.add_group");
-          resolve(false);
+          resolve('error');
         }
       }));
   }
@@ -568,6 +601,9 @@ export class GroupService {
 
 /** Ergebnis von `GroupService.updateGroup` (DIV-77). */
 export type UpdateGroupResult = 'ok' | 'confirmation-required' | 'error';
+
+/** Ergebnis von `addGroup` (DIV-112): `'stale'` = Antwort einer beendeten Anmelde-Sitzung, ohne jede Wirkung verworfen. */
+export type AddGroupResult = 'ok' | 'error' | 'stale';
 
 /**
  * Fehlermeldung beim Hinzufügen eines Mitglieds als i18n-Key, nur nach dem Fehlercode des Backends (Vertrag M2–M4,

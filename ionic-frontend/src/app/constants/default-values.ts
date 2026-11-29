@@ -4,11 +4,15 @@ import { DEFAULT_CURRENCY } from './currency';
 
 export enum INIT_VALUES {
     DEFAULT = "DEFAULT",
-    NO_GROUP = "no-group",
+    /** URL-Präfix der Seiten für Nutzer ohne Gruppe (Ersteinrichtung, Willkommen; DIV-112, ersetzt `no-group`). */
+    ONBOARDING = "onboarding",
     SERVER_UNAVAILABLE = "server-unavailable",
     HEALTH_UP = "UP",
     HEALTH_DOWN = "DOWN"
 }
+
+/** Ersteinrichtung „Wie möchtest du Divvy nutzen?“ (DIV-114). */
+export const ONBOARDING_START_URL = '/onboarding/start';
 
 export class Init {
     public static DEFAULT_GROUP: Group = { id: 0, name: '', dateCreated: new Date(), flag: INIT_VALUES.DEFAULT, currencyCode: DEFAULT_CURRENCY };
@@ -36,6 +40,11 @@ export enum INIT_NUMBERS {
      * Zugriffs selbst. Refresh wartet so lange auf das Speichern, autoLogin auf das Laden.
      */
     STORAGE_WAIT_MS = 5000,
+    /**
+     * Höchstens so lange wartet der Start-Guard auf die Gruppenliste (DIV-112), danach öffnet er die Seite wie bisher;
+     * bei 0 Gruppen leitet der normale Ladepfad später um.
+     */
+    START_GROUPS_TIMEOUT_MS = 10000,
     /** Access Token gilt für Requests nur als gültig, wenn er noch mindestens so lange läuft (DIV-65). */
     ACCESS_TOKEN_MIN_VALIDITY_MS = 30000,
     /** Mindestrestlaufzeit des Access Tokens beim WebSocket-CONNECT (DIV-65). */

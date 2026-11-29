@@ -6,7 +6,7 @@ import { UserprofileService } from './service/userprofile.service';
 import { AlertService } from '../service/alert.service';
 import { UserDto } from '../model/user-dto';
 import { EmailValidator } from '../Validator/email-validator';
-import { INIT_NUMBERS } from '../constants/default-values';
+import { INIT_NUMBERS, INIT_VALUES, ONBOARDING_START_URL } from '../constants/default-values';
 import { Router } from '@angular/router';
 import { GroupService } from '../service/group.service';
 import { TranslateService } from '@ngx-translate/core';
@@ -21,6 +21,8 @@ export class UserprofilePage implements OnInit {
 
   public user!: User;
   public noGroups = this.groupService.hasNoGroups;
+  /** Zurück ohne Navigationshistorie: ohne Gruppen zur Ersteinrichtung statt auf die leere Übersicht (DIV-112). */
+  readonly ONBOARDING_START_URL = ONBOARDING_START_URL;
 
   constructor(
     private authService: AuthService,
@@ -45,7 +47,7 @@ export class UserprofilePage implements OnInit {
   }
 
   ionViewWillLeave() {
-    if (!this.router.url.includes("no-group")) {
+    if (!this.router.url.includes(INIT_VALUES.ONBOARDING)) {
       this.menuCtrl.enable(true);
     }
   }

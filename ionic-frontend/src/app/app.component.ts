@@ -339,7 +339,7 @@ export class AppComponent {
 
     this.backButtonSubscription = this.platform.backButton.subscribeWithPriority(10, () => {
       const currentUrl = this.router.url;
-      const pattern = new RegExp('auth|domains/tabs/overview|no-group');
+      const pattern = new RegExp('auth|domains/tabs/overview|onboarding');
 
       if (pattern.test(currentUrl)) {
         App.exitApp();
@@ -468,7 +468,7 @@ export class AppComponent {
           this.sideNavGroups.update(groups => [...groups, group]);
         }
 
-        if (this.router.url.includes(INIT_VALUES.NO_GROUP)) {
+        if (this.router.url.includes(INIT_VALUES.ONBOARDING)) {
           this.groupService.setActiveGroup(group);
           this.groupService.leaveNoGroupsState("/domains/tabs/overview");
         }

@@ -11,8 +11,6 @@ export interface GroupFormSheetState {
   group?: GroupOverview;
   /** Speichern läuft: Sheet ist gegen Schließen gesperrt. */
   saving: WritableSignal<boolean>;
-  /** Aufrufende Seite (nur `create`): von „Keine Gruppe“ aus navigiert GroupService.addGroup nach Erfolg weiter. */
-  callingPage?: string;
 }
 
 /** Laufende Nummer für eindeutige Modal-IDs. */
@@ -31,14 +29,14 @@ export function groupFormSheetModalOptions(state: GroupFormSheetState): ModalOpt
   return {
     id,
     component: GroupFormSheetComponent,
-    componentProps: { modalId: id, mode: state.mode, group: state.group, saving: state.saving, callingPage: state.callingPage },
+    componentProps: { modalId: id, mode: state.mode, group: state.group, saving: state.saving },
     cssClass: ['bottom-sheet', 'bottom-sheet-auto', 'group-form-sheet'],
     canDismiss: async (_data?: unknown, role?: string) => role === GROUP_GONE_ROLE || !state.saving(),
   };
 }
 
 /**
- * Öffnet „Gruppe hinzufügen / bearbeiten“ (Gruppenübersicht, Seitenmenü, „Keine Gruppe“; DIV-77 ersetzt dort die
+ * Öffnet „Gruppe hinzufügen / bearbeiten“ (Gruppenübersicht, Seitenmenü; DIV-77 ersetzt dort die
  * Alerts). Fokus ins Namensfeld nur beim Anlegen: Beim Bearbeiten ändert man oft nur die Währung, die Tastatur soll dann
  * nicht aufgehen.
  */

@@ -655,15 +655,6 @@
         "retry": "Reload"
     },
     "error_pages": {
-        "no_group": {
-            "title": "Oops! No groups available",
-            "message": "Add a new group to get started.",
-            "btn_text": "Create group",
-            "footer": {
-                "link_profile": "Profile",
-                "exit_app": "Exit"
-            }
-        },
         "server_unreachable": {
             "title": "Server unavailable!",
             "message": "Please try again later.",
@@ -687,6 +678,34 @@
             "CZK": "Czech Koruna",
             "NOK": "Norwegian Krone",
             "SEK": "Swedish Krona"
+        }
+    },
+    "onboarding": {
+        "start": {
+            "title": "How do you want to use Divvy?",
+            "subtitle": "Choose how you want to start. You can create more groups at any time.",
+            "use_cases": {
+                "own": {
+                    "title": "Personal expenses",
+                    "description": "Manage my personal costs",
+                    "default_name": "My expenses"
+                },
+                "household": {
+                    "title": "Household",
+                    "description": "Share expenses with your partner or family",
+                    "default_name": "Household"
+                },
+                "travel": {
+                    "title": "Travel fund",
+                    "description": "Split the shared costs of a trip",
+                    "default_name": "Travel fund"
+                }
+            },
+            "name_label": "Group name",
+            "name_hint": "You can change the name at any time.",
+            "currency_hint": "You can change the currency later in the group settings.",
+            "submit": "Create group",
+            "profile": "Profile"
         }
     }
 }

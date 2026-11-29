@@ -1,7 +1,7 @@
 <ion-header class="ion-no-border">
   <ion-toolbar>
     <ion-buttons slot="start">
-      <ion-back-button defaultHref="/domains/tabs/overview"></ion-back-button>
+      <ion-back-button [defaultHref]="noGroups() ? ONBOARDING_START_URL : '/domains/tabs/overview'"></ion-back-button>
     </ion-buttons>
     <ion-title>{{ 'user_profile.title' | translate }}</ion-title>
   </ion-toolbar>
@@ -71,7 +71,7 @@
   </ion-grid>
 </ion-content>
 
-<ion-footer *ngIf="noGroups()" class="ion-no-border">
+<ion-footer *ngIf="noGroups()" class="ion-no-border profile-footer">
     <div class="menu-footer" (click)="onLogout()">
       <ion-icon name="power-outline" color="dark"></ion-icon>
       <ion-text color="dark"><small>Logout</small></ion-text>

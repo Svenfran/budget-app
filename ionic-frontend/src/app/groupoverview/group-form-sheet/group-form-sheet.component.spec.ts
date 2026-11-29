@@ -29,7 +29,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
   const el = (): HTMLElement => fixture.nativeElement;
   const button = (cls: string) => el().querySelector(`ion-button.${cls}`) as HTMLIonButtonElement;
 
-  /** Steuerbares Ergebnis des Service-Aufrufs (addGroup: boolean, updateGroup: UpdateGroupResult). */
+  /** Steuerbares Ergebnis des Service-Aufrufs (addGroup: AddGroupResult, updateGroup: UpdateGroupResult). */
   const pending = (spy: jasmine.Spy) => {
     let settle!: (result: unknown) => void;
     spy.and.returnValue(new Promise(resolve => settle = resolve));
@@ -49,7 +49,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
   beforeEach(() => {
     modalCtrl = jasmine.createSpyObj<ModalController>('ModalController', ['dismiss']);
     modalCtrl.dismiss.and.resolveTo(true);
-    addGroup = jasmine.createSpy('addGroup').and.resolveTo(true);
+    addGroup = jasmine.createSpy('addGroup').and.resolveTo('ok');
     updateGroup = jasmine.createSpy('updateGroup').and.resolveTo('ok');
     alertRoles = [];
     alerts = [];
@@ -96,19 +96,21 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
 
       await component.save();
 
-      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'Verein' }), undefined);
+      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'Verein' }));
       expect(updateGroup).not.toHaveBeenCalled();
       expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, GROUP_SHEET_SAVED_ROLE, MODAL_ID);
       expect(saving()).toBeFalse();
     });
 
-    it('gibt die aufrufende Seite an addGroup weiter („Keine Gruppe“ navigiert danach zur Übersicht, DIV-77)', async () => {
-      component.callingPage = '/no-group';
+    it('Antwort nach Logout (stale): Sheet bleibt offen und bedienbar (DIV-112)', async () => {
+      addGroup.and.resolveTo('stale');
       component.form.patchValue({ name: 'Verein' });
 
       await component.save();
 
-      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'Verein' }), '/no-group');
+      expect(modalCtrl.dismiss).not.toHaveBeenCalled();
+      expect(component.form.enabled).toBeTrue();
+      expect(saving()).toBeFalse();
     });
 
     it('leeres Feld verlassen (z. B. Tipp aufs X): kein Feldfehler, damit sich der Kopf nicht verschiebt', () => {
@@ -139,7 +141,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     });
 
     it('Fehler: Sheet bleibt mit der Eingabe offen und ist wieder bedienbar', async () => {
-      addGroup.and.resolveTo(false);
+      addGroup.and.resolveTo('error');
       component.form.patchValue({ name: 'Verein' });
 
       await component.save();
@@ -161,7 +163,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
       expect(button('btn-save').disabled).toBeTrue();
       expect(button('btn-cancel').disabled).toBeTrue();
 
-      settle(true);
+      settle('ok');
       await first;
       expect(addGroup).toHaveBeenCalledTimes(1);
     });
@@ -244,7 +246,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
       await component.save();
 
       expect(alertCreate).not.toHaveBeenCalled();
-      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'Reise', currencyCode: 'USD' }), undefined);
+      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'Reise', currencyCode: 'USD' }));
     });
 
     it('Bearbeiten: Währung der Gruppe vorausgewählt; nur Namensänderung fragt nicht nach', async () => {

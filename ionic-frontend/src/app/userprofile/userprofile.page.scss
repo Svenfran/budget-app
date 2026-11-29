@@ -11,6 +11,12 @@ ion-item {
     --inner-border-width: 0;
 }
 
+// Eigener Hintergrund (DIV-112): ohne ion-toolbar war der Footer durchsichtig, beim Seitenwechsel schien die vorige
+// Seite (z. B. der Button der Ersteinrichtung) durch.
+.profile-footer {
+    background: var(--ion-background-color, #fff);
+}
+
 .menu-footer {
     display: flex;
     flex-direction: column;
