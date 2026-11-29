@@ -37,7 +37,7 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   public toggleLists: { [listId: number]: boolean } = {};
   public newItemInputs: { [listId: number]: string } = {};
   /** Gerade gesendeter Eintrag je Liste: dieselbe Eingabe wird bis zur Antwort nicht erneut gesendet (DIV-84). */
-  private pendingItemInputs: { [listId: number]: string } = {};
+  private pendingItemInputs: { [listId: number]: Set<string> } = {};
   public activeGroup = this.groupService.activeGroup();
   /** Drag & Drop startet nach Antippen und kurzem Halten (DIV-1, E1); Wert am Gerät abgestimmt (Phase 4a). */
   public dragStartDelay = { touch: 300, mouse: 0 };
@@ -211,14 +211,16 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   
   /**
    * Eintrag anlegen. Das Eingabefeld wird erst nach erfolgreicher Antwort geleert und nur, wenn es noch den gesendeten
-   * Text enthält; bei einem Fehler bleibt der Text stehen (DIV-84, F-04). Solange der Request läuft, wird dieselbe
-   * Eingabe nicht erneut gesendet (früher verhinderte das sofortige Leeren ein doppeltes Absenden).
+   * Text enthält; bei einem Fehler bleibt der Text stehen (DIV-84, F-04). Solange ihr Request läuft, wird dieselbe
+   * Eingabe nicht erneut gesendet, auch wenn inzwischen andere gesendet wurden (früher verhinderte das sofortige Leeren
+   * ein doppeltes Absenden).
    */
   onCreateItem(list: ShoppinglistDto) {
     const sentInput = this.newItemInputs[list.id];
     if (!sentInput?.trim()) return;
     const trimmedItemName = sentInput.trim();
-    if (this.pendingItemInputs[list.id] === sentInput) return;
+    const pendingInputs = this.pendingItemInputs[list.id] ??= new Set<string>();
+    if (pendingInputs.has(sentInput)) return;
 
     const newItem: AddEditShoppingItemDto = {
       id: null,
@@ -227,9 +229,9 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
       shoppingListId: list.id,
       groupId: this.activeGroup.id,
     }
-    this.pendingItemInputs[list.id] = sentInput;
+    pendingInputs.add(sentInput);
     this.shoppinglistService.addItemToShoppingList(newItem).then(success => {
-      if (this.pendingItemInputs[list.id] === sentInput) delete this.pendingItemInputs[list.id];
+      pendingInputs.delete(sentInput);
       if (success && this.newItemInputs[list.id] === sentInput) this.newItemInputs[list.id] = '';
     });
     setTimeout(() => { this.focusInput(list.id); }, 300);
@@ -548,7 +550,9 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     });
     on<AddEditShoppingItemDto>('add-item', data => this.shoppinglistService.onItemAdded(data));
     // Abhaken (DIV-84): der Service schreibt den Serverstand fort, eigene ausstehende Haken bleiben sichtbar
-    on<AddEditShoppingItemDto>('update-item', data => this.shoppinglistService.onItemUpdated(data));
+    // direkt, nicht über `on`: der Service vergibt die Status-Sequenz beim Eingang und puffert selbst (DIV-84)
+    this.webSocketService.subscribe<AddEditShoppingItemDto>('/user/notification/update-item',
+      data => this.shoppinglistService.onItemUpdated(data), options);
     onItem('delete-item', deleteItem);
     on<AddEditShoppingItemDto[]>('delete-all-items', data => this.shoppingLists.update(lists => deleteAllItems(lists, data)));
     // Reihenfolge (DIV-1): der Service übernimmt nur neuere Revisionen

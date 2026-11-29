@@ -96,6 +96,8 @@ export class ShoppinglistService implements OnDestroy {
    * Bestätigte Zuordnungswechsel und Status-Meldungen (DIV-84: eigene Abhak-Antwort, WebSocket `update-item`,
    * Umbenennen-Antwort), solange ein GET läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt. Beide
    * Logs nutzen dieselbe Sequenz `logSeq`; `openLoads` hält je laufendem GET (eindeutige `loadId`) ihren Stand beim Start.
+   * Status-Meldungen bekommen ihre Sequenz beim Eingang, auch wenn ihre Verarbeitung während eines Drags zurückgestellt
+   * wird (Codex-Implementierungsreview 3, F-001); im Log gilt daher je Eintrag die höchste Sequenz, nicht die Position.
    */
   private moveLog: { seq: number; itemId: number; sourceListId: number; targetListId: number }[] = [];
   private statusLog: { seq: number; itemId: number; completed: boolean }[] = [];
@@ -393,7 +395,8 @@ export class ShoppinglistService implements OnDestroy {
         .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, updateShoppingItem)
         .subscribe({
           next: (result) => {
-            this.applyOrDefer(() => this.applyServerItem(result));
+            const seq = this.nextLogSeq();
+            this.applyOrDefer(() => this.applyServerItem(result, seq));
           },
           error: (err) => {
             console.error("Error updating shopping item:", err);
@@ -440,10 +443,14 @@ export class ShoppinglistService implements OnDestroy {
     }
   }
 
-  /** WebSocket `update-item` eines anderen Mitglieds (DIV-84): Serverstand übernehmen, eigene Wünsche bleiben sichtbar. */
+  /**
+   * WebSocket `update-item` eines anderen Mitglieds (DIV-84): Serverstand übernehmen, eigene Wünsche bleiben sichtbar.
+   * Der Page-Handler ruft dies direkt auf: die Sequenz gilt ab Eingang, die Verarbeitung läuft über den Drag-Puffer.
+   */
   onItemUpdated(data: AddEditShoppingItemDto): void {
     this.syncContext();
-    this.applyServerItem(data);
+    const seq = this.nextLogSeq();
+    this.applyOrDefer(() => this.applyServerItem(data, seq));
   }
 
     deleteItemFromShoppingList(deleteShoppingItem: AddEditShoppingItemDto): void {
@@ -676,8 +683,9 @@ export class ShoppinglistService implements OnDestroy {
     } else {
       this.sendCompletion(itemId);
     }
+    const seq = this.nextLogSeq();
     this.applyOrDefer(() => {
-      this.logStatus(itemId, result.completed);
+      this.logStatus(seq, itemId, result.completed);
       if (this.pendingCompletions.get(itemId) === pending) pending.confirmed = result.completed;
       if (settled) this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result)));
     });
@@ -723,8 +731,8 @@ export class ShoppinglistService implements OnDestroy {
    * Server-Stand eines Eintrags (WebSocket `update-item`, Umbenennen-Antwort): für laufende GETs protokollieren, den
    * Serverstand eines ausstehenden Hakens fortschreiben und übernehmen; der eigene Wunsch bleibt sichtbar (F-004).
    */
-  private applyServerItem(data: AddEditShoppingItemDto): void {
-    this.logStatus(data.id!, data.completed);
+  private applyServerItem(data: AddEditShoppingItemDto, seq: number): void {
+    this.logStatus(seq, data.id!, data.completed);
     const pending = this.pendingCompletions.get(data.id!);
     if (pending) pending.confirmed = data.completed;
     this.shoppingLists.update(lists => this.withWishes(updateItem(lists, data)));
@@ -936,19 +944,27 @@ export class ShoppinglistService implements OnDestroy {
     this.moveLog.push({ seq: ++this.logSeq, itemId, sourceListId, targetListId });
   }
 
-  /** Status-Meldung des Servers für laufende GETs merken (nur solange einer läuft, DIV-84). */
-  private logStatus(itemId: number, completed: boolean): void {
-    if (this.openLoads.size === 0) return;
-    this.statusLog.push({ seq: ++this.logSeq, itemId, completed });
+  /** Sequenz einer Status-Meldung beim Eingang (vor einer Zurückstellung während eines Drags). */
+  private nextLogSeq(): number {
+    return ++this.logSeq;
   }
 
-  /** GET-Inhalte + je Eintrag die neueste seit `startSeq` gemeldete Status-Meldung. */
+  /**
+   * Status-Meldung des Servers mit ihrer Eingangs-Sequenz für laufende GETs merken (nur solange einer läuft, DIV-84).
+   * Ein GET, der erst nach dem Eingang gestartet wurde, enthält sie schon und ignoriert sie (`seq` ≤ sein Start).
+   */
+  private logStatus(seq: number, itemId: number, completed: boolean): void {
+    if (this.openLoads.size === 0) return;
+    this.statusLog.push({ seq, itemId, completed });
+  }
+
+  /** GET-Inhalte + je Eintrag die seit `startSeq` zuletzt eingegangene Status-Meldung (höchste Sequenz). */
   private withLoggedStatus(lists: ShoppinglistDto[], startSeq: number): ShoppinglistDto[] {
-    const latest = new Map<number, boolean>();
+    const latest = new Map<number, { seq: number; completed: boolean }>();
     for (const entry of this.statusLog) {
-      if (entry.seq > startSeq) latest.set(entry.itemId, entry.completed);
+      if (entry.seq > startSeq && entry.seq > (latest.get(entry.itemId)?.seq ?? -1)) latest.set(entry.itemId, entry);
     }
-    return withCompletions(lists, latest);
+    return withCompletions(lists, new Map([...latest].map(([itemId, entry]) => [itemId, entry.completed])));
   }
 
   /** GET-Inhalte + seit `startSeq` bestätigte und offene eigene Zuordnungswechsel (wirken nur bei passender Quelle). */

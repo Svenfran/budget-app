@@ -515,6 +515,28 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       expect(itemIdsOfA()).toEqual([11, 12, 13]);
     });
 
+    // Codex-Implementierungsreview 3, F-002: die Sperre gilt für jede noch laufende Eingabe, nicht nur die letzte
+    it('Milch, Brot, Milch ohne Antwort: Milch wird nur einmal gesendet, nach der Antwort wieder möglich', async () => {
+      const senden = (text: string) => {
+        page.newItemInputs[1] = text;
+        page.onCreateItem(listA());
+      };
+
+      senden('Milch');
+      senden('Brot');
+      senden('Milch');
+
+      const requests = http.match(addUrl);
+      expect(requests.map(req => req.request.body.name)).toEqual(['Milch', 'Brot']);
+      requests[0].flush(angelegt('Milch'), created);
+      requests[1].flush({ ...angelegt('Brot'), id: 15 }, created);
+      await Promise.resolve();
+
+      senden('Milch');
+      http.expectOne(addUrl).flush({ ...angelegt('Milch'), id: 16 }, { status: 200, statusText: 'OK' });
+      await Promise.resolve();
+    });
+
     it('während des Requests weitergetippt: der neue Text bleibt nach dem Erfolg stehen', async () => {
       page.newItemInputs[1] = 'Brot';
 

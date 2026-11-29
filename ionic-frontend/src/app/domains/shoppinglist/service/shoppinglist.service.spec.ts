@@ -827,8 +827,7 @@ describe('ShoppinglistService', () => {
           service.setItemCompleted(10, 11, true);
           const req = http.expectOne(updateUrl);
           service.holdUpdates();
-          // wie der Page-Handler: WebSocket-Events laufen über den Puffer
-          service.applyOrDefer(() => service.onItemUpdated(event(11, true)));
+          service.onItemUpdated(event(11, true)); // puffert selbst
 
           req.flush(forbiddenBody, forbidden);
           expect(alerts.showToast).withContext('Toast erst mit dem Rücksprung').not.toHaveBeenCalled();
@@ -888,7 +887,7 @@ describe('ShoppinglistService', () => {
           const req = http.expectOne(updateUrl);
           service.holdUpdates();
           const load = startLoad();
-          service.applyOrDefer(() => service.onItemUpdated(event(11, false)));
+          service.onItemUpdated(event(11, false)); // puffert selbst
 
           req.flush(antwort({ completed: true }));
           load.flush(serverLists());
@@ -903,7 +902,7 @@ describe('ShoppinglistService', () => {
           const first = http.expectOne(updateUrl);
           service.setItemCompleted(10, 11, false);
           service.holdUpdates();
-          service.applyOrDefer(() => service.onItemUpdated(event(11, false)));
+          service.onItemUpdated(event(11, false)); // puffert selbst
 
           first.flush(antwort({ completed: true }));
           const second = http.expectOne(updateUrl);
@@ -913,6 +912,55 @@ describe('ShoppinglistService', () => {
 
           expect(itemOf(11).completed).toBeTrue();
           expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        });
+
+        // Codex-Implementierungsreview 3, F-001: Sequenz ab Eingang; ein später gestarteter GET ist neuer
+        it('eigene Bestätigung zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(antwort({ completed: true }));
+
+          // inzwischen z. B. auf einem Zweitgerät desselben Kontos zurückgenommen (kein Event für dieses Konto)
+          startLoad().flush(serverLists({ 11: false }));
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeFalse();
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
+        it('update-item zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.holdUpdates();
+          service.onItemUpdated(event(12, false));
+          expect(itemOf(12).completed).withContext('während des Drags zurückgestellt').toBeTrue();
+
+          startLoad().flush(serverLists({ 12: true }));
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeTrue();
+        });
+
+        it('Umbenennen-Antwort zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.updateItemOfShoppingList(event(12, false, 'Brot'));
+          const rename = http.expectOne(updateUrl);
+          service.holdUpdates();
+          rename.flush(event(12, false, 'Brot'));
+
+          startLoad().flush(serverLists({ 12: true }));
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeTrue();
+        });
+
+        it('update-item zurückgestellt, GET davor gestartet: die Meldung gilt (neuer als der GET-Start)', () => {
+          service.holdUpdates();
+          const load = startLoad();
+          service.onItemUpdated(event(12, false));
+
+          load.flush(serverLists());
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeFalse();
         });
 
         it('Gruppenwechsel vor dem Release: der abgelehnte Haken wird verworfen, nicht später überlagert', () => {
