@@ -10,6 +10,11 @@ import { INIT_NUMBERS, INIT_VALUES, ONBOARDING_START_URL } from '../constants/de
 import { Router } from '@angular/router';
 import { GroupService } from '../service/group.service';
 import { TranslateService } from '@ngx-translate/core';
+import { LanguageService } from '../service/language.service';
+import { ThemeService } from '../service/theme.service';
+
+/** Sprachen der App (DIV-112 Phase 5: Auswahl im Profil statt im Seitenmenü). */
+export const APP_LANGUAGES = ['de', 'en', 'es'] as const;
 
 @Component({
   selector: 'app-userprofile',
@@ -23,6 +28,9 @@ export class UserprofilePage implements OnInit {
   public noGroups = this.groupService.hasNoGroups;
   /** Zurück ohne Navigationshistorie: ohne Gruppen zur Ersteinrichtung statt auf die leere Übersicht (DIV-112). */
   readonly ONBOARDING_START_URL = ONBOARDING_START_URL;
+  readonly languages = APP_LANGUAGES;
+  readonly darkMode = this.themeService.darkMode;
+  readonly currentLang = this.langService.currentLang;
 
   constructor(
     private authService: AuthService,
@@ -33,8 +41,19 @@ export class UserprofilePage implements OnInit {
     private menuCtrl: MenuController,
     private router: Router,
     private groupService: GroupService,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private themeService: ThemeService,
+    private langService: LanguageService
   ) { }
+
+  onDarkModeChange(event: CustomEvent<{ checked: boolean }>) {
+    this.themeService.setDarkMode(event.detail.checked);
+  }
+
+  onLanguageChange(event: CustomEvent<{ value?: string | number }>) {
+    const lang = event.detail.value;
+    if (typeof lang === 'string' && lang !== this.currentLang()) this.langService.setLanguage(lang);
+  }
 
   ngOnInit() {
     this.authService.user.pipe().subscribe(user => {

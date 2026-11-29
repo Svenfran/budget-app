@@ -1,4 +1,4 @@
-import { Component, effect, NgZone, Renderer2, signal } from '@angular/core';
+import { Component, effect, NgZone, signal } from '@angular/core';
 import {Subscription } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { Router } from '@angular/router';
@@ -10,9 +10,6 @@ import { AlertController, isPlatform, LoadingController, ModalController, NavCon
 import { App } from '@capacitor/app';
 import { Keyboard } from '@capacitor/keyboard';
 import { PluginListenerHandle } from '@capacitor/core';
-import { StatusBar, Style } from '@capacitor/status-bar';
-import { NavigationBar } from '@hugotomazi/capacitor-navigation-bar';
-import { StorageService } from './service/storage.service';
 import { ChangeGroupOwnerDto } from './groupmembers/model/change-group-owner-dto';
 import {
   applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChange,
@@ -24,6 +21,7 @@ import { INIT_NUMBERS, INIT_VALUES } from './constants/default-values';
 import { HealthCheckService } from './service/healthcheck.service';
 import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from './service/language.service';
+import { ThemeService } from './service/theme.service';
 import { ShoppinglistService } from './domains/shoppinglist/service/shoppinglist.service';
 import { isLongBackground, ResyncThrottle } from './service/resync-throttle';
 import { KeyboardOffset, offsetMinusViewportShift, visibleAreaInsets } from './service/keyboard-offset';
@@ -44,7 +42,6 @@ export class AppComponent {
   public user!: User;
   public isOpen: boolean = false;
   public activeGroup = this.groupService.activeGroup();
-  public darkMode: boolean = true;
   private connectedUserId: number | null = null;
   // Stiller Resync der live-gesyncten Daten nach Reconnect / längerem Hintergrund (DIV-36)
   private resyncThrottle = new ResyncThrottle(
@@ -70,12 +67,12 @@ export class AppComponent {
     private modalCtrl: ModalController,
     private platform: Platform,
     private navCtrl: NavController,
-    private renderer: Renderer2,
-    private storageService: StorageService,
     private categoryService: CategoryService,
     private healthService: HealthCheckService,
     private translate: TranslateService,
+    // nicht im Template genutzt: früh injiziert, damit die gespeicherte Sprache schon beim Start gilt
     private langService: LanguageService,
+    private themeService: ThemeService,
     private shoppinglistService: ShoppinglistService,
     private ngZone: NgZone
   ) {
@@ -146,35 +143,12 @@ export class AppComponent {
   }
 
   async initializeApp() {
-    this.platform.ready().then(() => {
-      this.storageService.getItem<boolean>('darkMode').then(dm => {
-        if (dm == null) {
-          this.storageService.setItem('darkMode', this.darkMode);
-        } else {
-          this.darkMode = dm;
-        }
-
-        this.renderer.setAttribute(
-          document.body,
-          'color-theme',
-          this.darkMode ? 'dark' : 'light'
-        );
-
-        this.darkMode ? this.darkColorTheme() : this.lightColorTheme();
-      });
-    });
+    // Dark Mode und Sprache stellt man seit DIV-112 (Phase 5) im Profil ein; hier wird nur die gespeicherte Wahl angewendet
+    this.platform.ready().then(() => this.themeService.init());
     this.initBackButton();
     this.initUser();
     this.initResync();
     this.initKeyboardOffset();
-  }
-
-  switchLanguage(lang: string) {
-    this.langService.setLanguage(lang);
-  }
-
-  get currentLang() {
-    return this.langService.currentLang()
   }
 
   initUser() {
@@ -348,34 +322,6 @@ export class AppComponent {
       this.navCtrl.back();
     });
 
-  }
-
-  onToggleColorTheme(event: any) {
-    this.darkMode = event.detail.checked;
-    if (this.darkMode) {
-      this.renderer.setAttribute(document.body, 'color-theme', 'dark');
-      this.darkColorTheme();
-    } else {
-      this.renderer.setAttribute(document.body, 'color-theme', 'light');
-      this.lightColorTheme();
-    }
-    this.storageService.setItem('darkMode', this.darkMode);
-  }
-
-  darkColorTheme() {
-    if (isPlatform('mobile')) {
-      StatusBar.setStyle({ style: Style.Dark });
-      StatusBar.setBackgroundColor({ color: '#000000'});
-      NavigationBar.setColor({ color: '#000000', darkButtons: false });
-    }
-  }
-
-  lightColorTheme() {
-    if (isPlatform('mobile')) {
-      StatusBar.setStyle({ style: Style.Light });
-      StatusBar.setBackgroundColor({ color: '#FFFFFF'});
-      NavigationBar.setColor({ color: '#FFFFFF', darkButtons: true });
-    }
   }
 
   onLogout() {

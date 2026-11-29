@@ -11,19 +11,31 @@ ion-item {
     --inner-border-width: 0;
 }
 
-// Eigener Hintergrund (DIV-112): ohne ion-toolbar war der Footer durchsichtig, beim Seitenwechsel schien die vorige
-// Seite (z. B. der Button der Ersteinrichtung) durch.
-.profile-footer {
-    background: var(--ion-background-color, #fff);
+// Sprachwahl rechts in einer normal hohen Zeile (DIV-112 Phase 5). Ionic gibt jedem Segment-Button auf Android 90 px
+// Mindestbreite; das Segment drückte damit das Label „Sprache“ auf 0 px Breite, der Text brach je Buchstabe um und die
+// Zeile wurde ~9× so hoch. Daher: Label behält seine Breite und bricht nicht um, Segment fest 3 × 44 px (Touch-Ziel),
+// Buttons ohne Mindestbreite. Der Layout-Test prüft Höhe und vollständig sichtbare Texte in de/en/es.
+.setting-language {
+    ion-label {
+        flex: 1 0 auto;
+    }
+
+    .setting-text {
+        white-space: nowrap;
+    }
 }
 
-.menu-footer {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 18px 0 22px 0;
-    ion-icon {
-        font-size: 1.5rem;
+.language-segment {
+    flex: 0 0 132px;
+    width: 132px;
+
+    ion-segment-button {
+        min-width: 0;
+        --padding-start: 0;
+        --padding-end: 0;
+    }
+
+    ion-label {
+        font-size: smaller;
     }
 }

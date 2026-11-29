@@ -91,28 +91,7 @@
             <ion-label>{{ 'navigation.settings.edit_profile' | translate }}</ion-label>
           </ion-item>
         </ion-menu-toggle>
-        <ion-item lines="none">
-          <ion-icon name="moon-outline" slot="start"></ion-icon>
-          <ion-label>{{ 'navigation.settings.dark_mode' | translate }}</ion-label>
-          <ion-toggle 
-              slot="end"
-              (ionChange)="onToggleColorTheme($event)"
-              checked={{darkMode}}
-          ></ion-toggle>
-        </ion-item>
-
-        <ion-menu-toggle menu="m1">
-          <ion-item lines="none">
-            <ion-icon name="globe-outline" slot="start"></ion-icon>
-            <ion-text slot="start">{{ 'navigation.settings.language' | translate }}</ion-text>
-            <ion-buttons slot="end">
-              <ion-button (click)="switchLanguage('de')" [color]="currentLang === 'de' ? 'primary' : 'medium'">DE</ion-button>
-              <ion-button (click)="switchLanguage('en')" [color]="currentLang === 'en' ? 'primary' : 'medium'">EN</ion-button>
-              <ion-button (click)="switchLanguage('es')" [color]="currentLang === 'es' ? 'primary' : 'medium'">ES</ion-button>
-            </ion-buttons>
-          </ion-item>
-        </ion-menu-toggle>
-        
+        <!-- Dark Mode und Sprache stehen seit DIV-112 (Phase 5) im Profil: dort auch ohne Gruppe erreichbar -->
       </ion-list>
     </ion-content>
 

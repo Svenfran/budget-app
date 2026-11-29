@@ -54,6 +54,43 @@
             </ion-buttons>        
           </ion-item>
 
+          <!-- Einstellungen (DIV-112 Phase 5): hier statt im Seitenmenü, damit sie auch ohne Gruppe erreichbar sind -->
+          <ion-list-header>
+            <div class="profil-header">
+              <ion-text color="medium">{{ 'user_profile.settings_header' | translate }}</ion-text>
+            </div>
+          </ion-list-header>
+
+          <!-- Gleiche Struktur wie Name/E-Mail (ion-label > p): gleiche Schriftfarbe und -größe -->
+          <ion-item class="setting-dark-mode">
+            <ion-icon name="moon-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label>
+              <p class="setting-text">{{ 'user_profile.dark_mode' | translate }}</p>
+            </ion-label>
+            <ion-toggle slot="end" [checked]="darkMode()" (ionChange)="onDarkModeChange($event)"
+                        [attr.aria-label]="'user_profile.dark_mode' | translate"></ion-toggle>
+          </ion-item>
+
+          <ion-item class="setting-language">
+            <ion-icon name="globe-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label id="language-label">
+              <p class="setting-text">{{ 'user_profile.language' | translate }}</p>
+            </ion-label>
+            <ion-segment slot="end" class="language-segment" [value]="currentLang()" (ionChange)="onLanguageChange($event)"
+                         aria-labelledby="language-label">
+              <ion-segment-button *ngFor="let lang of languages" [value]="lang">
+                <ion-label>{{ lang | uppercase }}</ion-label>
+              </ion-segment-button>
+            </ion-segment>
+          </ion-item>
+
+          <ion-item button class="logout-item" (click)="onLogout()" detail="false">
+            <ion-icon name="power-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label>
+              <p class="setting-text">{{ 'user_profile.logout' | translate }}</p>
+            </ion-label>
+          </ion-item>
+
           <ion-item>
             <ion-icon name="person-circle-outline" slot="start"></ion-icon>
             <ion-label>
@@ -71,9 +108,3 @@
   </ion-grid>
 </ion-content>
 
-<ion-footer *ngIf="noGroups()" class="ion-no-border profile-footer">
-    <div class="menu-footer" (click)="onLogout()">
-      <ion-icon name="power-outline" color="dark"></ion-icon>
-      <ion-text color="dark"><small>Logout</small></ion-text>
-    </div>
-</ion-footer>

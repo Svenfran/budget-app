@@ -43,9 +43,7 @@
         },
         "settings": {
             "header": "EINSTELLUNGEN",
-            "edit_profile": "Profil bearbeiten",
-            "dark_mode": "Nacht Modus",
-            "language": "Sprache"
+            "edit_profile": "Profil & Einstellungen"
         }
     },
     "domains": {
@@ -482,10 +480,14 @@
         }
     },
     "user_profile": {
-        "title": "Profil bearbeiten",
+        "title": "Profil & Einstellungen",
         "header": "MEIN PROFIL",
         "label_change_pw": "Passwort ändern",
-        "label_delete_profile": "Profil löschen"
+        "label_delete_profile": "Profil löschen",
+        "settings_header": "EINSTELLUNGEN",
+        "dark_mode": "Nacht Modus",
+        "language": "Sprache",
+        "logout": "Abmelden"
     },
     "password_change": {
         "title": "Passwort ändern",
