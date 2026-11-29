@@ -58,7 +58,7 @@ Project-specific details live in the sub-project files — read the relevant one
 Group data (groups, members, carts, categories, shopping lists/items, settlements) is seen by several users at once. When changing it, consider all three layers together:
 - **REST API** — endpoint, DTO, `VerificationService` check, typed exception + mapping in `RestResponseEntityExceptionHandler`.
 - **WebSocket sync** — does the change need a (new or changed) notification in `NotificationService`, and a matching subscription in the frontend? Keep topic names and payload DTOs identical on both sides; remember the triggering user receives no notification.
-- **Frontend state** — signal services that update state after a successful response and leave it unchanged on error (no snapshot restore; the shopping-list order is the one optimistic exception, see `ionic-frontend/CLAUDE.md`), `groupId` filter against the active group, refetch triggers (`triggerUpdate()`).
+- **Frontend state** — signal services that update state after a successful response and leave it unchanged on error (no snapshot restore; the shopping-list order and checking off shopping items are the optimistic exceptions, see `ionic-frontend/CLAUDE.md`), `groupId` filter against the active group, refetch triggers (`triggerUpdate()`).
 
 Also check explicitly:
 - **Permissions** — who may perform the change (member, owner, removed member); no endpoint without a `VerificationService` check.
@@ -70,6 +70,7 @@ If a data type is currently not synced live (e.g. carts), don't add sync as a si
 
 ### Future: offline shopping lists
 Shopping lists are meant to become offline-capable at some point. **This is a future requirement — do not implement it (local persistence, sync queues, conflict handling, etc.) without an explicit request.** Avoid choices in shopping-list code that would make it harder later (e.g. more coupling to the online-only `server-unavailable` flow), and point it out when a story touches it.
+The one exception so far is a transitional in-memory resend for checking off items (DIV-84, see `ionic-frontend/CLAUDE.md` → Checking off items); it is meant to be replaced by the offline queue (OL-9), not extended to other actions.
 
 ### Tests
 The test conventions live in the sub-project files: [`spring-backend/CLAUDE.md` → Testing](spring-backend/CLAUDE.md#testing) (Spock only, test kind by class suffix, `IntegrationSpec`, `TestData`/`Fixtures`) and [`ionic-frontend/CLAUDE.md` → Testing](ionic-frontend/CLAUDE.md#testing) (Karma + Jasmine, helpers in `src/testing/`). Follow them for every new or changed test.
