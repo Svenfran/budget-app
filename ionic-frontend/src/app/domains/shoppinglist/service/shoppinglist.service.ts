@@ -663,18 +663,24 @@ export class ShoppinglistService implements OnDestroy {
 
   /**
    * Erfolg: weiterer Tap während des Requests → nachsenden, sonst Eintrag aus der Antwort übernehmen. Danach die
-   * übrigen ausstehenden Haken nachsenden (Netz ist offensichtlich da).
+   * übrigen ausstehenden Haken nachsenden (Netz ist offensichtlich da). Transport (Folge-Request, Abschluss) sofort;
+   * der bestätigte Serverstand (Statuslog, `confirmed`, Anzeige) in Pufferreihenfolge wie WebSocket-Meldungen und
+   * GET-Antworten, damit eine während eines Drags zurückgestellte ältere Meldung ihn nicht überholt
+   * (Codex-Implementierungsreview 2, F-001).
    */
   private completionSaved(itemId: number, pending: PendingCompletion, result: AddEditShoppingItemDto): void {
-    this.logStatus(itemId, result.completed);
-    pending.confirmed = result.completed;
+    const settled = pending.completed === result.completed;
     pending.failed = false;
-    if (pending.completed !== result.completed) {
-      this.sendCompletion(itemId);
-    } else {
+    if (settled) {
       this.pendingCompletions.delete(itemId);
-      this.applyOrDefer(() => this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result))));
+    } else {
+      this.sendCompletion(itemId);
     }
+    this.applyOrDefer(() => {
+      this.logStatus(itemId, result.completed);
+      if (this.pendingCompletions.get(itemId) === pending) pending.confirmed = result.completed;
+      if (settled) this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result)));
+    });
     this.updateRetryState();
     this.retryPendingCompletions();
   }

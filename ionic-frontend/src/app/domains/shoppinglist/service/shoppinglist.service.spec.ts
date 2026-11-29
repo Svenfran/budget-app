@@ -882,6 +882,39 @@ describe('ShoppinglistService', () => {
           expect(itemOf(11).completed).toBeTrue();
         });
 
+        // Codex-Implementierungsreview 2, F-001: die eigene Bestätigung reiht sich hinter zurückgestellte Meldungen ein
+        it('(A) zurückgestellte ältere Meldung, dann eigene Bestätigung, dann alter GET: die Bestätigung gilt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          const load = startLoad();
+          service.applyOrDefer(() => service.onItemUpdated(event(11, false)));
+
+          req.flush(antwort({ completed: true }));
+          load.flush(serverLists());
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
+        it('(B) zurückgestellte ältere Meldung, Bestätigung des ersten Requests, Folge-Request scheitert dauerhaft: Rücksprung auf die Bestätigung', () => {
+          service.setItemCompleted(10, 11, true);
+          const first = http.expectOne(updateUrl);
+          service.setItemCompleted(10, 11, false);
+          service.holdUpdates();
+          service.applyOrDefer(() => service.onItemUpdated(event(11, false)));
+
+          first.flush(antwort({ completed: true }));
+          const second = http.expectOne(updateUrl);
+          expect(second.request.body.completed).toBeFalse();
+          second.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        });
+
         it('Gruppenwechsel vor dem Release: der abgelehnte Haken wird verworfen, nicht später überlagert', () => {
           service.setItemCompleted(10, 11, true);
           const req = http.expectOne(updateUrl);
