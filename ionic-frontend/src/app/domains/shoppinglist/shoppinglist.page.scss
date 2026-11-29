@@ -1,3 +1,9 @@
+/* DIV-84: Symbol für ausstehende Haken, hinter dem Namen */
+.item-pending {
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
 .done {
     text-decoration: line-through;
     text-decoration-color: #D00000;

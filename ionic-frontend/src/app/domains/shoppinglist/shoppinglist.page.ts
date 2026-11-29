@@ -30,6 +30,8 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   @ViewChildren(IonInput) inputFields!: QueryList<IonInput>; 
   @ViewChild('scrollHost', { static: true }) scrollHost!: ElementRef<HTMLElement>;
   public shoppingLists = this.shoppinglistService.getShoppingLists();
+  /** Einträge mit noch nicht gespeichertem Haken (DIV-84, Indikator). */
+  public pendingIds = this.shoppinglistService.pendingCompletionIds;
   public isLoading: boolean = true;
   /** Aufklappzustand je Listen-ID (nicht Index), damit hinzukommende/entfernte Listen ihn nicht verschieben. */
   public toggleLists: { [listId: number]: boolean } = {};

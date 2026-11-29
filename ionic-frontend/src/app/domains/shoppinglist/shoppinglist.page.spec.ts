@@ -47,7 +47,13 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule],
       providers: [
         ...provideServiceTesting(),
-        { provide: ShoppinglistService, useValue: { getShoppingLists: () => lists, getShoppingListsWithItems: load, releaseUpdates: () => undefined } },
+        {
+          provide: ShoppinglistService,
+          useValue: {
+            getShoppingLists: () => lists, getShoppingListsWithItems: load, releaseUpdates: () => undefined,
+            pendingCompletionIds: signal<ReadonlySet<number>>(new Set()),
+          },
+        },
         { provide: WebSocketService, useValue: jasmine.createSpyObj('WebSocketService', ['subscribe', 'unsubscribeOwner']) },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: auth },
@@ -404,6 +410,33 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       expect(req.request.body).toEqual(jasmine.objectContaining({ id: 11, completed: true, shoppingListId: 1, groupId: 1 }));
       req.flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
       expect(listA().shoppingItems[0].completed).toBeTrue();
+    });
+
+    // DIV-84 (ÜA-3): Symbol nur am ausstehenden Eintrag, verschwindet nach erfolgreichem Nachsenden
+    it('Indikator: nur am ausstehenden Eintrag, nach erfolgreichem Nachsenden wieder weg', () => {
+      spyOn(console, 'warn');
+      const updateUrl = `${api}/shopping-list/update-item`;
+      const pendingIcon = (index: number) => {
+        fixture.detectChanges();
+        const row = (fixture.nativeElement as HTMLElement).querySelectorAll('#item-list-1 > ion-item')[index];
+        return row.querySelector('ion-icon.item-pending');
+      };
+      const item = listA().shoppingItems[0];
+
+      page.markAsDone(listA(), item);
+      expect(pendingIcon(0)).withContext('Request läuft noch: kein Symbol').toBeNull();
+      http.expectOne(updateUrl).flush('Service unavailable', { status: 503, statusText: 'Service Unavailable' });
+
+      const icon = pendingIcon(0);
+      expect(icon).not.toBeNull();
+      expect(icon!.getAttribute('name')).toBe('cloud-upload-outline');
+      expect(icon!.getAttribute('aria-label')).toBe('domains.shoppinglists.item_pending');
+      expect(pendingIcon(1)).withContext('anderer Eintrag').toBeNull();
+
+      service.retryPendingCompletions();
+      http.expectOne(updateUrl).flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
+
+      expect(pendingIcon(0)).toBeNull();
     });
 
     it('ein vorübergehend gescheitertes Abhaken (500) behält den Haken und zeigt keinen Toast', () => {
