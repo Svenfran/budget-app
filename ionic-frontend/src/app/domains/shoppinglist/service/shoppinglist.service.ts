@@ -32,6 +32,8 @@ import { findItem, isTransientError, setCompleted, withCompletions } from '../sh
  * angezeigten Listen steht. `failed`: der letzte Versuch scheiterte, der Wunsch wird nachgesendet.
  * `awaitingRefresh`: 404 für einen nicht angezeigten Eintrag (andere Gruppe aktiv); erst ein erfolgreicher GET seiner
  * Gruppe entscheidet, ob er nachgesendet (Eintrag vorhanden) oder verworfen wird (inzwischen gelöscht).
+ * `rejected`: dauerhaft abgelehnt; Rücksprung und Verwerfen laufen über den Drag-Puffer, damit vorher eingegangene
+ * Serverinformationen `confirmed` noch fortschreiben (Codex-Implementierungsreview F-001).
  */
 interface PendingCompletion {
   completed: boolean;
@@ -42,6 +44,7 @@ interface PendingCompletion {
   inFlight: boolean;
   failed: boolean;
   awaitingRefresh: boolean;
+  rejected: boolean;
 }
 
 @Injectable({
@@ -413,10 +416,12 @@ export class ShoppinglistService implements OnDestroy {
     if (pending) {
       pending.completed = completed;
       pending.awaitingRefresh = false; // wieder angezeigt, also wieder sendbar
+      pending.rejected = false; // neuer Versuch statt des zurückgestellten Rücksprungs
     } else {
       this.pendingCompletions.set(itemId, {
         completed, confirmed: item.completed, name: item.name, shoppingListId: listId,
         groupId: this.groupService.activeGroupId(), inFlight: false, failed: false, awaitingRefresh: false,
+        rejected: false,
       });
     }
     this.shoppingLists.update(lists => setCompleted(lists, itemId, completed));
@@ -695,11 +700,17 @@ export class ShoppinglistService implements OnDestroy {
       return;
     }
     console.error('Error saving completion of shopping item:', err);
-    this.pendingCompletions.delete(itemId);
+    pending.failed = false;
+    pending.rejected = true;
     this.updateRetryState();
-    if (!visible) return;
-    this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
-    this.applyOrDefer(() => this.shoppingLists.update(lists => setCompleted(lists, itemId, pending.confirmed)));
+    // in Pufferreihenfolge: während eines Drags zurückgestellte Serverinformationen schreiben `confirmed` vorher fort
+    this.applyOrDefer(() => {
+      if (this.pendingCompletions.get(itemId) !== pending || !pending.rejected) return; // inzwischen neu angetippt
+      this.pendingCompletions.delete(itemId);
+      if (!findItem(this.shoppingLists(), itemId)) return;
+      this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+      this.shoppingLists.update(lists => setCompleted(lists, itemId, pending.confirmed));
+    });
   }
 
   /**
@@ -775,6 +786,11 @@ export class ShoppinglistService implements OnDestroy {
     if (session !== this.contextSession) {
       this.pendingCompletions.clear();
       this.updateRetryState();
+    } else {
+      // deren zurückgestellter Rücksprung wird unten mit dem Puffer verworfen
+      for (const [itemId, pending] of this.pendingCompletions) {
+        if (pending.rejected) this.pendingCompletions.delete(itemId);
+      }
     }
     this.contextGroupId = groupId;
     this.contextSession = session;

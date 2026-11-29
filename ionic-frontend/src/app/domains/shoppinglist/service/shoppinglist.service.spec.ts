@@ -820,6 +820,86 @@ describe('ShoppinglistService', () => {
         expect(itemOf(11).completed).withContext('Wunsch überlagert').toBeTrue();
         req.flush(antwort({ completed: true }));
       });
+
+      // Codex-Implementierungsreview F-001: der Rücksprung nutzt auch während eines Drags den zuletzt bekannten Serverstand
+      describe('dauerhafter Fehler während eines Drags', () => {
+        it('nach zurückgestelltem update-item mit dem Wunsch: kein Rücksprung auf den alten Stand', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          // wie der Page-Handler: WebSocket-Events laufen über den Puffer
+          service.applyOrDefer(() => service.onItemUpdated(event(11, true)));
+
+          req.flush(forbiddenBody, forbidden);
+          expect(alerts.showToast).withContext('Toast erst mit dem Rücksprung').not.toHaveBeenCalled();
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+          expect(service.pendingCompletionIds().size).toBe(0);
+          startLoad().flush(serverLists({ 11: false }));
+          expect(itemOf(11).completed).withContext('Haken verworfen, kein Wunsch mehr überlagert').toBeFalse();
+        });
+
+        it('nach zurückgestelltem GET mit dem Wunsch: kein Rücksprung auf den alten Stand', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          startLoad().flush(serverLists({ 11: true }));
+
+          req.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        });
+
+        it('ohne neue Serverinformation: Rücksprung auf den Stand vor dem Tap erst nach dem Release', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+
+          req.flush(forbiddenBody, forbidden);
+          expect(itemOf(11).completed).withContext('während des Drags zurückgestellt').toBeTrue();
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeFalse();
+        });
+
+        it('erneuter Tap vor dem Release: neuer Versuch, der zurückgestellte Rücksprung entfällt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(forbiddenBody, forbidden);
+
+          service.setItemCompleted(10, 11, true);
+          const retry = http.expectOne(updateUrl);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).not.toHaveBeenCalled();
+          retry.flush(antwort({ completed: true }));
+          expect(itemOf(11).completed).toBeTrue();
+        });
+
+        it('Gruppenwechsel vor dem Release: der abgelehnte Haken wird verworfen, nicht später überlagert', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(forbiddenBody, forbidden);
+
+          groupService.setActiveGroup(aGroup({ id: 2 }));
+          TestBed.flushEffects();
+          service.releaseUpdates();
+          groupService.setActiveGroup(aGroup({ id: 1 }));
+          TestBed.flushEffects();
+          startLoad().flush(serverLists());
+
+          expect(itemOf(11).completed).toBeFalse();
+          expect(service.pendingCompletionIds().size).toBe(0);
+          http.expectNone(updateUrl);
+        });
+      });
     });
 
     // DIV-84 (F-003, ÜA-4): Haken einer nicht aktiven Gruppe gehen bei 404 nicht verloren
