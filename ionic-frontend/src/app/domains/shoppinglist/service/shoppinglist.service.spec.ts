@@ -865,6 +865,25 @@ describe('ShoppinglistService', () => {
           expect(itemOf(11).completed).toBeFalse();
         });
 
+        // Codex-Implementierungsreview 4, F-001: die Bestätigung erreicht auch einen inzwischen neu angelegten Haken
+        it('Bestätigung zurückgestellt, neuer Haken vor dem Release scheitert dauerhaft: Rücksprung auf die Bestätigung', () => {
+          service.setItemCompleted(10, 11, true);
+          const first = http.expectOne(updateUrl);
+          service.holdUpdates();
+          service.onItemUpdated(event(11, false)); // ältere Meldung, puffert selbst
+          first.flush(antwort({ completed: true }));
+
+          service.setItemCompleted(10, 11, false);
+          const second = http.expectOne(updateUrl);
+          expect(second.request.body.completed).toBeFalse();
+          second.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
         it('erneuter Tap vor dem Release: neuer Versuch, der zurückgestellte Rücksprung entfällt', () => {
           service.setItemCompleted(10, 11, true);
           const req = http.expectOne(updateUrl);

@@ -686,7 +686,9 @@ export class ShoppinglistService implements OnDestroy {
     const seq = this.nextLogSeq();
     this.applyOrDefer(() => {
       this.logStatus(seq, itemId, result.completed);
-      if (this.pendingCompletions.get(itemId) === pending) pending.confirmed = result.completed;
+      // auch ein inzwischen neu angelegter Haken desselben Eintrags, wie bei Live-Meldungen (Codex-Review 4, F-001)
+      const current = this.pendingCompletions.get(itemId);
+      if (current) current.confirmed = result.completed;
       if (settled) this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result)));
     });
     this.updateRetryState();
