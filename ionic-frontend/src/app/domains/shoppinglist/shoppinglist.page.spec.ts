@@ -391,7 +391,7 @@ describe('ShoppinglistPage – Drag & Drop', () => {
     });
   });
 
-  // DIV-84 (F-03): optimistisch über den Service, ohne das Item-Objekt zu mutieren; bei Fehler Rücksprung und Toast
+  // DIV-84 (F-03, ÜA-1): optimistisch über den Service, ohne das Item-Objekt zu mutieren; ohne Netz bleibt der Haken
   describe('Abhaken', () => {
     it('setzt den Haken über den State, das Item-Objekt bleibt unverändert', () => {
       const item = listA().shoppingItems[0];
@@ -406,14 +406,15 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       expect(listA().shoppingItems[0].completed).toBeTrue();
     });
 
-    it('ein fehlgeschlagenes Abhaken springt zurück und zeigt einen Toast', () => {
+    it('ein vorübergehend gescheitertes Abhaken (500) behält den Haken und zeigt keinen Toast', () => {
       const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
+      spyOn(console, 'warn');
 
       page.markAsDone(listA(), listA().shoppingItems[0]);
       http.expectOne(`${api}/shopping-list/update-item`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
-      expect(listA().shoppingItems[0].completed).toBeFalse();
-      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+      expect(listA().shoppingItems[0].completed).toBeTrue();
+      expect(alerts.showToast).not.toHaveBeenCalled();
     });
   });
 

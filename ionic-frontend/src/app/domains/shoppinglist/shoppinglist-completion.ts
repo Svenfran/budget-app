@@ -1,3 +1,4 @@
+import { TimeoutError } from 'rxjs';
 import { ShoppinglistDto } from './model/shoppinglist-dto';
 import { ShoppingitemDto } from './model/shoppingitem-dto';
 
@@ -27,4 +28,16 @@ export function findItem(lists: ShoppinglistDto[], itemId: number): Shoppingitem
     if (item) return item;
   }
   return undefined;
+}
+
+/**
+ * Vorübergehender Fehler beim Abhaken (DIV-84, ÜA-1): kein Netz bzw. keine Antwort (Status 0, Timeout), 401 (nur
+ * innerhalb derselben Sitzung relevant, das Ende der Sitzung verwirft den Haken ohnehin), 408, 429 und 5xx. Der Haken
+ * bleibt dann stehen und wird nachgesendet; alle übrigen Fehler sind dauerhaft.
+ */
+export function isTransientError(err: unknown): boolean {
+  if (err instanceof TimeoutError) return true;
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number') return false;
+  return status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 }
