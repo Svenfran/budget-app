@@ -156,7 +156,8 @@
             "delete_all_items": "Eliminar todos los elementos",
             "more_actions": "Más acciones",
             "item_placeholder": "Agregar a la lista",
-            "suggestions": "Sugerencias"
+            "suggestions": "Sugerencias",
+            "item_pending": "Se enviará cuando haya conexión"
         }
     },
     "alerts": {

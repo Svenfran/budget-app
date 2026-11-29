@@ -156,7 +156,8 @@
             "delete_all_items": "Alle Einträge löschen",
             "more_actions": "Weitere Aktionen",
             "item_placeholder": "Eintrag hinzufügen",
-            "suggestions": "Vorschläge"
+            "suggestions": "Vorschläge",
+            "item_pending": "Wird gesendet, sobald eine Verbindung besteht"
         }
     },
     "alerts": {

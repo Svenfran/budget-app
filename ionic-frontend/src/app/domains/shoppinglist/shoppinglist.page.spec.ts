@@ -47,7 +47,13 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule],
       providers: [
         ...provideServiceTesting(),
-        { provide: ShoppinglistService, useValue: { getShoppingLists: () => lists, getShoppingListsWithItems: load, releaseUpdates: () => undefined } },
+        {
+          provide: ShoppinglistService,
+          useValue: {
+            getShoppingLists: () => lists, getShoppingListsWithItems: load, releaseUpdates: () => undefined,
+            pendingCompletionIds: signal<ReadonlySet<number>>(new Set()),
+          },
+        },
         { provide: WebSocketService, useValue: jasmine.createSpyObj('WebSocketService', ['subscribe', 'unsubscribeOwner']) },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: auth },
@@ -95,16 +101,62 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
     expect(actions.querySelectorAll('ion-button').length).toBe(1);
   });
 
-  it('Wechsel auf eine andere Gruppe: Listen werden geleert und genau einmal für die neue Gruppe geladen', () => {
-    lists.set([aShoppingList()]);
+  // DIV-84: das Leeren beim Gruppenwechsel übernimmt der Service (syncContext), die Seite leert nicht vor dem Laden
+  it('Wechsel auf eine andere Gruppe: Listen werden genau einmal für die neue Gruppe geladen, die Seite leert nicht selbst', () => {
+    const loaded = [aShoppingList()];
+    lists.set(loaded);
 
     groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
     fixture.detectChanges();
 
     expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 2, name: 'Urlaub' }), jasmine.any(Function));
-    expect(lists()).toEqual([]);
+    expect(lists()).toBe(loaded);
     expect(page.activeGroup.name).toBe('Urlaub');
     expect(headerText()).toContain('Urlaub');
+  });
+
+  it('Tab-Laden (Seite neu erzeugt) leert die angezeigten Listen nicht (DIV-84)', () => {
+    const loaded = [aShoppingList()];
+    lists.set(loaded);
+
+    const second = TestBed.createComponent(ShoppinglistPage);
+    second.detectChanges();
+
+    expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), jasmine.any(Function));
+    expect(lists()).toBe(loaded);
+    second.destroy();
+  });
+
+  describe('Pull-to-Refresh (DIV-84)', () => {
+    let complete: jasmine.Spy;
+    let event: CustomEvent;
+
+    beforeEach(() => {
+      complete = jasmine.createSpy('complete');
+      event = { target: { complete } } as unknown as CustomEvent;
+    });
+
+    it('lädt sofort und beendet den Spinner erst mit der Antwort', () => {
+      let answer: (() => void) | undefined;
+      load.and.callFake((_group: unknown, onComplete?: () => void) => answer = onComplete);
+
+      page.refreshShoppingList(event);
+
+      expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), jasmine.any(Function));
+      expect(complete).not.toHaveBeenCalled();
+      answer!();
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    it('lässt die Listen stehen (der Service ruft onComplete auch bei einem Fehler)', () => {
+      const loaded = [aShoppingList()];
+      lists.set(loaded);
+
+      page.refreshShoppingList(event);
+
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(lists()).toBe(loaded);
+    });
   });
 
   it('Logout und erneuter Login mit derselben Gruppe: die gecachte Seite lädt die Listen genau einmal neu (Regression Review F-003)', () => {
@@ -345,13 +397,56 @@ describe('ShoppinglistPage – Drag & Drop', () => {
     });
   });
 
+  // DIV-84 (F-03, ÜA-1): optimistisch über den Service, ohne das Item-Objekt zu mutieren; ohne Netz bleibt der Haken
   describe('Abhaken', () => {
-    it('ein fehlgeschlagenes Abhaken zeigt keinen Toast (Abhaken ohne Netz, eigene Offline-Story)', () => {
+    it('setzt den Haken über den State, das Item-Objekt bleibt unverändert', () => {
+      const item = listA().shoppingItems[0];
+
+      page.markAsDone(listA(), item);
+
+      expect(item.completed).toBeFalse();
+      expect(listA().shoppingItems[0].completed).toBeTrue();
+      const req = http.expectOne(`${api}/shopping-list/update-item`);
+      expect(req.request.body).toEqual(jasmine.objectContaining({ id: 11, completed: true, shoppingListId: 1, groupId: 1 }));
+      req.flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
+      expect(listA().shoppingItems[0].completed).toBeTrue();
+    });
+
+    // DIV-84 (ÜA-3): Symbol nur am ausstehenden Eintrag, verschwindet nach erfolgreichem Nachsenden
+    it('Indikator: nur am ausstehenden Eintrag, nach erfolgreichem Nachsenden wieder weg', () => {
+      spyOn(console, 'warn');
+      const updateUrl = `${api}/shopping-list/update-item`;
+      const pendingIcon = (index: number) => {
+        fixture.detectChanges();
+        const row = (fixture.nativeElement as HTMLElement).querySelectorAll('#item-list-1 > ion-item')[index];
+        return row.querySelector('ion-icon.item-pending');
+      };
+      const item = listA().shoppingItems[0];
+
+      page.markAsDone(listA(), item);
+      expect(pendingIcon(0)).withContext('Request läuft noch: kein Symbol').toBeNull();
+      http.expectOne(updateUrl).flush('Service unavailable', { status: 503, statusText: 'Service Unavailable' });
+
+      const icon = pendingIcon(0);
+      expect(icon).not.toBeNull();
+      expect(icon!.getAttribute('name')).toBe('cloud-upload-outline');
+      expect(icon!.getAttribute('aria-label')).toBe('domains.shoppinglists.item_pending');
+      expect(pendingIcon(1)).withContext('anderer Eintrag').toBeNull();
+
+      service.retryPendingCompletions();
+      http.expectOne(updateUrl).flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
+
+      expect(pendingIcon(0)).toBeNull();
+    });
+
+    it('ein vorübergehend gescheitertes Abhaken (500) behält den Haken und zeigt keinen Toast', () => {
       const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
+      spyOn(console, 'warn');
 
       page.markAsDone(listA(), listA().shoppingItems[0]);
       http.expectOne(`${api}/shopping-list/update-item`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
+      expect(listA().shoppingItems[0].completed).toBeTrue();
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
   });
@@ -380,6 +475,104 @@ describe('ShoppinglistPage – Drag & Drop', () => {
 
       expect(page.toggleLists[1]).toBeTrue();
       http.expectOne(`${api}/shopping-list/update-item`).flush({ ...item, completed: true, shoppingListId: 1, groupId: 1 });
+    });
+  });
+
+  // DIV-84 (F-04): das Eingabefeld wird erst nach erfolgreichem Anlegen geleert
+  describe('Eintrag anlegen', () => {
+    const addUrl = `${api}/shopping-list/add-item`;
+    const created = { status: 201, statusText: 'Created' };
+    const angelegt = (name: string) => ({ id: 14, name, completed: false, shoppingListId: 1, groupId: 1 });
+
+    // der Fokus-Timer (300 ms) läuft nicht in andere Specs
+    beforeEach(() => jasmine.clock().install());
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('Erfolg: Eintrag angehängt, Eingabe danach leer (nicht schon während des Requests)', async () => {
+      page.newItemInputs[1] = ' Brot ';
+
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      expect(req.request.body.name).toBe('Brot');
+      expect(page.newItemInputs[1]).withContext('während des Requests').toBe(' Brot ');
+      req.flush(angelegt('Brot'), created);
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('');
+      expect(itemIdsOfA()).toEqual([11, 12, 13, 14]);
+    });
+
+    it('Fehler (z. B. ohne Netz): Text bleibt im Eingabefeld, Toast', async () => {
+      const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      http.expectOne(addUrl).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('Brot');
+      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+      expect(itemIdsOfA()).toEqual([11, 12, 13]);
+    });
+
+    // Codex-Implementierungsreview 3, F-002: die Sperre gilt für jede noch laufende Eingabe, nicht nur die letzte
+    it('Milch, Brot, Milch ohne Antwort: Milch wird nur einmal gesendet, nach der Antwort wieder möglich', async () => {
+      const senden = (text: string) => {
+        page.newItemInputs[1] = text;
+        page.onCreateItem(listA());
+      };
+
+      senden('Milch');
+      senden('Brot');
+      senden('Milch');
+
+      const requests = http.match(addUrl);
+      expect(requests.map(req => req.request.body.name)).toEqual(['Milch', 'Brot']);
+      requests[0].flush(angelegt('Milch'), created);
+      requests[1].flush({ ...angelegt('Brot'), id: 15 }, created);
+      await Promise.resolve();
+
+      senden('Milch');
+      http.expectOne(addUrl).flush({ ...angelegt('Milch'), id: 16 }, { status: 200, statusText: 'OK' });
+      await Promise.resolve();
+    });
+
+    it('während des Requests weitergetippt: der neue Text bleibt nach dem Erfolg stehen', async () => {
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      page.newItemInputs[1] = 'Butter';
+      req.flush(angelegt('Brot'), created);
+      await Promise.resolve();
+
+      expect(page.newItemInputs[1]).toBe('Butter');
+    });
+
+    it('dieselbe Eingabe wird bis zur Antwort nicht erneut gesendet (doppeltes Enter), danach wieder möglich', async () => {
+      page.newItemInputs[1] = 'Brot';
+
+      page.onCreateItem(listA());
+      page.onCreateItem(listA());
+      const req = http.expectOne(addUrl);
+      req.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await Promise.resolve();
+
+      page.onCreateItem(listA());
+      http.expectOne(addUrl).flush(angelegt('Brot'), created);
+      await Promise.resolve();
+      expect(page.newItemInputs[1]).toBe('');
+    });
+
+    it('andere Eingabe während des Requests wird sofort gesendet', () => {
+      page.newItemInputs[1] = 'Brot';
+      page.onCreateItem(listA());
+      page.newItemInputs[1] = 'Butter';
+      page.onCreateItem(listA());
+
+      const reqs = http.match(addUrl);
+      expect(reqs.map(req => req.request.body.name)).toEqual(['Brot', 'Butter']);
+      reqs.forEach(req => req.flush(angelegt(req.request.body.name), created));
     });
   });
 
@@ -469,6 +662,10 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       page.onDragStarted();
       event('update-list', { id: 2, name: 'Neu', groupId: 1 });
       groupService.setActiveGroup(urlaub);
+      // Listen der neuen Gruppe mit derselben ID 2 (stiller Resync, ebenfalls zurückgestellt): der Kontextwechsel
+      // leert die alten Listen (DIV-84), das veraltete Update darf die neuen nicht ändern
+      service.getShoppingListsWithItems(urlaub, undefined, { silent: true });
+      http.expectOne(loadUrl(2)).flush(loadedLists());
 
       page.onDragEnded();
       await Promise.resolve();

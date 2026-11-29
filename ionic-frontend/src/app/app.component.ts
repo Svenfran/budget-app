@@ -212,7 +212,11 @@ export class AppComponent {
 
   /** Auslöser für den stillen Resync: jedes Wiederverbinden und ein Resume nach längerem Hintergrund. */
   private initResync() {
-    this.reconnectedSub = this.webSocketService.reconnected$.subscribe(() => this.resyncThrottle.request());
+    this.reconnectedSub = this.webSocketService.reconnected$.subscribe(() => {
+      // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
+      if (this.connectedUserId !== null) this.shoppinglistService.retryPendingCompletions();
+      this.resyncThrottle.request();
+    });
     this.appStateListeners = [
       App.addListener('pause', () => this.pausedAt = Date.now()),
       App.addListener('resume', () => this.ngZone.run(() => this.onResume())),
@@ -225,6 +229,8 @@ export class AppComponent {
     if (this.connectedUserId === null) return;
     // WebSocket nach gescheitertem Token-Refresh (Backoff läuft) sofort neu versuchen (DIV-65)
     this.webSocketService.reconnectNow();
+    // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
+    this.shoppinglistService.retryPendingCompletions();
     // einzelne unsichtbare Abfrage, unabhängig von Verbindung und Drossel; aktualisiert nur backendStatus
     this.healthService.getHealthStatus();
     if (longBackground) {

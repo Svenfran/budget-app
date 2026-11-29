@@ -39,5 +39,9 @@ export enum INIT_NUMBERS {
     /** Access Token gilt für Requests nur als gültig, wenn er noch mindestens so lange läuft (DIV-65). */
     ACCESS_TOKEN_MIN_VALIDITY_MS = 30000,
     /** Mindestrestlaufzeit des Access Tokens beim WebSocket-CONNECT (DIV-65). */
-    WEBSOCKET_TOKEN_MIN_VALIDITY_MS = 60000
+    WEBSOCKET_TOKEN_MIN_VALIDITY_MS = 60000,
+    /** Abhaken eines Einkaufseintrags gilt nach dieser Zeit ohne Antwort als vorübergehend gescheitert (DIV-84). */
+    SHOPPING_COMPLETION_TIMEOUT_MS = 10000,
+    /** Takt, in dem vorübergehend gescheiterte Haken nachgesendet werden, solange welche ausstehen (DIV-84). */
+    SHOPPING_COMPLETION_RETRY_MS = 30000
 }

@@ -16,6 +16,7 @@ import { AddEditShoppinglistDto } from '../model/add-edit-shoppinglist-dto';
 import { ShoppinglistDto } from '../model/shoppinglist-dto';
 import { ShoppingitemMovedDto } from '../model/shoppingitem-moved-dto';
 import { deleteItem, updateItem } from '../shoppinglist-events';
+import { findItem } from '../shoppinglist-completion';
 import { ShoppinglistService } from './shoppinglist.service';
 
 // Die Einkaufslisten-Specs prüfen nur Zustand und HTTP, keine Navigation (z. B. server-unavailable),
@@ -83,14 +84,69 @@ describe('ShoppinglistService', () => {
       expect(onComplete).toHaveBeenCalledTimes(1);
     });
 
-    it('leert die Listen bei einem Ladefehler', () => {
+    // Regression DIV-84 (F-02): früher leerte ein Ladefehler die Listen (Pull-to-Refresh ohne Netz)
+    it('behält die Listen bei einem Ladefehler', () => {
+      spyOn(console, 'error');
       const onComplete = jasmine.createSpy('onComplete');
 
       service.getShoppingListsWithItems(aGroup({ id: 7 }), onComplete);
       http.expectOne(url).flush('Server error', { status: 500, statusText: 'Server Error' });
 
-      expect(service.getShoppingLists()()).toEqual([]);
+      expect(service.getShoppingLists()()).toBe(existing);
       expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+
+    it('behält die Listen, wenn das Netz fehlt (Status 0)', () => {
+      spyOn(console, 'error');
+
+      service.getShoppingListsWithItems(aGroup({ id: 7 }));
+      http.expectOne(url).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+      expect(service.getShoppingLists()()).toBe(existing);
+    });
+
+    describe('Kontextwechsel (DIV-84)', () => {
+      beforeEach(() => {
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+        service.getShoppingLists().set(existing);
+      });
+
+      it('Gruppenwechsel leert die Listen der alten Gruppe, auch wenn das Laden der neuen scheitert', () => {
+        spyOn(console, 'error');
+
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+        expect(service.getShoppingLists()()).withContext('sofort nach dem Wechsel').toEqual([]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush('Server error', { status: 500, statusText: 'Server Error' });
+
+        expect(service.getShoppingLists()()).toEqual([]);
+      });
+
+      it('Gruppenwechsel ohne durchgelaufenen Effect: der Ladestart leert trotzdem die alten Listen', () => {
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+
+        expect(service.getShoppingLists()()).toEqual([]);
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush([]);
+      });
+
+      it('Logout leert die Listen', () => {
+        user$.next(null);
+        TestBed.flushEffects();
+
+        expect(service.getShoppingLists()()).toEqual([]);
+      });
+
+      it('Umbenennung der aktiven Gruppe leert die Listen nicht', () => {
+        groupService.setActiveGroup(aGroup({ id: 7, name: 'Neuer Name' }));
+        TestBed.flushEffects();
+
+        expect(service.getShoppingLists()()).toBe(existing);
+      });
     });
 
     it('still: lässt die Listen bei einem Ladefehler unverändert', () => {
@@ -199,33 +255,845 @@ describe('ShoppinglistService', () => {
     });
   });
 
-  describe('Einträge', () => {
-    it('Abhaken (notifyOnError = false) scheitert: kein Toast', () => {
-      service.updateItemOfShoppingList(itemDto({ id: 11, completed: true, shoppingListId: 10 }), false);
-      http.expectOne(`${api}/shopping-list/update-item`).flush(forbiddenBody, forbidden);
+  // DIV-84 (F-03, E-15): optimistisch über den State, keine Mutation, bei dauerhaftem Fehler Rücksprung und Toast
+  describe('Abhaken (setItemCompleted)', () => {
+    const updateUrl = `${api}/shopping-list/update-item`;
+    const serverError = { status: 500, statusText: 'Server Error' };
+    /** dauerhafter Fehler: Eintrag passt nicht (mehr) zu Liste/Gruppe */
+    const notFound = { status: 404, statusText: 'Not Found' };
+    const itemOf = (itemId: number) => findItem(service.getShoppingLists()(), itemId)!;
+    const antwort = (overrides: Partial<AddEditShoppingItemDto> = {}): AddEditShoppingItemDto =>
+      ({ id: 11, name: itemOf(11).name, completed: true, shoppingListId: 10, groupId: 1, ...overrides });
+
+    beforeEach(() => {
+      spyOn(console, 'error');
+      groupService.setActiveGroup(aGroup({ id: 1 }));
+      TestBed.flushEffects();
+      service.getShoppingLists().set(existing);
+    });
+
+    it('setzt den Status sofort als neues Objekt und sendet den Eintrag', () => {
+      const original = existing[0].shoppingItems[0];
+
+      service.setItemCompleted(10, 11, true);
+
+      expect(itemOf(11).completed).toBeTrue();
+      expect(itemOf(11)).not.toBe(original);
+      expect(original.completed).withContext('Item-Objekt nicht mutiert').toBeFalse();
+      expect(service.getShoppingLists()()[1]).withContext('andere Liste unverändert').toBe(existing[1]);
+      const req = http.expectOne(updateUrl);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ id: 11, name: original.name, completed: true, shoppingListId: 10, groupId: 1 });
+      req.flush(antwort());
+    });
+
+    it('Erfolg: Status und Name aus der Antwort, kein Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      http.expectOne(updateUrl).flush(antwort({ name: 'Hafermilch' }));
+
+      expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+      expect(alerts.showToast).not.toHaveBeenCalled();
+    });
+
+    it('dauerhafter Fehler: der Haken springt zurück, dezenter Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      http.expectOne(updateUrl).flush('Not found', notFound);
+
+      expect(itemOf(11).completed).toBeFalse();
+      expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+    });
+
+    it('Reaktivieren scheitert: der Eintrag ist wieder erledigt', () => {
+      service.setItemCompleted(10, 12, false);
+      http.expectOne(updateUrl).flush(forbiddenBody, forbidden);
+
+      expect(itemOf(12).completed).toBeTrue();
+    });
+
+    it('zweiter Tap während des Requests: nur ein Request, danach der neue Wunsch, Ergebnis aus der letzten Antwort', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      http.expectNone(updateUrl);
+      expect(itemOf(11).completed).toBeFalse();
+
+      first.flush(antwort({ completed: true }));
+      expect(itemOf(11).completed).withContext('Wunsch bleibt sichtbar').toBeFalse();
+      const second = http.expectOne(updateUrl);
+      expect(second.request.body.completed).toBeFalse();
+      second.flush(antwort({ completed: false }));
+
+      expect(itemOf(11).completed).toBeFalse();
+      http.expectNone(updateUrl);
+    });
+
+    it('zweimal schnell, der erste Request scheitert dauerhaft: Rücksprung auf den Stand vor dem ersten Tap, kein Nachsenden', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      service.setItemCompleted(10, 11, true);
+
+      first.flush('Not found', notFound);
+
+      expect(itemOf(11).completed).toBeFalse();
+      expect(alerts.showToast).toHaveBeenCalledTimes(1);
+      http.expectNone(updateUrl);
+    });
+
+    it('zweimal schnell, der Folge-Request scheitert dauerhaft: Rücksprung auf den Stand aus der ersten Antwort', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      first.flush(antwort({ completed: true }));
+
+      http.expectOne(updateUrl).flush('Not found', notFound);
+
+      expect(itemOf(11).completed).toBeTrue();
+      expect(alerts.showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('Folge-Request sendet Name und Liste aus dem aktuellen State (inzwischen umbenannt und verschoben)', () => {
+      service.setItemCompleted(10, 11, true);
+      const first = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+      // fremde Änderungen per WebSocket: Umbenennung, dann Verschieben in Liste 20
+      service.getShoppingLists().update(lists => updateItem(lists, antwort({ name: 'Hafermilch', completed: false })));
+      const moved = itemOf(11);
+      service.getShoppingLists().update(lists => [
+        { ...lists[0], shoppingItems: lists[0].shoppingItems.filter(item => item.id !== 11) },
+        { ...lists[1], shoppingItems: [...lists[1].shoppingItems, moved] },
+      ]);
+
+      first.flush(antwort({ completed: true }));
+
+      const second = http.expectOne(updateUrl);
+      expect(second.request.body).toEqual({ id: 11, name: 'Hafermilch', completed: false, shoppingListId: 20, groupId: 1 });
+      second.flush(antwort({ name: 'Hafermilch', completed: false, shoppingListId: 20 }));
+    });
+
+    it('unbekannter Eintrag: weder State-Änderung noch Request', () => {
+      service.setItemCompleted(10, 99, true);
+
+      expect(service.getShoppingLists()()).toBe(existing);
+      http.expectNone(updateUrl);
+    });
+
+    it('Logout während des Requests: die Antwort ändert nichts, kein Toast, kein Nachsenden', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+      service.setItemCompleted(10, 11, false);
+
+      user$.next(null);
+      req.flush(antwort({ completed: true }));
+
+      expect(service.getShoppingLists()()).toEqual([]);
+      expect(alerts.showToast).not.toHaveBeenCalled();
+      http.expectNone(updateUrl);
+    });
+
+    it('Logout während des Requests: ein Fehler zeigt keinen Toast', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+
+      user$.next(null);
+      req.flush('Server error', serverError);
 
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
-    it('hängt einen neuen Eintrag nach dem Speichern nur an die Zielliste an', () => {
+    it('Gruppenwechsel während des Requests: dauerhafter Fehler für den nicht mehr angezeigten Eintrag still verworfen', () => {
+      service.setItemCompleted(10, 11, true);
+      const req = http.expectOne(updateUrl);
+
+      groupService.setActiveGroup(aGroup({ id: 2 }));
+      TestBed.flushEffects();
+      req.flush(forbiddenBody, forbidden);
+
+      expect(alerts.showToast).not.toHaveBeenCalled();
+      expect(service.getShoppingLists()()).toEqual([]);
+      expect(service.pendingCompletionIds().size).toBe(0);
+    });
+
+    it('Antwort während eines Drags wird erst nach dem Release übernommen, der Tap selbst wirkt sofort', () => {
+      service.holdUpdates();
+      service.setItemCompleted(10, 11, true);
+      expect(itemOf(11).completed).toBeTrue();
+
+      http.expectOne(updateUrl).flush(antwort({ name: 'Hafermilch' }));
+      expect(itemOf(11).name).withContext('während des Drags zurückgestellt').not.toBe('Hafermilch');
+
+      service.releaseUpdates();
+      expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+    });
+
+    // DIV-84 (ÜA-1, ÜA-2, F-001, F-002): ohne Netz bleibt der Haken stehen und wird nachgesendet
+    describe('vorübergehende Fehler und Nachsenden', () => {
+      const unavailable = { status: 503, statusText: 'Service Unavailable' };
+      const loadUrl = `${api}/shopping-lists-with-items/1`;
+      const retryMs = 30000;
+
+      beforeEach(() => {
+        spyOn(console, 'warn');
+        jasmine.clock().install();
+      });
+
+      afterEach(() => {
+        // laufenden Takt beenden, damit er nicht in andere Specs läuft
+        user$.next(null);
+        TestBed.flushEffects();
+        jasmine.clock().uninstall();
+      });
+
+      const failTransient = (itemId = 11, completed = true, listId = 10) => {
+        service.setItemCompleted(listId, itemId, completed);
+        http.expectOne(updateUrl).flush('Service unavailable', unavailable);
+      };
+
+      it('503: der Haken bleibt, kein Toast, Eintrag ausstehend', () => {
+        failTransient();
+
+        expect(itemOf(11).completed).toBeTrue();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        expect([...service.pendingCompletionIds()]).toEqual([11]);
+      });
+
+      it('401 in derselben Sitzung gilt als vorübergehend (D-001)', () => {
+        service.setItemCompleted(10, 11, true);
+        http.expectOne(updateUrl).flush(null, { status: 401, statusText: 'Unauthorized' });
+
+        expect(itemOf(11).completed).toBeTrue();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+      });
+
+      it('Status 0 (kein Netz): der Haken bleibt', () => {
+        service.setItemCompleted(10, 11, true);
+        http.expectOne(updateUrl).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+        expect(itemOf(11).completed).toBeTrue();
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+      });
+
+      it('erfolgreicher GET sendet ausstehende Haken einmal nach, Erfolg → nicht mehr ausstehend', () => {
+        failTransient();
+
+        service.getShoppingListsWithItems(aGroup({ id: 1 }));
+        http.expectOne(loadUrl).flush(existing);
+
+        const retry = http.expectOne(updateUrl);
+        expect(retry.request.body).toEqual({ id: 11, name: existing[0].shoppingItems[0].name, completed: true, shoppingListId: 10, groupId: 1 });
+        retry.flush(antwort({ completed: true }));
+
+        expect(itemOf(11).completed).toBeTrue();
+        expect(service.pendingCompletionIds().size).toBe(0);
+        http.expectNone(updateUrl);
+      });
+
+      it('erfolgreiches Abhaken eines anderen Eintrags sendet ausstehende Haken nach', () => {
+        failTransient();
+
+        service.setItemCompleted(10, 12, false);
+        http.expectOne(updateUrl).flush(antwort({ id: 12, name: itemOf(12).name, completed: false }));
+
+        const retry = http.expectOne(updateUrl);
+        expect(retry.request.body).toEqual(jasmine.objectContaining({ id: 11, completed: true }));
+        retry.flush(antwort({ completed: true }));
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('Nachsenden überspringt Einträge, für die schon ein Request läuft', () => {
+        failTransient();
+        jasmine.clock().tick(retryMs);
+        const retry = http.expectOne(updateUrl);
+
+        service.retryPendingCompletions();
+        http.expectNone(updateUrl);
+
+        retry.flush(antwort({ completed: true }));
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('zweimal schnell mit vorübergehendem Fehler: der letzte Wunsch bleibt sichtbar und wird nachgesendet', () => {
+        service.setItemCompleted(10, 11, true);
+        const first = http.expectOne(updateUrl);
+        service.setItemCompleted(10, 11, false);
+
+        first.flush('Service unavailable', unavailable);
+        expect(itemOf(11).completed).toBeFalse();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+
+        jasmine.clock().tick(retryMs);
+        const retry = http.expectOne(updateUrl);
+        expect(retry.request.body.completed).toBeFalse();
+        retry.flush(antwort({ completed: false }));
+
+        expect(itemOf(11).completed).toBeFalse();
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('erneuter Tap auf einen ausstehenden Eintrag sendet sofort', () => {
+        failTransient();
+
+        service.setItemCompleted(10, 11, false);
+
+        const req = http.expectOne(updateUrl);
+        expect(req.request.body.completed).toBeFalse();
+        req.flush(antwort({ completed: false }));
+        expect(itemOf(11).completed).toBeFalse();
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('Takt: ohne weiteren Auslöser nach 30 s erneut gesendet, nach Erfolg kein weiterer Request', () => {
+        failTransient();
+
+        jasmine.clock().tick(retryMs - 1);
+        http.expectNone(updateUrl);
+        jasmine.clock().tick(1);
+        http.expectOne(updateUrl).flush(antwort({ completed: true }));
+
+        jasmine.clock().tick(retryMs);
+        http.expectNone(updateUrl);
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('Takt: scheitert der Retry erneut vorübergehend, folgt der nächste Versuch im nächsten Takt', () => {
+        failTransient();
+
+        jasmine.clock().tick(retryMs);
+        http.expectOne(updateUrl).flush('Service unavailable', unavailable);
+        expect(itemOf(11).completed).toBeTrue();
+
+        jasmine.clock().tick(retryMs);
+        http.expectOne(updateUrl).flush(antwort({ completed: true }));
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('Timeout: Request ohne Antwort gilt nach 10 s als gescheitert, der Wunsch bleibt, der Takt sendet erneut', () => {
+        service.setItemCompleted(10, 11, true);
+        const hanging = http.expectOne(updateUrl);
+
+        jasmine.clock().tick(10000);
+
+        expect(hanging.cancelled).toBeTrue();
+        expect(itemOf(11).completed).toBeTrue();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+
+        jasmine.clock().tick(retryMs);
+        http.expectOne(updateUrl).flush(antwort({ completed: true }));
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('Sitzungswechsel: Takt gestoppt, nichts mehr gesendet, eine verspätete Antwort ändert nichts', () => {
+        failTransient();
+        jasmine.clock().tick(retryMs);
+        const late = http.expectOne(updateUrl);
+
+        user$.next(null);
+        TestBed.flushEffects();
+        late.flush({ ...late.request.body, name: 'Hafermilch' });
+
+        expect(service.getShoppingLists()()).toEqual([]);
+        expect(service.pendingCompletionIds().size).toBe(0);
+        jasmine.clock().tick(retryMs);
+        http.expectNone(updateUrl);
+      });
+
+      it('Gruppenwechsel: der Haken bleibt ausstehend, der Retry sendet mit der gespeicherten Gruppe und Liste', () => {
+        failTransient();
+
+        groupService.setActiveGroup(aGroup({ id: 2 }));
+        TestBed.flushEffects();
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+
+        jasmine.clock().tick(retryMs);
+        const retry = http.expectOne(updateUrl);
+        expect(retry.request.body).toEqual({ id: 11, name: existing[0].shoppingItems[0].name, completed: true, shoppingListId: 10, groupId: 1 });
+        retry.flush({ ...retry.request.body });
+
+        expect(service.pendingCompletionIds().size).toBe(0);
+        expect(service.getShoppingLists()()).withContext('Listen der neuen Gruppe unberührt').toEqual([]);
+      });
+
+      it('dauerhafter Fehler beim Retry: Rücksprung und Toast, nicht mehr ausstehend', () => {
+        failTransient();
+
+        jasmine.clock().tick(retryMs);
+        http.expectOne(updateUrl).flush('Not found', notFound);
+
+        expect(itemOf(11).completed).toBeFalse();
+        expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        expect(service.pendingCompletionIds().size).toBe(0);
+        jasmine.clock().tick(retryMs);
+        http.expectNone(updateUrl);
+      });
+    });
+
+    // DIV-84 (F-004, Review 2 F-001): Serverstand und Wunsch getrennt; verspätete GETs setzen nichts zurück
+    describe('Serverstand und Überlagerung', () => {
+      const loadUrl = `${api}/shopping-lists-with-items/1`;
+      const event = (itemId: number, completed: boolean, name = findItem(existing, itemId)!.name): AddEditShoppingItemDto =>
+        ({ id: itemId, name, completed, shoppingListId: 10, groupId: 1 });
+      /** GET starten, die Antwort flusht der Test. */
+      const startLoad = () => {
+        service.getShoppingListsWithItems(aGroup({ id: 1 }), undefined, { silent: true });
+        return http.expectOne(loadUrl);
+      };
+      /** Serverstand: `existing` mit geändertem Status einzelner Einträge. */
+      const serverLists = (changes: Record<number, boolean> = {}): ShoppinglistDto[] =>
+        existing.map(list => ({
+          ...list,
+          shoppingItems: list.shoppingItems.map(item => item.id in changes ? { ...item, completed: changes[item.id] } : item),
+        }));
+
+      it('GET während eines ausstehenden Hakens: der Haken bleibt', () => {
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+
+        startLoad().flush(serverLists());
+
+        expect(itemOf(11).completed).toBeTrue();
+        req.flush(antwort({ completed: true }));
+        expect(itemOf(11).completed).toBeTrue();
+      });
+
+      it('GET vor dem eigenen PUT-Erfolg gestartet, Antwort danach: der Haken bleibt (Statuslog)', () => {
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+        const load = startLoad();
+
+        req.flush(antwort({ completed: true }));
+        load.flush(serverLists());
+
+        expect(itemOf(11).completed).toBeTrue();
+      });
+
+      it('fremdes update-item mit dem Wunsch, danach dauerhafter Fehler: kein Rücksprung auf den alten Stand', () => {
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+
+        service.onItemUpdated(event(11, true));
+        req.flush(forbiddenBody, forbidden);
+
+        expect(itemOf(11).completed).toBeTrue();
+      });
+
+      it('GET mit geändertem Status, danach dauerhafter Fehler: Rücksprung auf den GET-Stand', () => {
+        service.setItemCompleted(10, 12, false);
+        const req = http.expectOne(updateUrl);
+        service.setItemCompleted(10, 12, true);
+
+        startLoad().flush(serverLists({ 12: false }));
+        expect(itemOf(12).completed).withContext('Wunsch überlagert den Serverstand').toBeTrue();
+        req.flush(forbiddenBody, forbidden);
+
+        expect(itemOf(12).completed).withContext('zuletzt bekannter Serverstand, nicht der Stand beim ersten Tap').toBeFalse();
+      });
+
+      it('fremdes update-item mit anderem Status während des ausstehenden Hakens: Anzeige = Wunsch, Name übernommen', () => {
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+
+        service.onItemUpdated(event(11, false, 'Hafermilch'));
+
+        expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+        req.flush(antwort({ name: 'Hafermilch', completed: true }));
+        expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+      });
+
+      it('fremdes update-item ohne ausstehenden Haken: Status und Name aus dem Event', () => {
+        service.onItemUpdated(event(12, false, 'Brot'));
+
+        expect(itemOf(12)).toEqual({ id: 12, name: 'Brot', completed: false });
+      });
+
+      describe('verspäteter GET', () => {
+        it('(a) ausstehend, GET startet, fremdes update-item mit dem Wunsch, alte GET-Antwort, dauerhafter Fehler: kein Rücksprung', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          const load = startLoad();
+
+          service.onItemUpdated(event(11, true));
+          load.flush(serverLists());
+          req.flush(forbiddenBody, forbidden);
+
+          expect(itemOf(11).completed).toBeTrue();
+        });
+
+        it('(b) wie (a), aber mit der Antwort des Umbenennens statt update-item', () => {
+          service.setItemCompleted(10, 11, true);
+          const load = startLoad();
+          service.updateItemOfShoppingList(event(11, true, 'Hafermilch'));
+          const [checkOff, rename] = http.match(updateUrl);
+
+          rename.flush(event(11, true, 'Hafermilch'));
+          load.flush(serverLists());
+          checkOff.flush(forbiddenBody, forbidden);
+
+          expect(itemOf(11).completed).toBeTrue();
+        });
+
+        it('(c) GET startet, eigener PUT-Erfolg, danach fremdes update-item, alte GET-Antwort: die spätere Meldung gewinnt', () => {
+          const load = startLoad();
+          service.setItemCompleted(10, 11, true);
+          http.expectOne(updateUrl).flush(antwort({ completed: true }));
+          service.onItemUpdated(event(11, false));
+
+          load.flush(serverLists({ 11: true }));
+
+          expect(itemOf(11).completed).toBeFalse();
+        });
+
+        it('(d) ohne ausstehenden Haken: GET startet, fremdes update-item, alte GET-Antwort → Anzeige = Meldung', () => {
+          const load = startLoad();
+          service.onItemUpdated(event(11, true));
+
+          load.flush(serverLists());
+
+          expect(itemOf(11).completed).toBeTrue();
+        });
+
+        it('(e) nach dem Ende aller GETs ist der Log leer: ein späterer GET übernimmt den Serverstand', () => {
+          const load = startLoad();
+          service.onItemUpdated(event(11, true));
+          load.flush(serverLists());
+          expect((service as unknown as { statusLog: unknown[] }).statusLog).toEqual([]);
+
+          startLoad().flush(serverLists({ 11: false }));
+
+          expect(itemOf(11).completed).toBeFalse();
+        });
+
+        it('ohne laufenden GET wird nichts protokolliert', () => {
+          service.onItemUpdated(event(11, true));
+
+          expect((service as unknown as { statusLog: unknown[] }).statusLog).toEqual([]);
+        });
+
+        it('zwei gleichzeitige GETs: der Abschluss des ersten entfernt keine Meldung, die der zweite braucht', () => {
+          const first = startLoad();
+          service.onItemUpdated(event(12, false));
+          service.getShoppingListsWithItems(aGroup({ id: 1 }), undefined, { silent: true });
+          const second = http.match(loadUrl).find(req => req !== first)!;
+          service.onItemUpdated(event(11, true));
+
+          first.flush(serverLists());
+          expect(itemOf(11).completed).toBeTrue();
+          expect(itemOf(12).completed).toBeFalse();
+
+          // der zweite GET startete nach der Meldung zu 12, kennt sie also schon; die zu 11 fehlt ihm
+          second.flush(serverLists({ 12: false }));
+          expect(itemOf(11).completed).toBeTrue();
+          expect(itemOf(12).completed).toBeFalse();
+        });
+
+        it('alter GET + bestätigter Listenwechsel + Statuswechsel: die GET-Antwort zeigt beides (gemeinsame Sequenz)', () => {
+          const load = startLoad();
+          const moved: ShoppingitemMovedDto = {
+            groupId: 1, shoppingItemId: 11,
+            source: { groupId: 1, shoppingListId: 10, revision: 1, shoppingItemIds: [12, 13] },
+            target: { groupId: 1, shoppingListId: 20, revision: 1, shoppingItemIds: [21, 11] },
+          };
+          service.applyItemMove(moved);
+          service.onItemUpdated({ ...event(11, true), shoppingListId: 20 });
+
+          load.flush(serverLists());
+
+          const lists = service.getShoppingLists()();
+          expect(lists[1].shoppingItems.map(item => item.id)).toEqual([21, 11]);
+          expect(itemOf(11).completed).toBeTrue();
+        });
+      });
+
+      it('Drag: GET-Antwort mit Überlagerung erst nach dem Release, der eigene Tap wirkt sofort', () => {
+        service.holdUpdates();
+        const load = startLoad();
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+        expect(itemOf(11).completed).toBeTrue();
+
+        load.flush(serverLists({ 12: false }));
+        expect(itemOf(12).completed).withContext('GET zurückgestellt').toBeTrue();
+
+        service.releaseUpdates();
+        expect(itemOf(12).completed).toBeFalse();
+        expect(itemOf(11).completed).withContext('Wunsch überlagert').toBeTrue();
+        req.flush(antwort({ completed: true }));
+      });
+
+      // Codex-Implementierungsreview F-001: der Rücksprung nutzt auch während eines Drags den zuletzt bekannten Serverstand
+      describe('dauerhafter Fehler während eines Drags', () => {
+        it('nach zurückgestelltem update-item mit dem Wunsch: kein Rücksprung auf den alten Stand', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          service.onItemUpdated(event(11, true)); // puffert selbst
+
+          req.flush(forbiddenBody, forbidden);
+          expect(alerts.showToast).withContext('Toast erst mit dem Rücksprung').not.toHaveBeenCalled();
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+          expect(service.pendingCompletionIds().size).toBe(0);
+          startLoad().flush(serverLists({ 11: false }));
+          expect(itemOf(11).completed).withContext('Haken verworfen, kein Wunsch mehr überlagert').toBeFalse();
+        });
+
+        it('nach zurückgestelltem GET mit dem Wunsch: kein Rücksprung auf den alten Stand', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          startLoad().flush(serverLists({ 11: true }));
+
+          req.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        });
+
+        it('ohne neue Serverinformation: Rücksprung auf den Stand vor dem Tap erst nach dem Release', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+
+          req.flush(forbiddenBody, forbidden);
+          expect(itemOf(11).completed).withContext('während des Drags zurückgestellt').toBeTrue();
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeFalse();
+        });
+
+        // Codex-Implementierungsreview 4, F-001: die Bestätigung erreicht auch einen inzwischen neu angelegten Haken
+        it('Bestätigung zurückgestellt, neuer Haken vor dem Release scheitert dauerhaft: Rücksprung auf die Bestätigung', () => {
+          service.setItemCompleted(10, 11, true);
+          const first = http.expectOne(updateUrl);
+          service.holdUpdates();
+          service.onItemUpdated(event(11, false)); // ältere Meldung, puffert selbst
+          first.flush(antwort({ completed: true }));
+
+          service.setItemCompleted(10, 11, false);
+          const second = http.expectOne(updateUrl);
+          expect(second.request.body.completed).toBeFalse();
+          second.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
+        it('erneuter Tap vor dem Release: neuer Versuch, der zurückgestellte Rücksprung entfällt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(forbiddenBody, forbidden);
+
+          service.setItemCompleted(10, 11, true);
+          const retry = http.expectOne(updateUrl);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).not.toHaveBeenCalled();
+          retry.flush(antwort({ completed: true }));
+          expect(itemOf(11).completed).toBeTrue();
+        });
+
+        // Codex-Implementierungsreview 2, F-001: die eigene Bestätigung reiht sich hinter zurückgestellte Meldungen ein
+        it('(A) zurückgestellte ältere Meldung, dann eigene Bestätigung, dann alter GET: die Bestätigung gilt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          const load = startLoad();
+          service.onItemUpdated(event(11, false)); // puffert selbst
+
+          req.flush(antwort({ completed: true }));
+          load.flush(serverLists());
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
+        it('(B) zurückgestellte ältere Meldung, Bestätigung des ersten Requests, Folge-Request scheitert dauerhaft: Rücksprung auf die Bestätigung', () => {
+          service.setItemCompleted(10, 11, true);
+          const first = http.expectOne(updateUrl);
+          service.setItemCompleted(10, 11, false);
+          service.holdUpdates();
+          service.onItemUpdated(event(11, false)); // puffert selbst
+
+          first.flush(antwort({ completed: true }));
+          const second = http.expectOne(updateUrl);
+          expect(second.request.body.completed).toBeFalse();
+          second.flush(forbiddenBody, forbidden);
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeTrue();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
+        });
+
+        // Codex-Implementierungsreview 3, F-001: Sequenz ab Eingang; ein später gestarteter GET ist neuer
+        it('eigene Bestätigung zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(antwort({ completed: true }));
+
+          // inzwischen z. B. auf einem Zweitgerät desselben Kontos zurückgenommen (kein Event für dieses Konto)
+          startLoad().flush(serverLists({ 11: false }));
+          service.releaseUpdates();
+
+          expect(itemOf(11).completed).toBeFalse();
+          expect(service.pendingCompletionIds().size).toBe(0);
+        });
+
+        it('update-item zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.holdUpdates();
+          service.onItemUpdated(event(12, false));
+          expect(itemOf(12).completed).withContext('während des Drags zurückgestellt').toBeTrue();
+
+          startLoad().flush(serverLists({ 12: true }));
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeTrue();
+        });
+
+        it('Umbenennen-Antwort zurückgestellt, danach gestarteter GET mit anderem Stand: der GET gilt', () => {
+          service.updateItemOfShoppingList(event(12, false, 'Brot'));
+          const rename = http.expectOne(updateUrl);
+          service.holdUpdates();
+          rename.flush(event(12, false, 'Brot'));
+
+          startLoad().flush(serverLists({ 12: true }));
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeTrue();
+        });
+
+        it('update-item zurückgestellt, GET davor gestartet: die Meldung gilt (neuer als der GET-Start)', () => {
+          service.holdUpdates();
+          const load = startLoad();
+          service.onItemUpdated(event(12, false));
+
+          load.flush(serverLists());
+          service.releaseUpdates();
+
+          expect(itemOf(12).completed).toBeFalse();
+        });
+
+        it('Gruppenwechsel vor dem Release: der abgelehnte Haken wird verworfen, nicht später überlagert', () => {
+          service.setItemCompleted(10, 11, true);
+          const req = http.expectOne(updateUrl);
+          service.holdUpdates();
+          req.flush(forbiddenBody, forbidden);
+
+          groupService.setActiveGroup(aGroup({ id: 2 }));
+          TestBed.flushEffects();
+          service.releaseUpdates();
+          groupService.setActiveGroup(aGroup({ id: 1 }));
+          TestBed.flushEffects();
+          startLoad().flush(serverLists());
+
+          expect(itemOf(11).completed).toBeFalse();
+          expect(service.pendingCompletionIds().size).toBe(0);
+          http.expectNone(updateUrl);
+        });
+      });
+    });
+
+    // DIV-84 (F-003, ÜA-4): Haken einer nicht aktiven Gruppe gehen bei 404 nicht verloren
+    describe('inaktive Gruppe', () => {
+      const notFoundBody = { code: 'NOT_FOUND', message: 'not found' };
+
+      beforeEach(() => {
+        spyOn(console, 'warn');
+        jasmine.clock().install();
+        service.setItemCompleted(10, 11, true);
+        const req = http.expectOne(updateUrl);
+        groupService.setActiveGroup(aGroup({ id: 2 }));
+        TestBed.flushEffects();
+        req.flush(notFoundBody, notFound);
+      });
+
+      afterEach(() => {
+        user$.next(null);
+        TestBed.flushEffects();
+        jasmine.clock().uninstall();
+      });
+
+      const backToGroup1 = (lists: ShoppinglistDto[]) => {
+        groupService.setActiveGroup(aGroup({ id: 1 }));
+        TestBed.flushEffects();
+        service.getShoppingListsWithItems(aGroup({ id: 1 }));
+        http.expectOne(`${api}/shopping-lists-with-items/1`).flush(lists);
+      };
+
+      it('404 für den nicht angezeigten Eintrag: wartet, kein Toast, der Takt sendet ihn nicht', () => {
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+
+        jasmine.clock().tick(30000);
+        service.retryPendingCompletions();
+        http.expectNone(updateUrl);
+      });
+
+      it('GET einer anderen Gruppe: bleibt wartend', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 2 }));
+        http.expectOne(`${api}/shopping-lists-with-items/2`).flush([aShoppingList({ id: 30, shoppingItems: [] })]);
+
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+        http.expectNone(updateUrl);
+      });
+
+      it('GET seiner Gruppe mit dem Eintrag (verschoben, umbenannt): sendet mit neuer Liste und neuem Namen', () => {
+        backToGroup1([
+          aShoppingList({ id: 10, shoppingItems: [aShoppingItem({ id: 12 })] }),
+          aShoppingList({ id: 20, shoppingItems: [aShoppingItem({ id: 11, name: 'Hafermilch', completed: false })] }),
+        ]);
+
+        expect(itemOf(11).completed).withContext('Wunsch überlagert').toBeTrue();
+        const retry = http.expectOne(updateUrl);
+        expect(retry.request.body).toEqual({ id: 11, name: 'Hafermilch', completed: true, shoppingListId: 20, groupId: 1 });
+        retry.flush({ ...retry.request.body });
+
+        expect(itemOf(11)).toEqual({ id: 11, name: 'Hafermilch', completed: true });
+        expect(service.pendingCompletionIds().size).toBe(0);
+      });
+
+      it('GET seiner Gruppe ohne den Eintrag (inzwischen gelöscht): still verworfen', () => {
+        backToGroup1([aShoppingList({ id: 10, shoppingItems: [aShoppingItem({ id: 12 })] })]);
+
+        expect(service.pendingCompletionIds().size).toBe(0);
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        http.expectNone(updateUrl);
+      });
+    });
+  });
+
+  describe('Einträge', () => {
+    it('hängt einen neuen Eintrag nach dem Speichern nur an die Zielliste an, Ergebnis true', async () => {
       const dto = itemDto({ shoppingListId: 20 });
 
-      service.addItemToShoppingList(dto);
+      const ergebnis = service.addItemToShoppingList(dto);
       const req = http.expectOne(`${api}/shopping-list/add-item`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(dto);
       req.flush({ ...dto, id: 22 }, created);
 
+      expect(await ergebnis).toBeTrue();
       expect(service.getShoppingLists()()).toEqual([
         existing[0],
         { ...existing[1], shoppingItems: [...existing[1].shoppingItems, { id: 22, name: 'Milch', completed: false }] },
       ]);
     });
 
-    it('lässt die Listen unverändert und zeigt einen Toast, wenn das Anlegen eines Eintrags fehlschlägt', () => {
-      service.addItemToShoppingList(itemDto({ shoppingListId: 20 }));
+    it('lässt die Listen unverändert und zeigt einen Toast, wenn das Anlegen eines Eintrags fehlschlägt, Ergebnis false', async () => {
+      spyOn(console, 'error');
+      const ergebnis = service.addItemToShoppingList(itemDto({ shoppingListId: 20 }));
       http.expectOne(`${api}/shopping-list/add-item`).flush(forbiddenBody, forbidden);
 
+      expect(await ergebnis).toBeFalse();
       expect(service.getShoppingLists()()).toEqual(existing);
       expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.shoppinglist.save.error');
     });
@@ -453,6 +1321,8 @@ describe('ShoppinglistService', () => {
       spyOn(console, 'warn');
       groupService.setActiveGroup(group);
       TestBed.flushEffects();
+      // die Ausgangslisten gehören zur aktiven Gruppe (der Wechsel oben leert die Listen, DIV-84)
+      service.getShoppingLists().set(existing);
     });
 
     describe('Grundfälle', () => {
@@ -831,6 +1701,8 @@ describe('ShoppinglistService', () => {
 
         switchTo(andereGruppe);
         switchTo(group);
+        // der Wechsel leert die Listen (DIV-84); dieselben Listen wieder anzeigen, ohne Revision zu übernehmen
+        service.getShoppingLists().set(response([1, 2, 3], 5));
         service.applyListOrder(listOrder(1, [3, 2, 1]));
 
         expect(listIds()).toEqual([3, 2, 1]);
@@ -1300,7 +2172,11 @@ describe('ShoppinglistService', () => {
       service.getShoppingLists()().find(list => list.id === listId)!.shoppingItems.map(item => item.id);
     const addItemsUrl = `${api}/shopping-list/add-items`;
 
-    beforeEach(() => switchTo(wg));
+    beforeEach(() => {
+      switchTo(wg);
+      // die Ausgangslisten gehören zur aktiven Gruppe (der Wechsel oben leert die Listen, DIV-84)
+      service.getShoppingLists().set(existing);
+    });
 
     describe('Eintrag anlegen: Duplikat (200)', () => {
       it('200 mit dem vorhandenen Eintrag: Hinweis-Toast mit dem Namen, kein zweiter Eintrag', () => {
@@ -1323,15 +2199,19 @@ describe('ShoppinglistService', () => {
         expect(alerts.showToast).not.toHaveBeenCalled();
       });
 
-      it('200 nach einem Gruppenwechsel: kein Toast, keine Änderung', () => {
-        service.addItemToShoppingList(itemDto({ shoppingListId: 10, groupId: 1 }));
+      it('200 nach einem Gruppenwechsel: kein Toast, keine Änderung', async () => {
+        const ergebnis = service.addItemToShoppingList(itemDto({ shoppingListId: 10, groupId: 1 }));
         const req = http.expectOne(`${api}/shopping-list/add-item`);
 
         switchTo(andereGruppe);
+        // der Wechsel leert die Listen (DIV-84); die Listen der neuen Gruppe dürfen sich nicht ändern
+        const listenDerNeuenGruppe = [aShoppingList({ id: 50 })];
+        service.getShoppingLists().set(listenDerNeuenGruppe);
         req.flush(itemDto({ id: 11, shoppingListId: 10, groupId: 1 }), { status: 200, statusText: 'OK' });
 
         expect(alerts.showToast).not.toHaveBeenCalled();
-        expect(service.getShoppingLists()()).toBe(existing);
+        expect(service.getShoppingLists()()).toBe(listenDerNeuenGruppe);
+        expect(await ergebnis).withContext('Antwort kam an, Ergebnis trotzdem true (DIV-84)').toBeTrue();
       });
     });
 

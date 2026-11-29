@@ -1,34 +1,56 @@
-import { HttpClient } from '@angular/common/http';
-import { effect, Injectable, signal, untracked, WritableSignal } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { effect, Injectable, OnDestroy, signal, untracked, WritableSignal } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
-import { Observable } from 'rxjs';
+import { Observable, timeout } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { AddEditShoppinglistDto } from '../model/add-edit-shoppinglist-dto';
 import { ShoppinglistDto } from '../model/shoppinglist-dto';
 import { AddEditShoppingItemDto } from '../model/add-edit-shopping-item-dto';
-import { ShoppingitemDto } from '../model/shoppingitem-dto';
 import { ShoppinglistOrderDto } from '../model/shoppinglist-order-dto';
 import { ShoppingitemOrderDto } from '../model/shoppingitem-order-dto';
 import { MoveShoppingItemDto } from '../model/move-shopping-item-dto';
 import { ShoppingitemMovedDto } from '../model/shoppingitem-moved-dto';
 import { ShoppingSuggestionsDto } from '../model/shopping-suggestions-dto';
 import { AddShoppingItemsDto } from '../model/add-shopping-items-dto';
-import { INIT_VALUES } from 'src/app/constants/default-values';
+import { INIT_NUMBERS, INIT_VALUES } from 'src/app/constants/default-values';
 import { Group } from 'src/app/model/group';
 import { LoadOptions } from 'src/app/model/load-options';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import {
-  addItem, addList, deleteAllItems, deleteItem, locateItem, moveItem, reorderItems, reorderLists
+  addItem, addList, deleteAllItems, deleteItem, locateItem, moveItem, reorderItems, reorderLists, updateItem
 } from '../shoppinglist-events';
 import {
   accept, acceptFromLoad, begin, confirmAdded, emptyScope, finish, OrderScope, UNKNOWN_REVISION
 } from '../shoppinglist-order';
+import { findItem, isTransientError, setCompleted, withCompletions } from '../shoppinglist-completion';
+
+/**
+ * Eigenes Abhaken eines Eintrags, bis der Server es bestätigt hat (DIV-84). `completed` ist der Wunsch (letzter Tap),
+ * `confirmed` der zuletzt bekannte Server-Stand (Rücksprungziel; fortgeschrieben aus Antworten, GETs und Events).
+ * Name, Liste und Gruppe sind der Stand beim Antippen, Fallback, wenn der Eintrag beim Senden nicht mehr in den
+ * angezeigten Listen steht. `failed`: der letzte Versuch scheiterte, der Wunsch wird nachgesendet.
+ * `awaitingRefresh`: 404 für einen nicht angezeigten Eintrag (andere Gruppe aktiv); erst ein erfolgreicher GET seiner
+ * Gruppe entscheidet, ob er nachgesendet (Eintrag vorhanden) oder verworfen wird (inzwischen gelöscht).
+ * `rejected`: dauerhaft abgelehnt; Rücksprung und Verwerfen laufen über den Drag-Puffer, damit vorher eingegangene
+ * Serverinformationen `confirmed` noch fortschreiben (Codex-Implementierungsreview F-001).
+ */
+interface PendingCompletion {
+  completed: boolean;
+  confirmed: boolean;
+  name: string;
+  shoppingListId: number;
+  groupId: number;
+  inFlight: boolean;
+  failed: boolean;
+  awaitingRefresh: boolean;
+  rejected: boolean;
+}
 
 @Injectable({
   providedIn: 'root'
 })
-export class ShoppinglistService {
+export class ShoppinglistService implements OnDestroy {
 
   private shoppingLists: WritableSignal<ShoppinglistDto[]> = signal<ShoppinglistDto[]>([]);
   private apiBaseUrl = environment.apiBaseUrl;
@@ -71,13 +93,24 @@ export class ShoppinglistService {
    */
   private pendingMoves = new Map<number, { sourceListId: number; targetListId: number; conflict: boolean }>();
   /**
-   * Bestätigte Zuordnungswechsel, solange ein GET läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt.
-   * `openLoads` hält je laufendem GET (eindeutige `loadId`) den `moveSeq` beim Start.
+   * Bestätigte Zuordnungswechsel und Status-Meldungen (DIV-84: eigene Abhak-Antwort, WebSocket `update-item`,
+   * Umbenennen-Antwort), solange ein GET läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt. Beide
+   * Logs nutzen dieselbe Sequenz `logSeq`; `openLoads` hält je laufendem GET (eindeutige `loadId`) ihren Stand beim Start.
+   * Status-Meldungen bekommen ihre Sequenz beim Eingang, auch wenn ihre Verarbeitung während eines Drags zurückgestellt
+   * wird (Codex-Implementierungsreview 3, F-001); im Log gilt daher je Eintrag die höchste Sequenz, nicht die Position.
    */
   private moveLog: { seq: number; itemId: number; sourceListId: number; targetListId: number }[] = [];
-  private moveSeq = 0;
+  private statusLog: { seq: number; itemId: number; completed: boolean }[] = [];
+  private logSeq = 0;
   private openLoads = new Map<number, number>();
   private loadSeq = 0;
+  /** Eigenes Abhaken je Eintrag-ID (DIV-84); überlebt Gruppenwechsel, nicht aber einen Sitzungswechsel. */
+  private pendingCompletions = new Map<number, PendingCompletion>();
+  /** IDs der gescheiterten, noch nicht bestätigten Haken (für den Indikator), auch solche mit `awaitingRefresh`. */
+  private pendingIds = signal<ReadonlySet<number>>(new Set());
+  public readonly pendingCompletionIds = this.pendingIds.asReadonly();
+  /** Takt zum Nachsenden; läuft nur, solange mindestens ein Haken nachzusenden ist (ohne `awaitingRefresh`). */
+  private retryTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private http: HttpClient,
@@ -96,6 +129,10 @@ export class ShoppinglistService {
 
   public getShoppingLists() {
     return this.shoppingLists;
+  }
+
+  ngOnDestroy(): void {
+    this.stopRetryTimer();
   }
 
   /** Drag-Start: asynchrone Änderungen der Listen bis `releaseUpdates` zurückstellen. */
@@ -132,7 +169,7 @@ export class ShoppinglistService {
 
     const inContext = this.captureContext();
     const loadId = ++this.loadSeq;
-    this.openLoads.set(loadId, this.moveSeq);
+    this.openLoads.set(loadId, this.logSeq);
     this.http
       .get<ShoppinglistDto[]>(`${this.shoppingListsWithItemsUrl}/${group.id}`)
       .subscribe({
@@ -141,10 +178,16 @@ export class ShoppinglistService {
           if (inContext() && options.isCurrent?.() !== false) {
             this.applyOrDefer(() => {
               const visible = this.shoppingLists();
-              // Inhalte: Antwort + seither bestätigte und offene Zuordnungswechsel; Reihenfolgen aus der rohen Antwort
-              this.shoppingLists.set(this.withMoves(result || [], this.openLoads.get(loadId) ?? this.moveSeq));
+              const startSeq = this.openLoads.get(loadId) ?? this.logSeq;
+              // Inhalte: Antwort + seither bestätigte und offene Zuordnungswechsel + seither gemeldete Status
+              // (= Serverstand); darüber die Wünsche ausstehender Haken (DIV-84). Reihenfolgen aus der rohen Antwort.
+              const loaded = this.withLoggedStatus(this.withMoves(result || [], startSeq), startSeq);
+              this.acceptLoadedCompletions(group.id, loaded);
+              this.shoppingLists.set(this.withWishes(loaded));
               this.acceptLoadedOrder(result || [], visible);
               this.endLoad(loadId);
+              // Netz ist da: ausstehende Haken mit den frisch geladenen Namen/Listen nachsenden (DIV-84)
+              this.retryPendingCompletions();
             });
           } else {
             this.endLoad(loadId);
@@ -158,8 +201,8 @@ export class ShoppinglistService {
             onComplete?.();
             return;
           }
+          // der bisherige Stand bleibt stehen (DIV-84, F-02); Listen einer anderen Gruppe leert schon syncContext
           console.error('Error fetching shoppinglists:', err);
-          if (inContext()) this.applyOrDefer(() => this.shoppingLists.set([]));
           onComplete?.();
         },
       });
@@ -281,26 +324,32 @@ export class ShoppinglistService {
   /**
    * 200 statt 201 (DIV-23): ein offener Eintrag gleichen Namens steht schon auf der Liste, die Antwort ist dieser
    * Eintrag. Hinweis per Toast; `appendItem` ist idempotent und ergänzt ihn nur, falls er lokal noch fehlt.
+   * Ergebnis für den Aufrufer (DIV-84, Eingabefeld): `true` nach erfolgreicher Antwort – auch wenn sie wegen eines
+   * Kontextwechsels verworfen oder während eines Drags zurückgestellt wird –, `false` nach einem Fehler.
    */
-  addItemToShoppingList(newShoppingItem: AddEditShoppingItemDto): void {
+  addItemToShoppingList(newShoppingItem: AddEditShoppingItemDto): Promise<boolean> {
     const inContext = this.captureContext();
-    this.http
-      .post<AddEditShoppingItemDto>(this.addItemToShoppingListUrl, newShoppingItem, { observe: 'response' })
-      .subscribe({
-        next: (response) => {
-          if (!inContext()) return;
-          const result = response.body!;
-          if (response.status === 200) {
-            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.item.duplicate', { itemName: result.name }));
+    return new Promise(resolve => {
+      this.http
+        .post<AddEditShoppingItemDto>(this.addItemToShoppingListUrl, newShoppingItem, { observe: 'response' })
+        .subscribe({
+          next: (response) => {
+            resolve(true);
+            if (!inContext()) return;
+            const result = response.body!;
+            if (response.status === 200) {
+              this.alertService.showToast(this.translate.instant('alerts.shoppinglist.item.duplicate', { itemName: result.name }));
+            }
+            this.applyOrDefer(() => this.appendItem(result));
+          },
+          error: (err) => {
+            console.error("Error adding shopping item:", err);
+            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+            resolve(false);
           }
-          this.applyOrDefer(() => this.appendItem(result));
-        },
-        error: (err) => {
-          console.error("Error adding shopping item:", err);
-          this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
-        }
-      })
-    }
+        });
+    });
+  }
 
     /** Einkaufsvorschläge einer Liste (DIV-23); transiente Dialogdaten, kein State. */
     getSuggestions(groupId: number, shoppingListId: number): Observable<ShoppingSuggestionsDto> {
@@ -340,40 +389,69 @@ export class ShoppinglistService {
       });
     }
 
-    /**
-     * `notifyOnError = false` beim Abhaken: kein Toast, damit Abhaken ohne Netz (Offline-Story) nicht bei jedem
-     * Antippen einen Fehler meldet.
-     */
-    updateItemOfShoppingList(updateShoppingItem: AddEditShoppingItemDto, notifyOnError = true): void {
+    /** Eintrag umbenennen; Abhaken läuft über `setItemCompleted`. */
+    updateItemOfShoppingList(updateShoppingItem: AddEditShoppingItemDto): void {
       this.http
         .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, updateShoppingItem)
         .subscribe({
           next: (result) => {
-            const updatedItem: ShoppingitemDto = {
-              id: result.id!,
-              name: result.name,
-              completed: result.completed
-            }
-
-            this.applyOrDefer(() => this.shoppingLists.update(lists =>
-              lists.map(list =>
-                list.shoppingItems.some(item => item.id === updatedItem.id)
-                  ? {
-                      ...list,
-                      shoppingItems: list.shoppingItems.map(item =>
-                        item.id === updatedItem.id ? updatedItem : item
-                      )
-                    }
-                  : list
-              )
-            ));
+            const seq = this.nextLogSeq();
+            this.applyOrDefer(() => this.applyServerItem(result, seq));
           },
           error: (err) => {
             console.error("Error updating shopping item:", err);
-            if (notifyOnError) this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+            this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
           }
         })
     }
+
+  /**
+   * Abhaken bzw. Reaktivieren (DIV-84, F-03): der Status wird sofort im State gesetzt (neues Objekt, keine Mutation)
+   * und gespeichert. Je Eintrag läuft höchstens ein Request; weitere Taps ändern nur den Wunsch, der nach der Antwort
+   * nachgesendet wird. Bei einem vorübergehenden Fehler (z. B. kein Netz) bleibt der Haken stehen und wird nachgesendet,
+   * bei einem dauerhaften springt der Eintrag auf den letzten bestätigten Stand zurück (Toast).
+   */
+  setItemCompleted(listId: number, itemId: number, completed: boolean): void {
+    this.syncContext();
+    const item = findItem(this.shoppingLists(), itemId);
+    if (!item) return;
+    const pending = this.pendingCompletions.get(itemId);
+    if (pending) {
+      pending.completed = completed;
+      pending.awaitingRefresh = false; // wieder angezeigt, also wieder sendbar
+      pending.rejected = false; // neuer Versuch statt des zurückgestellten Rücksprungs
+    } else {
+      this.pendingCompletions.set(itemId, {
+        completed, confirmed: item.completed, name: item.name, shoppingListId: listId,
+        groupId: this.groupService.activeGroupId(), inFlight: false, failed: false, awaitingRefresh: false,
+        rejected: false,
+      });
+    }
+    this.shoppingLists.update(lists => setCompleted(lists, itemId, completed));
+    if (!this.pendingCompletions.get(itemId)!.inFlight) this.sendCompletion(itemId);
+  }
+
+  /**
+   * Gescheiterte Haken erneut senden (DIV-84, ÜA-1), außer es läuft für sie schon ein Request oder sie warten auf das
+   * Laden ihrer Gruppe. Auslöser: Takt, erfolgreicher GET, erfolgreiches Abhaken sowie Reconnect und Resume
+   * (`AppComponent`).
+   */
+  retryPendingCompletions(): void {
+    this.syncContext();
+    for (const [itemId, pending] of this.pendingCompletions) {
+      if (pending.failed && !pending.inFlight && !pending.awaitingRefresh) this.sendCompletion(itemId);
+    }
+  }
+
+  /**
+   * WebSocket `update-item` eines anderen Mitglieds (DIV-84): Serverstand übernehmen, eigene Wünsche bleiben sichtbar.
+   * Der Page-Handler ruft dies direkt auf: die Sequenz gilt ab Eingang, die Verarbeitung läuft über den Drag-Puffer.
+   */
+  onItemUpdated(data: AddEditShoppingItemDto): void {
+    this.syncContext();
+    const seq = this.nextLogSeq();
+    this.applyOrDefer(() => this.applyServerItem(data, seq));
+  }
 
     deleteItemFromShoppingList(deleteShoppingItem: AddEditShoppingItemDto): void {
       this.http
@@ -551,13 +629,185 @@ export class ShoppinglistService {
     this.appendItem(data);
   }
 
+  // Abhaken: Hilfsmethoden (DIV-84)
+
+  /**
+   * Sendet den aktuellen Wunsch. Name und Liste kommen aus den angezeigten Listen (z. B. inzwischen umbenannt oder
+   * verschoben), sonst aus dem Stand beim Antippen. Eine Antwort, deren Eintrag inzwischen verworfen ist
+   * (Sitzungswechsel), ändert nichts mehr.
+   */
+  private sendCompletion(itemId: number): void {
+    const pending = this.pendingCompletions.get(itemId);
+    if (!pending) return;
+    const lists = this.shoppingLists();
+    const body: AddEditShoppingItemDto = {
+      id: itemId,
+      name: findItem(lists, itemId)?.name ?? pending.name,
+      completed: pending.completed,
+      shoppingListId: locateItem(lists, itemId) ?? pending.shoppingListId,
+      groupId: pending.groupId,
+    };
+    pending.inFlight = true;
+    const isCurrent = () => {
+      this.syncContext();
+      return this.pendingCompletions.get(itemId) === pending;
+    };
+    this.http
+      .put<AddEditShoppingItemDto>(this.updateItemOfShoppingListUrl, body)
+      // ohne Antwort (Funkloch) nicht auf den Browser-Timeout warten; gilt als vorübergehender Fehler (F-002)
+      .pipe(timeout(INIT_NUMBERS.SHOPPING_COMPLETION_TIMEOUT_MS))
+      .subscribe({
+        next: (result) => {
+          pending.inFlight = false;
+          if (isCurrent()) this.completionSaved(itemId, pending, result);
+        },
+        error: (err) => {
+          pending.inFlight = false;
+          if (isCurrent()) this.completionFailed(itemId, pending, err);
+        },
+      });
+  }
+
+  /**
+   * Erfolg: weiterer Tap während des Requests → nachsenden, sonst Eintrag aus der Antwort übernehmen. Danach die
+   * übrigen ausstehenden Haken nachsenden (Netz ist offensichtlich da). Transport (Folge-Request, Abschluss) sofort;
+   * der bestätigte Serverstand (Statuslog, `confirmed`, Anzeige) in Pufferreihenfolge wie WebSocket-Meldungen und
+   * GET-Antworten, damit eine während eines Drags zurückgestellte ältere Meldung ihn nicht überholt
+   * (Codex-Implementierungsreview 2, F-001).
+   */
+  private completionSaved(itemId: number, pending: PendingCompletion, result: AddEditShoppingItemDto): void {
+    const settled = pending.completed === result.completed;
+    pending.failed = false;
+    if (settled) {
+      this.pendingCompletions.delete(itemId);
+    } else {
+      this.sendCompletion(itemId);
+    }
+    const seq = this.nextLogSeq();
+    this.applyOrDefer(() => {
+      this.logStatus(seq, itemId, result.completed);
+      // auch ein inzwischen neu angelegter Haken desselben Eintrags, wie bei Live-Meldungen (Codex-Review 4, F-001)
+      const current = this.pendingCompletions.get(itemId);
+      if (current) current.confirmed = result.completed;
+      if (settled) this.shoppingLists.update(lists => this.withWishes(updateItem(lists, result)));
+    });
+    this.updateRetryState();
+    this.retryPendingCompletions();
+  }
+
+  /**
+   * Vorübergehender Fehler: der Haken bleibt stehen und wird nachgesendet (kein Toast). Dauerhafter Fehler: Rücksprung
+   * auf den letzten bekannten Serverstand und Toast, solange der Eintrag angezeigt wird. Ein 404 für einen nicht
+   * angezeigten Eintrag (andere Gruppe aktiv) wartet auf das Laden seiner Gruppe (F-003), andere werden still verworfen.
+   */
+  private completionFailed(itemId: number, pending: PendingCompletion, err: unknown): void {
+    if (isTransientError(err)) {
+      console.warn('Saving completion of shopping item failed, will retry:', err);
+      pending.failed = true;
+      this.updateRetryState();
+      return;
+    }
+    const visible = !!findItem(this.shoppingLists(), itemId);
+    if (!visible && err instanceof HttpErrorResponse && err.status === 404) {
+      console.warn('Saving completion of shopping item failed, waiting for its group to load:', err);
+      pending.failed = true;
+      pending.awaitingRefresh = true;
+      this.updateRetryState();
+      return;
+    }
+    console.error('Error saving completion of shopping item:', err);
+    pending.failed = false;
+    pending.rejected = true;
+    this.updateRetryState();
+    // in Pufferreihenfolge: während eines Drags zurückgestellte Serverinformationen schreiben `confirmed` vorher fort
+    this.applyOrDefer(() => {
+      if (this.pendingCompletions.get(itemId) !== pending || !pending.rejected) return; // inzwischen neu angetippt
+      this.pendingCompletions.delete(itemId);
+      if (!findItem(this.shoppingLists(), itemId)) return;
+      this.alertService.showToast(this.translate.instant('alerts.shoppinglist.save.error'));
+      this.shoppingLists.update(lists => setCompleted(lists, itemId, pending.confirmed));
+    });
+  }
+
+  /**
+   * Server-Stand eines Eintrags (WebSocket `update-item`, Umbenennen-Antwort): für laufende GETs protokollieren, den
+   * Serverstand eines ausstehenden Hakens fortschreiben und übernehmen; der eigene Wunsch bleibt sichtbar (F-004).
+   */
+  private applyServerItem(data: AddEditShoppingItemDto, seq: number): void {
+    this.logStatus(seq, data.id!, data.completed);
+    const pending = this.pendingCompletions.get(data.id!);
+    if (pending) pending.confirmed = data.completed;
+    this.shoppingLists.update(lists => this.withWishes(updateItem(lists, data)));
+  }
+
+  /** Wünsche aller ausstehenden Haken über die Listen legen. */
+  private withWishes(lists: ShoppinglistDto[]): ShoppinglistDto[] {
+    const wishes = new Map<number, boolean>();
+    for (const [itemId, pending] of this.pendingCompletions) wishes.set(itemId, pending.completed);
+    return withCompletions(lists, wishes);
+  }
+
+  /**
+   * GET-Erfolg der Gruppe `groupId` (Inhalte bereits mit Log, ohne Wünsche): Serverstand ausstehender Haken
+   * fortschreiben; wartende Haken dieser Gruppe werden wieder sendbar (Eintrag vorhanden) oder still verworfen (F-003).
+   */
+  private acceptLoadedCompletions(groupId: number, loaded: ShoppinglistDto[]): void {
+    for (const [itemId, pending] of this.pendingCompletions) {
+      const item = findItem(loaded, itemId);
+      if (item) {
+        pending.confirmed = item.completed;
+        pending.awaitingRefresh = false;
+      } else if (pending.awaitingRefresh && pending.groupId === groupId) {
+        this.pendingCompletions.delete(itemId);
+      }
+    }
+    this.updateRetryState();
+  }
+
+  /** Indikator-IDs aktualisieren und den Takt starten bzw. stoppen, je nachdem, ob Haken nachzusenden sind. */
+  private updateRetryState(): void {
+    const failedIds = new Set<number>();
+    let retryable = false;
+    for (const [itemId, pending] of this.pendingCompletions) {
+      if (!pending.failed) continue;
+      failedIds.add(itemId);
+      retryable ||= !pending.awaitingRefresh;
+    }
+    const current = this.pendingIds();
+    if (failedIds.size !== current.size || [...failedIds].some(id => !current.has(id))) this.pendingIds.set(failedIds);
+    if (!retryable) {
+      this.stopRetryTimer();
+    } else if (this.retryTimer === null) {
+      this.retryTimer = setInterval(() => this.retryPendingCompletions(), INIT_NUMBERS.SHOPPING_COMPLETION_RETRY_MS);
+    }
+  }
+
+  private stopRetryTimer(): void {
+    if (this.retryTimer === null) return;
+    clearInterval(this.retryTimer);
+    this.retryTimer = null;
+  }
+
   // Reihenfolge: Hilfsmethoden
 
-  /** Gruppe oder Sitzung gewechselt: Generation erhöhen und den gesamten Order-Zustand verwerfen. */
+  /**
+   * Gruppe oder Sitzung gewechselt: Generation erhöhen, den gesamten Order-Zustand verwerfen und die Listen leeren –
+   * Listen der alten Gruppe bzw. Sitzung werden in der neuen nie angezeigt, auch wenn deren Laden scheitert (DIV-84).
+   */
   private syncContext(): void {
     const groupId = this.groupService.activeGroupId();
     const session = this.groupService.session();
     if (groupId === this.contextGroupId && session === this.contextSession) return;
+    // eigenes Abhaken überlebt einen Gruppenwechsel, nicht aber Logout bzw. Wechsel der Anmelde-Sitzung (DIV-84)
+    if (session !== this.contextSession) {
+      this.pendingCompletions.clear();
+      this.updateRetryState();
+    } else {
+      // deren zurückgestellter Rücksprung wird unten mit dem Puffer verworfen
+      for (const [itemId, pending] of this.pendingCompletions) {
+        if (pending.rejected) this.pendingCompletions.delete(itemId);
+      }
+    }
     this.contextGroupId = groupId;
     this.contextSession = session;
     this.generation++;
@@ -566,7 +816,9 @@ export class ShoppinglistService {
     this.deferredUpdates = [];
     this.pendingMoves.clear();
     this.moveLog = [];
+    this.statusLog = [];
     this.openLoads.clear();
+    this.shoppingLists.set([]);
   }
 
   /**
@@ -691,7 +943,30 @@ export class ShoppinglistService {
   /** Bestätigten Zuordnungswechsel für laufende GETs merken (nur solange einer läuft). */
   private logMove(itemId: number, sourceListId: number, targetListId: number): void {
     if (this.openLoads.size === 0) return;
-    this.moveLog.push({ seq: ++this.moveSeq, itemId, sourceListId, targetListId });
+    this.moveLog.push({ seq: ++this.logSeq, itemId, sourceListId, targetListId });
+  }
+
+  /** Sequenz einer Status-Meldung beim Eingang (vor einer Zurückstellung während eines Drags). */
+  private nextLogSeq(): number {
+    return ++this.logSeq;
+  }
+
+  /**
+   * Status-Meldung des Servers mit ihrer Eingangs-Sequenz für laufende GETs merken (nur solange einer läuft, DIV-84).
+   * Ein GET, der erst nach dem Eingang gestartet wurde, enthält sie schon und ignoriert sie (`seq` ≤ sein Start).
+   */
+  private logStatus(seq: number, itemId: number, completed: boolean): void {
+    if (this.openLoads.size === 0) return;
+    this.statusLog.push({ seq, itemId, completed });
+  }
+
+  /** GET-Inhalte + je Eintrag die seit `startSeq` zuletzt eingegangene Status-Meldung (höchste Sequenz). */
+  private withLoggedStatus(lists: ShoppinglistDto[], startSeq: number): ShoppinglistDto[] {
+    const latest = new Map<number, { seq: number; completed: boolean }>();
+    for (const entry of this.statusLog) {
+      if (entry.seq > startSeq && entry.seq > (latest.get(entry.itemId)?.seq ?? -1)) latest.set(entry.itemId, entry);
+    }
+    return withCompletions(lists, new Map([...latest].map(([itemId, entry]) => [itemId, entry.completed])));
   }
 
   /** GET-Inhalte + seit `startSeq` bestätigte und offene eigene Zuordnungswechsel (wirken nur bei passender Quelle). */
@@ -706,15 +981,17 @@ export class ShoppinglistService {
     return result;
   }
 
-  /** GET beendet (Erfolg, Fehler oder verworfen): Log bis zum ältesten noch laufenden GET kürzen. */
+  /** GET beendet (Erfolg, Fehler oder verworfen): Logs bis zum ältesten noch laufenden GET kürzen. */
   private endLoad(loadId: number): void {
     this.openLoads.delete(loadId);
     if (this.openLoads.size === 0) {
       this.moveLog = [];
+      this.statusLog = [];
       return;
     }
     const oldestStart = Math.min(...this.openLoads.values());
     this.moveLog = this.moveLog.filter(entry => entry.seq > oldestStart);
+    this.statusLog = this.statusLog.filter(entry => entry.seq > oldestStart);
   }
 
   /** Sichtbare Listenreihenfolge = bestätigte, solange keine eigenen Requests offen sind. */

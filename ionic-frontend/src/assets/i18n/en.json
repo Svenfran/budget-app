@@ -156,7 +156,8 @@
             "delete_all_items": "Delete all items",
             "more_actions": "More actions",
             "item_placeholder": "Add a new item",
-            "suggestions": "Suggestions"
+            "suggestions": "Suggestions",
+            "item_pending": "Will be sent once you're online"
         }
     },
     "alerts": {

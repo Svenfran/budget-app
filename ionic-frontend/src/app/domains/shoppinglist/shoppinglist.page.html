@@ -79,6 +79,10 @@
               <ion-text slot="start">{{ j + 1 }}</ion-text>
               <ion-label [class.done]="item.completed" (click)="markAsDone(list, item)">
                 <ion-text>{{ item.name }}</ion-text>
+                <!-- DIV-84: Haken noch nicht beim Server angekommen, wird nachgesendet -->
+                <ion-icon *ngIf="pendingIds().has(item.id)" class="item-pending" name="cloud-upload-outline"
+                  color="medium" size="small" role="img"
+                  [attr.aria-label]="'domains.shoppinglists.item_pending' | translate"></ion-icon>
               </ion-label>
               <div class="ion-item-note" slot="end">
                 <ion-buttons slot="end">
