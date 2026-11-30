@@ -202,7 +202,9 @@ export class CartlistPage implements OnInit {
   
   refreshCartList(event: CustomEvent) {
     setTimeout(() => {
-      this.loadCartList(this.groupService.activeGroup(), true, false);
+      // leere Liste: Ladezustand zeigen – der Service hebt die Bestätigung beim Start auf, sonst stünde bis zur Antwort
+      // der Fehlerzustand da (DIV-115, Implementierungsreview 2 F-002); vorhandene Ausgaben bleiben stehen
+      this.loadCartList(this.groupService.activeGroup(), true, this.initCartList().length === 0);
       this.resetFilterParams();
       (event.target as HTMLIonRefresherElement).complete();
     }, 2000);

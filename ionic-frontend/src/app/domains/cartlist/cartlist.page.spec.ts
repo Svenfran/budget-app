@@ -1790,6 +1790,74 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     expect(errorState()).not.toBeNull();
   }));
 
+  // Implementierungsreview 2, F-002: Refresh einer bestätigt leeren Liste zeigte bis zur Antwort den Fehlerzustand
+  describe('Pull-to-Refresh einer leeren Liste (Regression F-002)', () => {
+    let refresher: { complete: jasmine.Spy };
+
+    function startRefreshOnEmptyList() {
+      http.expectOne(url(1)).flush([]);
+      render();
+      expect(emptyState()).not.toBeNull();
+      refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+      tick(2000);
+      render();
+    }
+
+    it('während die Anfrage läuft: Ladezustand, weder Fehler noch Empty State', fakeAsync(() => {
+      startRefreshOnEmptyList();
+
+      expect(spinner()).not.toBeNull();
+      expect(errorState()).toBeNull();
+      expect(emptyState()).toBeNull();
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      http.expectOne(url(1)).flush([]);
+    }));
+
+    it('Antwort leer → wieder Empty State', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush([]);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(emptyState()).not.toBeNull();
+      expect(errorState()).toBeNull();
+    }));
+
+    it('Antwort mit Ausgaben → normale Ansicht', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush([cart(4)]);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(page.viewState).toBe('content');
+    }));
+
+    it('Fehler → Fehlerzustand', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(errorState()).not.toBeNull();
+      expect(emptyState()).toBeNull();
+    }));
+  });
+
+  it('Pull-to-Refresh mit vorhandenen Ausgaben: kein Seiten-Ladezustand, die Liste bleibt stehen', fakeAsync(() => {
+    http.expectOne(url(1)).flush([cart(1)]);
+    render();
+
+    page.refreshCartList({ target: { complete: () => undefined } } as unknown as CustomEvent);
+    tick(2000);
+    render();
+
+    expect(page.isLoading).toBeFalse();
+    expect(spinner()).toBeNull();
+    expect(page.viewState).toBe('content');
+    http.expectOne(url(1)).flush([cart(1)]);
+  }));
+
   it('überholter Pull-to-Refresh: Refresher wird abgeschlossen, die neuere Anfrage gewinnt', fakeAsync(() => {
     http.expectOne(url(1)).flush('Server error', serverError);
     render();
