@@ -1,4 +1,4 @@
-import { Component, effect, NgZone, signal } from '@angular/core';
+import { Component, effect, NgZone, OnDestroy, signal } from '@angular/core';
 import {Subscription } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { Router } from '@angular/router';
@@ -33,7 +33,7 @@ import { openGroupFormSheet } from './groupoverview/group-form-sheet/group-form-
   styleUrls: ['app.component.scss'],
   standalone: false,
 })
-export class AppComponent {
+export class AppComponent implements OnDestroy {
   private userSub!: Subscription;
   public shoppingLists: Group[] = [];
   public sideNavGroups = this.groupService.groupsSideNav;

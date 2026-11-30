@@ -23,6 +23,8 @@ Project-specific details live in the sub-project files — read the relevant one
   - **Auth (DIV-65):** short-lived access tokens (JWT, 15 min, claim `sid`) plus server-side refresh-token sessions
     (30 days sliding, max. 90 days, rotation with replay detection). The backend stores sessions in
     `auth_session`/`refresh_token`, refresh tokens only as HMAC hash.
+  - **Registration (DIV-112):** creates only the user and a session, no default group; a user may have zero groups.
+    The app's onboarding lets the user create the first group (see `ionic-frontend/CLAUDE.md` → Onboarding).
   - **Storage in the app:** the refresh token lives in the Android Keystore, the access token only in memory.
   - **Headers:** the frontend's `AuthHttpInterceptorService` sends `Accept-Language` and `X-Error-Format` on every
     request. While a session exists it also sends `Authorization` + `DeviceId` on `/api/**` (except `/api/auth/**`)
