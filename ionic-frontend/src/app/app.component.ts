@@ -370,7 +370,9 @@ export class AppComponent implements OnDestroy {
           this.groupService.updateActiveGroup(this.sideNavGroups(), this.activeGroup);
         }
 
-        if (this.sideNavGroups().length === 0) {
+        // nur aus einer schon vollständig geladenen Liste auf „keine Gruppe“ schließen; vor dem ersten Laden entscheidet
+        // der laufende Abruf (er wird wegen markGroupsChanged neu gestartet; Codex-Implementierungsreview 3, F-001)
+        if (this.sideNavGroups().length === 0 && this.groupService.groupsLoaded()) {
           this.groupService.enterNoGroupsState();
         }
       },
@@ -393,7 +395,9 @@ export class AppComponent implements OnDestroy {
           this.groupService.updateActiveGroup(this.sideNavGroups(), this.activeGroup);
         }
 
-        if (this.sideNavGroups().length === 0) {
+        // nur aus einer schon vollständig geladenen Liste auf „keine Gruppe“ schließen; vor dem ersten Laden entscheidet
+        // der laufende Abruf (er wird wegen markGroupsChanged neu gestartet; Codex-Implementierungsreview 3, F-001)
+        if (this.sideNavGroups().length === 0 && this.groupService.groupsLoaded()) {
           this.groupService.enterNoGroupsState();
         }
       

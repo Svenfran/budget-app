@@ -1494,14 +1494,15 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(service.hasNoGroups()).toBeFalse();
   }));
 
-  // Codex-Implementierungsreview 2, F-001: eine ältere Gruppenantwort überschrieb die gerade angelegte Gruppe und
-  // schickte den Nutzer zurück in die Ersteinrichtung
+  // Codex-Implementierungsreviews 2 und 3: Eine ältere Gruppenantwort (Erfolg oder Fehler) überschrieb eine inzwischen
+  // bestätigte Gruppenänderung; verworfen wurde sie dann so, dass ein unvollständiger Stand als geladen galt. Jetzt:
+  // veraltete Antwort ändert nichts, gilt nicht als geladen und löst einen neuen Abruf aus.
   describe('ältere Gruppenantwort nach einer bestätigten Gruppenänderung', () => {
     [
       { abruf: 'regulär', silent: false },
       { abruf: 'still', silent: true },
     ].forEach(({ abruf, silent }) => {
-      it(`${abruf}: Antwort [] nach erfolgreicher Anlage verdrängt die neue Gruppe nicht`, fakeAsync(() => {
+      it(`${abruf}: Antwort [] nach erfolgreicher Anlage verdrängt die neue Gruppe nicht, neu geladen wird`, fakeAsync(() => {
         let loaded: Group[] | null | undefined;
         service.sideNavLoaded().then(groups => loaded = groups);
         service.getGroupsForSideNav({ silent });
@@ -1515,11 +1516,63 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
 
         expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
         expect(service.activeGroupId()).toBe(4);
+        expect(startNavigations()).toBe(0);
+        expect(loaded).withContext('veraltete Antwort gilt nicht als geladen').toBeUndefined();
+
+        http.expectOne(sideNavUrl).flush([aGroup({ id: 4, name: 'Haushalt' })]);
+        flushMicrotasks();
+
+        expect(loaded!.map(g => g.id)).withContext('erst der neue Abruf schließt sideNavLoaded ab').toEqual([4]);
+        expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+        expect(service.activeGroupId()).toBe(4);
         expect(service.hasNoGroups()).toBeFalse();
         expect(startNavigations()).toBe(0);
-        expect(loaded!.map(g => g.id)).withContext('sideNavLoaded schließt trotzdem ab').toEqual([4]);
       }));
     });
+
+    it('regulär: veralteter Fehler leert die Liste nicht, neu geladen wird (Review 3, F-002)', fakeAsync(() => {
+      spyOn(console, 'error');
+      service.getGroupsForSideNav();
+      const olderLoad = http.expectOne(sideNavUrl);
+
+      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
+      flushMicrotasks();
+      olderLoad.flush('boom', { status: 500, statusText: 'Server Error' });
+      flushMicrotasks();
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+      expect(service.groupOverviewList().map(g => g.id)).toEqual([4]);
+      expect(service.activeGroupId()).toBe(4);
+      expect(service.groupsLoaded()).toBeFalse();
+
+      http.expectOne(sideNavUrl).flush([aGroup({ id: 4, name: 'Haushalt' })]);
+      flushMicrotasks();
+      expect(service.groupsLoaded()).toBeTrue();
+      expect(startNavigations()).toBe(0);
+    }));
+
+    it('erster Abruf, dann Löschung per WebSocket: kein Onboarding aus der unvollständigen Liste, die verbleibende Gruppe zählt (Review 3, F-001)', fakeAsync(() => {
+      let loaded: Group[] | null | undefined;
+      service.sideNavLoaded().then(groups => loaded = groups);
+      service.getGroupsForSideNav();
+      const initialLoad = http.expectOne(sideNavUrl);
+
+      // wie AppComponent beim Event delete-group vor dem ersten Laden: Liste noch leer, aber nicht geladen
+      expect(service.groupsLoaded()).withContext('vor dem ersten Laden kein Schluss auf „keine Gruppe“').toBeFalse();
+      service.markGroupsChanged();
+      initialLoad.flush([aGroup({ id: 1 }), aGroup({ id: 2 })]);
+      flushMicrotasks();
+
+      expect(loaded).toBeUndefined();
+      http.expectOne(sideNavUrl).flush([aGroup({ id: 2 })]);
+      flushMicrotasks();
+
+      expect(loaded!.map(g => g.id)).toEqual([2]);
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([2]);
+      expect(service.hasNoGroups()).toBeFalse();
+      expect(startNavigations()).toBe(0);
+    }));
 
     it('regulär: übernommene Aufnahme (WebSocket) wird von einer älteren leeren Antwort nicht verdrängt', fakeAsync(() => {
       service.getGroupsForSideNav();
@@ -1532,11 +1585,15 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       flushMicrotasks();
 
       expect(service.groupsSideNav().map(g => g.id)).toEqual([9]);
+      http.expectOne(sideNavUrl).flush([aGroup({ id: 9, name: 'WG' })]);
+      flushMicrotasks();
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([9]);
       expect(startNavigations()).toBe(0);
     }));
 
     it('regulär: Anlage während des Storage-Lesens – die neue aktive Gruppe bleibt, kein älteres ACTIVE_GROUP', fakeAsync(() => {
       const wg = aGroup({ id: 1, name: 'WG' });
+      const haushalt = aGroup({ id: 4, name: 'Haushalt' });
       let releaseRead!: (group: Group | null) => void;
       const read = storage.getItem.bind(storage);
       spyOn(storage, 'getItem').and.callFake(<T>(key: string): Promise<T | null> => key === 'ACTIVE_GROUP'
@@ -1547,9 +1604,16 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       flushMicrotasks();
 
       service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
-      http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
+      http.expectOne(addUrl).flush(haushalt);
       // das Lesen startete vor der Anlage und liefert die damals gespeicherte aktive Gruppe
       releaseRead(wg);
+      flushMicrotasks();
+
+      expect(service.activeGroupId()).toBe(4);
+      // neuer Abruf; dessen Lesen liefert die inzwischen gespeicherte neue Gruppe
+      http.expectOne(sideNavUrl).flush([wg, haushalt]);
+      flushMicrotasks();
+      releaseRead(haushalt);
       flushMicrotasks();
 
       expect(service.groupsSideNav().map(g => g.id)).toEqual([1, 4]);
@@ -1562,6 +1626,17 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       sideNav([aGroup({ id: 5 }), aGroup({ id: 6 })]);
 
       expect(service.groupsSideNav().map(g => g.id)).toEqual([5, 6]);
+      expect(service.groupsLoaded()).toBeTrue();
+    }));
+
+    it('groupsLoaded: erst nach dem ersten vollständigen Laden, nach einem Sitzungswechsel wieder nicht', fakeAsync(() => {
+      expect(service.groupsLoaded()).toBeFalse();
+
+      sideNav([]);
+      expect(service.groupsLoaded()).toBeTrue();
+
+      login(8);
+      expect(service.groupsLoaded()).toBeFalse();
     }));
   });
 

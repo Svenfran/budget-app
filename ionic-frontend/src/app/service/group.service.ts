@@ -148,6 +148,14 @@ export class GroupService {
     this.groupsChangeCount++;
   }
 
+  /**
+   * Ist die Gruppenliste in dieser Anmelde-Sitzung schon einmal vollständig geladen? Vorher ist eine leere Liste nur der
+   * Ausgangszustand, kein Beleg für „keine Gruppe“ (Codex-Implementierungsreview 3, F-001).
+   */
+  groupsLoaded(): boolean {
+    return this.sessionUserId !== null && this.sideNavLoadedSession === this.session();
+  }
+
   /** Angemeldeter Nutzer der aktuellen Sitzung (`null` ohne Anmeldung). */
   get currentUserId(): number | null {
     return this.sessionUserId;
@@ -190,7 +198,7 @@ export class GroupService {
    * `null`, wenn dieser Ladevorgang fehlschlägt. Weist nie zurück; eine Zeitgrenze setzt der Aufrufer.
    */
   sideNavLoaded(): Promise<Group[] | null> {
-    if (this.sessionUserId !== null && this.sideNavLoadedSession === this.session()) {
+    if (this.groupsLoaded()) {
       return Promise.resolve(this.groupsSideNav());
     }
     return new Promise(resolve => this.sideNavWaiters.push(resolve));
@@ -275,23 +283,30 @@ export class GroupService {
   getGroupsForSideNav(options: LoadOptions = {}): void {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-58)
     const isCurrent = options.isCurrent ?? this.sessionGuard();
-    // Antwort älter als eine inzwischen bestätigte Gruppenänderung: neueren Stand behalten (Codex-Review 2, F-001)
+    // Antwort (Erfolg oder Fehler) älter als eine inzwischen bestätigte Gruppenänderung: Sie ändert nichts und gilt nicht
+    // als geladen; stattdessen sofort neu laden. Nur eine aktuelle Antwort schließt `sideNavLoaded()` ab – sonst würde
+    // ein unvollständiger Stand (z. B. nur per WebSocket geändert, nie geladen) als vollständig bestätigt
+    // (Codex-Implementierungsreviews 2 und 3).
     const changeCount = this.groupsChangeCount;
     const outdated = () => changeCount !== this.groupsChangeCount;
+    const reload = () => this.getGroupsForSideNav({ silent: options.silent, isCurrent });
     this.http
       .get<Group[]>(this.groupsSideNavUrl)
       .subscribe({
         next: async (result) => {
           if (options.silent) {
-            if (isCurrent()) {
-              if (!outdated()) this.applyGroupsSilently(result || []);
-              this.finishSideNavLoad(this.groupsSideNav());
+            if (!isCurrent()) return;
+            if (outdated()) {
+              reload();
+              return;
             }
+            this.applyGroupsSilently(result || []);
+            this.finishSideNavLoad(this.groupsSideNav());
             return;
           }
           if (!isCurrent()) return;
           if (outdated()) {
-            this.finishSideNavLoad(this.groupsSideNav());
+            reload();
             return;
           }
           this.groupsSideNav.set(result || []);
@@ -299,9 +314,9 @@ export class GroupService {
           const activeGroup: Group = await this.storageService.getItem('ACTIVE_GROUP') as Group;
           // erneut prüfen: Logout während des Storage-Lesens darf aktive Gruppe, Storage und Navigation nicht mehr ändern
           if (!isCurrent()) return;
-          // eine Gruppenänderung während des Storage-Lesens hat Liste und aktive Gruppe schon selbst gesetzt
+          // eine Gruppenänderung während des Storage-Lesens: deren aktive Gruppe nicht mit dem älteren Stand überschreiben
           if (outdated()) {
-            this.finishSideNavLoad(this.groupsSideNav());
+            reload();
             return;
           }
           const groups = this.groupsSideNav();
@@ -326,6 +341,11 @@ export class GroupService {
             return;
           }
           if (!isCurrent()) return;
+          // ein veralteter Fehler darf den inzwischen bestätigten Stand nicht leeren (Codex-Implementierungsreview 3, F-002)
+          if (outdated()) {
+            reload();
+            return;
+          }
           console.error("Error fetching groups:", err);
           this.groupsSideNav.set([]);
           this.finishSideNavLoad(null);
