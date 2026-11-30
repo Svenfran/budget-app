@@ -1472,6 +1472,38 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(startNavigations()).toBe(1);
   }));
 
+  // Codex-Implementierungsreview F-001: Der reguläre Abruf löschte bei Gruppen nur den Status und ließ das Onboarding offen
+  it('regulärer Abruf mit Gruppe bei offenem Willkommen: verlässt das Onboarding und macht laufende Fortsetzungen ungültig', fakeAsync(() => {
+    spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/onboarding/welcome');
+    const welcomeContinuation = service.onboardingGuard();
+
+    sideNav([aGroup({ id: 5 })]);
+
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(service.hasNoGroups()).toBeFalse();
+    expect(welcomeContinuation()).toBeFalse();
+  }));
+
+  it('regulärer Abruf mit Gruppe bei gesetztem 0-Gruppen-Zustand (z. B. im Profil): verlässt den Zustand', fakeAsync(() => {
+    sideNav([]);
+    navigate.calls.reset();
+
+    sideNav([aGroup({ id: 5 })]);
+
+    expect(navigate).toHaveBeenCalledOnceWith('/domains/tabs/overview', { replaceUrl: true });
+    expect(service.hasNoGroups()).toBeFalse();
+  }));
+
+  it('leaveNoGroupsState meldet, ob die Navigation gelang (false auch bei einem Fehler)', async () => {
+    expect(await service.leaveNoGroupsState('/domains/tabs/cartlist')).toBeTrue();
+
+    navigate.and.resolveTo(false);
+    expect(await service.leaveNoGroupsState('/domains/tabs/cartlist')).toBeFalse();
+
+    navigate.and.rejectWith(new Error('Navigation abgebrochen'));
+    expect(await service.leaveNoGroupsState('/domains/tabs/cartlist')).toBeFalse();
+  });
+
   it('leaveNoGroupsState navigiert auch, wenn das Löschen des Willkommensstatus hängt oder scheitert', fakeAsync(() => {
     spyOn(onboarding, 'clearWelcomePending').and.returnValue(new Promise<boolean>(() => undefined));
     service.hasNoGroups.set(true);

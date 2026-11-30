@@ -208,13 +208,16 @@ export class GroupService {
 
   /**
    * Der Nutzer hat wieder eine Gruppe (eigene angelegt oder aufgenommen): Zustand verlassen und navigieren (DIV-112).
-   * Synchron; den Willkommensstatus löscht er im Hintergrund, damit der Übergang nie am Storage hängt.
+   * Zustand und Zähler ändern sich synchron; den Willkommensstatus löscht er im Hintergrund, damit der Übergang nie am
+   * Storage hängt. Das Promise meldet, ob die Navigation gelang (`false` auch bei einem Fehler), für Aufrufer, die bis
+   * dahin gesperrt bleiben.
    */
-  leaveNoGroupsState(url: string): void {
+  leaveNoGroupsState(url: string): Promise<boolean> {
     this.onboardingLeaveCount++;
     this.hasNoGroups.set(false);
-    this.router.navigateByUrl(url, { replaceUrl: true });
+    const navigated = this.router.navigateByUrl(url, { replaceUrl: true }).catch(() => false);
     this.clearWelcomePendingInBackground();
+    return navigated;
   }
 
   private clearWelcomePendingInBackground(): void {
@@ -282,6 +285,10 @@ export class GroupService {
 
           if (groups.length === 0) {
             this.enterNoGroupsState();
+          } else if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.ONBOARDING)) {
+            // Mitgliedschaft erst jetzt bekannt (z. B. Aufnahme vor dem WebSocket-Connect), Onboarding schon offen:
+            // verlassen wie beim stillen Abgleich, sonst hinge der Nutzer dort fest (Codex-Implementierungsreview F-001)
+            this.leaveNoGroupsState('/domains/tabs/overview');
           } else {
             // ein veralteter Willkommensstatus (z. B. Gruppe auf einem anderen Gerät angelegt) soll später nicht mehr greifen
             this.clearWelcomePendingInBackground();

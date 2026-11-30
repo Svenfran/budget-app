@@ -82,20 +82,26 @@ export class OnboardingStartPage implements OnInit {
     const group = toGroup(this.form.getRawValue());
     this.saving.set(true);
     this.form.disable({ emitEvent: false });
+    // Nach Erfolg bleibt die Seite gesperrt, bis sie verlassen ist: Die Navigation (beim ersten Mal mit Laden des
+    // Lazy-Moduls) dauert, ein zweiter Tipp legte sonst eine weitere Gruppe an (Codex-Implementierungsreview F-002).
+    let keepLocked = false;
     try {
       const result = await this.groupService.addGroup(group);
       // Antwort nach Logout/Nutzerwechsel: weder navigieren noch abgleichen
       if (result === 'stale' || !isCurrent()) return;
       if (result === 'ok') {
-        this.groupService.leaveNoGroupsState(AFTER_CREATE_URL);
+        // nur eine gescheiterte Navigation entsperrt wieder (die Gruppe existiert dann schon; sie liegt in der Seitenleiste)
+        keepLocked = await this.groupService.leaveNoGroupsState(AFTER_CREATE_URL);
         return;
       }
       // Fehler (Hinweis kommt aus addGroup): Wurde die Gruppe trotzdem angelegt oder ist der Nutzer inzwischen Mitglied,
       // verlässt der stille Abgleich die Seite – so entsteht beim erneuten Versuch möglichst keine doppelte Gruppe.
       this.groupService.getGroupsForSideNav({ silent: true, isCurrent });
     } finally {
-      this.saving.set(false);
-      this.form.enable({ emitEvent: false });
+      if (!keepLocked) {
+        this.saving.set(false);
+        this.form.enable({ emitEvent: false });
+      }
     }
   }
 

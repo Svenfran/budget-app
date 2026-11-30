@@ -34,7 +34,7 @@ describe('OnboardingStartPage (DIV-114)', () => {
     sessionCurrent = true;
     groupService = {
       addGroup: jasmine.createSpy('addGroup').and.resolveTo('ok'),
-      leaveNoGroupsState: jasmine.createSpy('leaveNoGroupsState'),
+      leaveNoGroupsState: jasmine.createSpy('leaveNoGroupsState').and.resolveTo(true),
       getGroupsForSideNav: jasmine.createSpy('getGroupsForSideNav'),
       sessionGuard: jasmine.createSpy('sessionGuard').and.callFake(() => () => sessionCurrent),
     };
@@ -157,6 +157,38 @@ describe('OnboardingStartPage (DIV-114)', () => {
     expect(groupService.leaveNoGroupsState).toHaveBeenCalledOnceWith(AFTER_CREATE_URL);
     expect(AFTER_CREATE_URL).toBe('/domains/tabs/cartlist');
     expect(groupService.getGroupsForSideNav).not.toHaveBeenCalled();
+  });
+
+  // Codex-Implementierungsreview F-002: Erfolg entsperrte schon vor dem Seitenwechsel, ein zweiter Tipp legte eine weitere Gruppe an
+  it('Erfolg: bleibt gesperrt, solange die Navigation läuft – ein zweiter Tipp legt keine weitere Gruppe an', async () => {
+    let finishNavigation!: (navigated: boolean) => void;
+    groupService.leaveNoGroupsState.and.returnValue(new Promise<boolean>(resolve => finishNavigation = resolve));
+
+    const done = page.onSubmit();
+    await new Promise(resolve => setTimeout(resolve));
+    fixture.detectChanges();
+
+    expect(groupService.leaveNoGroupsState).toHaveBeenCalledOnceWith(AFTER_CREATE_URL);
+    expect(page.saving()).withContext('während der Navigation').toBeTrue();
+    expect(page.form.disabled).toBeTrue();
+    expect(createButton().disabled).toBeTrue();
+
+    await page.onSubmit();
+    expect(groupService.addGroup).toHaveBeenCalledTimes(1);
+
+    finishNavigation(true);
+    await done;
+    expect(page.saving()).withContext('nach dem Seitenwechsel').toBeTrue();
+    expect(groupService.addGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it('Erfolg, aber Navigation gescheitert: Seite wird wieder bedienbar', async () => {
+    groupService.leaveNoGroupsState.and.resolveTo(false);
+
+    await page.onSubmit();
+
+    expect(page.saving()).toBeFalse();
+    expect(page.form.enabled).toBeTrue();
   });
 
   it('Fehler: bleibt mit den Eingaben, gleicht still ab und erlaubt einen erneuten Versuch', async () => {
