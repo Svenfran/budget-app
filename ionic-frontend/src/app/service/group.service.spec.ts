@@ -1620,6 +1620,63 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       expect(service.activeGroupId()).toBe(4);
     }));
 
+    // Codex-Implementierungsreview 4, F-001: der Neu-Abruf schlug fehl und leerte die schon geladene Liste
+    it('regulär: Neu-Abruf schlägt fehl – die bestätigte Gruppe bleibt, kein falsches Onboarding', fakeAsync(() => {
+      spyOn(console, 'error');
+      sideNav([]);
+      navigate.calls.reset();
+      service.getGroupsForSideNav();
+      const olderLoad = http.expectOne(sideNavUrl);
+
+      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
+      flushMicrotasks();
+      olderLoad.flush([]);
+      flushMicrotasks();
+      http.expectOne(sideNavUrl).flush('boom', { status: 500, statusText: 'Server Error' });
+      flushMicrotasks();
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+      expect(service.groupOverviewList().map(g => g.id)).toEqual([4]);
+      expect(service.activeGroupId()).toBe(4);
+      let loaded: Group[] | null | undefined;
+      service.sideNavLoaded().then(groups => loaded = groups);
+      flushMicrotasks();
+      expect(loaded!.map(g => g.id)).withContext('Start-Guard sieht die Gruppe').toEqual([4]);
+      expect(startNavigations()).toBe(0);
+    }));
+
+    it('regulär: Ladefehler nach dem ersten erfolgreichen Laden lässt die Liste stehen', fakeAsync(() => {
+      spyOn(console, 'error');
+      sideNav([aGroup({ id: 5 })]);
+
+      service.getGroupsForSideNav();
+      http.expectOne(sideNavUrl).flush('boom', { status: 500, statusText: 'Server Error' });
+      flushMicrotasks();
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([5]);
+    }));
+
+    // Codex-Implementierungsreview 4, F-002: veralteter Fehler im stillen Pfad lud nicht neu
+    it('still: veralteter Fehler lädt neu, erst die aktuelle Antwort gilt als geladen', fakeAsync(() => {
+      spyOn(console, 'warn');
+      let loaded: Group[] | null | undefined;
+      service.sideNavLoaded().then(groups => loaded = groups);
+      service.getGroupsForSideNav({ silent: true });
+      const olderLoad = http.expectOne(sideNavUrl);
+
+      service.markGroupsChanged();
+      olderLoad.flush('boom', { status: 500, statusText: 'Server Error' });
+      flushMicrotasks();
+      expect(loaded).toBeUndefined();
+
+      http.expectOne(sideNavUrl).flush([aGroup({ id: 7 })]);
+      flushMicrotasks();
+
+      expect(loaded!.map(g => g.id)).toEqual([7]);
+      expect(service.groupsLoaded()).toBeTrue();
+    }));
+
     it('ohne zwischenzeitliche Änderung übernimmt der Abruf seine Antwort wie bisher', fakeAsync(() => {
       service.groupsSideNav.set([aGroup({ id: 9 })]);
 

@@ -336,18 +336,21 @@ export class GroupService {
           }
         },
         error: (err) => {
-          if (options.silent) {
-            console.warn("Silent resync of groups failed:", err);
-            return;
-          }
           if (!isCurrent()) return;
-          // ein veralteter Fehler darf den inzwischen bestätigten Stand nicht leeren (Codex-Implementierungsreview 3, F-002)
+          // ein veralteter Fehler (still oder regulär) ändert nichts, neu laden (Codex-Implementierungsreviews 3/4, F-002)
           if (outdated()) {
             reload();
             return;
           }
+          if (options.silent) {
+            console.warn("Silent resync of groups failed:", err);
+            return;
+          }
           console.error("Error fetching groups:", err);
-          this.groupsSideNav.set([]);
+          // Nur der allererste Abruf der Sitzung hinterlässt eine leere Liste; danach bleibt der zuletzt bestätigte Stand
+          // stehen (wie beim stillen Abgleich) – sonst schickte ein fehlgeschlagener Abruf den Nutzer trotz Gruppe ins
+          // Onboarding (Codex-Implementierungsreview 4, F-001).
+          if (!this.groupsLoaded()) this.groupsSideNav.set([]);
           this.finishSideNavLoad(null);
         }
       });
