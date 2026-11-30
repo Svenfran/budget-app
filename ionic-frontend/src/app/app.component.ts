@@ -359,6 +359,8 @@ export class AppComponent implements OnDestroy {
         this.sideNavGroups.update(groups => 
           groups.filter(group => group.id !== data.id)
         );
+        // ein laufender Gruppenabruf mit älterem Stand darf diese Änderung nicht überschreiben (DIV-112)
+        this.groupService.markGroupsChanged();
 
         this.groupOverviewList.update(groups => 
           groups.filter(group => group.id !== data.id)
@@ -387,6 +389,7 @@ export class AppComponent implements OnDestroy {
           this.sideNavGroups.update(
             groups => groups.filter(group => group.id !== parsedData.id)
           );
+          this.groupService.markGroupsChanged();
           this.groupService.updateActiveGroup(this.sideNavGroups(), this.activeGroup);
         }
 
@@ -412,6 +415,7 @@ export class AppComponent implements OnDestroy {
         // wie in der Übersicht nicht doppelt aufnehmen (z. B. nach einem Resync vor dem Event)
         if (parsedData.updatedMember.id === this.user?.id && !this.sideNavGroups().some(g => g.id === group.id)) {
           this.sideNavGroups.update(groups => [...groups, group]);
+          this.groupService.markGroupsChanged();
         }
 
         if (this.router.url.includes(INIT_VALUES.ONBOARDING)) {

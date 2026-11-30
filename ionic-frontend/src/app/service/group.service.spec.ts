@@ -1494,6 +1494,77 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(service.hasNoGroups()).toBeFalse();
   }));
 
+  // Codex-Implementierungsreview 2, F-001: eine ältere Gruppenantwort überschrieb die gerade angelegte Gruppe und
+  // schickte den Nutzer zurück in die Ersteinrichtung
+  describe('ältere Gruppenantwort nach einer bestätigten Gruppenänderung', () => {
+    [
+      { abruf: 'regulär', silent: false },
+      { abruf: 'still', silent: true },
+    ].forEach(({ abruf, silent }) => {
+      it(`${abruf}: Antwort [] nach erfolgreicher Anlage verdrängt die neue Gruppe nicht`, fakeAsync(() => {
+        let loaded: Group[] | null | undefined;
+        service.sideNavLoaded().then(groups => loaded = groups);
+        service.getGroupsForSideNav({ silent });
+        const olderLoad = http.expectOne(sideNavUrl);
+
+        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+        http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
+        flushMicrotasks();
+        olderLoad.flush([]);
+        flushMicrotasks();
+
+        expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+        expect(service.activeGroupId()).toBe(4);
+        expect(service.hasNoGroups()).toBeFalse();
+        expect(startNavigations()).toBe(0);
+        expect(loaded!.map(g => g.id)).withContext('sideNavLoaded schließt trotzdem ab').toEqual([4]);
+      }));
+    });
+
+    it('regulär: übernommene Aufnahme (WebSocket) wird von einer älteren leeren Antwort nicht verdrängt', fakeAsync(() => {
+      service.getGroupsForSideNav();
+      const olderLoad = http.expectOne(sideNavUrl);
+
+      // wie AppComponent beim Event add-group-member für den eigenen Nutzer
+      service.groupsSideNav.update(groups => [...groups, aGroup({ id: 9, name: 'WG' })]);
+      service.markGroupsChanged();
+      olderLoad.flush([]);
+      flushMicrotasks();
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([9]);
+      expect(startNavigations()).toBe(0);
+    }));
+
+    it('regulär: Anlage während des Storage-Lesens – die neue aktive Gruppe bleibt, kein älteres ACTIVE_GROUP', fakeAsync(() => {
+      const wg = aGroup({ id: 1, name: 'WG' });
+      let releaseRead!: (group: Group | null) => void;
+      const read = storage.getItem.bind(storage);
+      spyOn(storage, 'getItem').and.callFake(<T>(key: string): Promise<T | null> => key === 'ACTIVE_GROUP'
+        ? new Promise<T | null>(resolve => releaseRead = resolve as (group: Group | null) => void)
+        : read<T>(key));
+      service.getGroupsForSideNav();
+      http.expectOne(sideNavUrl).flush([wg]);
+      flushMicrotasks();
+
+      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
+      // das Lesen startete vor der Anlage und liefert die damals gespeicherte aktive Gruppe
+      releaseRead(wg);
+      flushMicrotasks();
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([1, 4]);
+      expect(service.activeGroupId()).toBe(4);
+    }));
+
+    it('ohne zwischenzeitliche Änderung übernimmt der Abruf seine Antwort wie bisher', fakeAsync(() => {
+      service.groupsSideNav.set([aGroup({ id: 9 })]);
+
+      sideNav([aGroup({ id: 5 }), aGroup({ id: 6 })]);
+
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([5, 6]);
+    }));
+  });
+
   it('leaveNoGroupsState meldet, ob die Navigation gelang (false auch bei einem Fehler)', async () => {
     expect(await service.leaveNoGroupsState('/domains/tabs/cartlist')).toBeTrue();
 

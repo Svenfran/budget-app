@@ -73,6 +73,12 @@ export class GroupService {
   private onboardingNavCount = 0;
   /** Sitzung, für die die Gruppenliste schon erfolgreich geladen wurde (`sideNavLoaded`, Start-Guard; DIV-112). */
   private sideNavLoadedSession: number | null = null;
+  /**
+   * Bestätigte lokale Änderungen der eigenen Gruppen (Anlage, Löschen, Austritt, übernommene Aufnahme/Löschung/Entfernung
+   * per WebSocket). Ein Gruppenabruf, der vor einer solchen Änderung gestartet wurde, darf den neueren Stand nicht mehr
+   * überschreiben (Codex-Implementierungsreview 2, F-001).
+   */
+  private groupsChangeCount = 0;
   private sideNavWaiters: ((groups: Group[] | null) => void)[] = [];
 
   constructor(
@@ -132,6 +138,14 @@ export class GroupService {
     const isCurrent = this.sessionGuard();
     const leaveCount = this.onboardingLeaveCount;
     return () => isCurrent() && leaveCount === this.onboardingLeaveCount && this.groupsSideNav().length === 0;
+  }
+
+  /**
+   * Die eigenen Gruppen haben sich lokal bestätigt geändert: Ein noch laufender Gruppenabruf liefert einen älteren Stand
+   * und wird verworfen. Für Änderungen außerhalb des Service (WebSocket-Handler in `AppComponent`).
+   */
+  markGroupsChanged(): void {
+    this.groupsChangeCount++;
   }
 
   /** Angemeldeter Nutzer der aktuellen Sitzung (`null` ohne Anmeldung). */
@@ -261,23 +275,35 @@ export class GroupService {
   getGroupsForSideNav(options: LoadOptions = {}): void {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-58)
     const isCurrent = options.isCurrent ?? this.sessionGuard();
+    // Antwort älter als eine inzwischen bestätigte Gruppenänderung: neueren Stand behalten (Codex-Review 2, F-001)
+    const changeCount = this.groupsChangeCount;
+    const outdated = () => changeCount !== this.groupsChangeCount;
     this.http
       .get<Group[]>(this.groupsSideNavUrl)
       .subscribe({
         next: async (result) => {
           if (options.silent) {
             if (isCurrent()) {
-              this.applyGroupsSilently(result || []);
+              if (!outdated()) this.applyGroupsSilently(result || []);
               this.finishSideNavLoad(this.groupsSideNav());
             }
             return;
           }
           if (!isCurrent()) return;
+          if (outdated()) {
+            this.finishSideNavLoad(this.groupsSideNav());
+            return;
+          }
           this.groupsSideNav.set(result || []);
 
           const activeGroup: Group = await this.storageService.getItem('ACTIVE_GROUP') as Group;
           // erneut prüfen: Logout während des Storage-Lesens darf aktive Gruppe, Storage und Navigation nicht mehr ändern
           if (!isCurrent()) return;
+          // eine Gruppenänderung während des Storage-Lesens hat Liste und aktive Gruppe schon selbst gesetzt
+          if (outdated()) {
+            this.finishSideNavLoad(this.groupsSideNav());
+            return;
+          }
           const groups = this.groupsSideNav();
 
           this.updateActiveGroup(groups, activeGroup);
@@ -385,6 +411,7 @@ export class GroupService {
             currencyCode: result.currencyCode ?? DEFAULT_CURRENCY
           }
           this.groupsSideNav.update(groups => [...groups, newGroupSidenav]);
+          this.markGroupsChanged();
           this.setActiveGroup(newGroupSidenav);
 
           //groups for overview
@@ -463,6 +490,7 @@ export class GroupService {
           this.groupOverviewList.update(groups => groups.filter(gr => 
             gr.id !== group.id
           ));
+          this.markGroupsChanged();
 
           const groups = this.groupsSideNav();
           const hasGroups = groups.length > 0;
@@ -590,6 +618,7 @@ export class GroupService {
           if (this.user && removeMemberDto.member.id === this.user.id) {
             this.groupOverviewList.update(groups => groups.filter(gr => gr.id !== removeMemberDto.id));
             this.groupsSideNav.update(groups => groups.filter(gr => gr.id !== removeMemberDto.id));
+            this.markGroupsChanged();
             this.updateActiveGroup(this.groupsSideNav(), this.activeGroup());
           }
           this.triggerUpdate();
