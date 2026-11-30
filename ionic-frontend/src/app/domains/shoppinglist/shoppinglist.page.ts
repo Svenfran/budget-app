@@ -19,6 +19,8 @@ import { ShoppingitemOrderDto } from './model/shoppingitem-order-dto';
 import { ShoppingitemMovedDto } from './model/shoppingitem-moved-dto';
 import { ShoppingSuggestionsDto } from './model/shopping-suggestions-dto';
 import { suggestionsSheetModalOptions } from './suggestions-sheet/suggestions-sheet-options';
+import { Group } from 'src/app/model/group';
+import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
 
 @Component({
   selector: 'app-shoppinglist',
@@ -32,7 +34,10 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   public shoppingLists = this.shoppinglistService.getShoppingLists();
   /** Einträge mit noch nicht gespeichertem Haken (DIV-84, Indikator). */
   public pendingIds = this.shoppinglistService.pendingCompletionIds;
+  /** Ein seiteninitiierter Ladevorgang läuft (Tab-Laden, Retry; DIV-115: auch für die Platzhaltergruppe) */
   public isLoading: boolean = true;
+  /** Zähler der seiteninitiierten Ladevorgänge: nur der letzte beendet das Laden (DIV-115); Daten schützt der Service */
+  private loadGeneration = 0;
   /** Aufklappzustand je Listen-ID (nicht Index), damit hinzukommende/entfernte Listen ihn nicht verschieben. */
   public toggleLists: { [listId: number]: boolean } = {};
   public newItemInputs: { [listId: number]: string } = {};
@@ -83,16 +88,9 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
       // Vorschlagsanfragen der alten Gruppe bzw. Sitzung sperren die Chips nicht weiter
       this.suggestionsGeneration++;
       this.loadingSuggestions.set(new Set());
-      this.isLoading = true;
       // kein Leeren vor dem Laden: bei einem Fehler bleibt der bisherige Stand stehen (DIV-84); die Listen einer
       // anderen Gruppe bzw. Sitzung leert der Service beim Kontextwechsel
-      if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
-        this.shoppinglistService.getShoppingListsWithItems(activeGroup, () => {
-          this.isLoading = false;
-        });
-      } else {
-        this.isLoading = false;
-      }
+      untracked(() => this.loadShoppingLists(activeGroup, true));
     });
   }
 
@@ -107,11 +105,53 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     this.shoppinglistService.releaseUpdates();
   }
 
-  /** Pull-to-Refresh: der Spinner endet mit der Antwort (Erfolg oder Fehler), ein Fehler behält die Listen (DIV-84). */
+  /**
+   * Pull-to-Refresh: der Refresher endet mit der Antwort seiner Anfrage (Erfolg oder Fehler, auch wenn sie inzwischen
+   * überholt ist), ein Fehler behält die Listen (DIV-84). Kein Seiten-Spinner, die Listen bleiben stehen.
+   */
   refreshShoppingList(event: CustomEvent) {
-    this.shoppinglistService.getShoppingListsWithItems(this.activeGroup, () => {
+    this.loadShoppingLists(this.groupService.activeGroup(), false, () => {
       (event.target as HTMLIonRefresherElement).complete();
     });
+  }
+
+  /**
+   * Seiteninitiiertes Laden (DIV-115). Nur der letzte Ladevorgang beendet das Laden; welche Antwort Daten übernimmt,
+   * entscheidet der Service (Kontext-Generation, DIV-84). Für die Platzhaltergruppe bleibt die Seite im Ladezustand,
+   * damit nie ein Empty State für eine unbekannte Gruppe erscheint.
+   *
+   * @param showSpinner Ladezustand anzeigen (Tab-Laden, Retry)
+   * @param onDone nach der Antwort dieser Anfrage, auch wenn sie überholt ist (z. B. Refresher schließen)
+   */
+  private loadShoppingLists(group: Group, showSpinner: boolean, onDone?: () => void) {
+    const generation = ++this.loadGeneration;
+    if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
+      this.isLoading = true;
+      onDone?.();
+      return;
+    }
+    if (showSpinner) this.isLoading = true;
+    this.shoppinglistService.getShoppingListsWithItems(group, () => {
+      onDone?.();
+      if (generation !== this.loadGeneration) return;
+      this.isLoading = false;
+    });
+  }
+
+  /** Anzeigezustand der Seite (DIV-115): Laden, Listen, Empty State oder Ladefehler (nur ohne Listen). */
+  get viewState(): TabViewState {
+    const count = this.shoppingLists().length;
+    return tabViewState({
+      loading: this.isLoading,
+      confirmed: this.shoppinglistService.listsConfirmed(),
+      total: count,
+      visible: count,
+    });
+  }
+
+  /** „Erneut versuchen“ im Fehlerzustand (DIV-115): lädt die aktive Gruppe wie beim Tab-Laden. */
+  retry() {
+    this.loadShoppingLists(this.groupService.activeGroup(), true);
   }
 
   onCreateList() {

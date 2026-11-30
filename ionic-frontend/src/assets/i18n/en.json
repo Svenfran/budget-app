@@ -162,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Shopping Lists",
-            "no_shoppinglists": "No shopping lists available!",
+            "empty": {
+                "title": "Shopping together made easy",
+                "text": "Create a shopping list – just for you or to share with your group.",
+                "action": "Create shopping list"
+            },
             "delete_completed": "Delete completed",
             "delete_all_items": "Delete all items",
             "more_actions": "More actions",

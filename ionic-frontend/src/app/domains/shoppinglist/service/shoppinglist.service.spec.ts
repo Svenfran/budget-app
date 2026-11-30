@@ -105,6 +105,104 @@ describe('ShoppinglistService', () => {
       expect(service.getShoppingLists()()).toBe(existing);
     });
 
+    // DIV-115: onComplete meldet nur das HTTP-Ergebnis; listsConfirmed = Listen des aktuellen Kontexts mindestens einmal
+    // erfolgreich geladen. Fehler, Mutationen und Events ändern es nicht, ein Kontextwechsel setzt es zurück.
+    describe('Bestätigung und onComplete (DIV-115)', () => {
+      const serverError = { status: 500, statusText: 'Server Error' };
+
+      beforeEach(() => {
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+        spyOn(console, 'error');
+        spyOn(console, 'warn');
+      });
+
+      it('Erfolg: onComplete(true), bestätigt', () => {
+        const done = jasmine.createSpy('done');
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done);
+        http.expectOne(url).flush([]);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('Fehler (auch still): onComplete(false), Bestätigung unverändert', () => {
+        const first = jasmine.createSpy('first');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), first);
+        http.expectOne(url).flush('Server error', serverError);
+        expect(first).toHaveBeenCalledOnceWith(false);
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush(existing);
+        const regular = jasmine.createSpy('regular');
+        const silent = jasmine.createSpy('silent');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), regular);
+        http.expectOne(url).flush('Server error', serverError);
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), silent, { silent: true });
+        http.expectOne(url).error(new ProgressEvent('error'));
+
+        expect(regular).toHaveBeenCalledOnceWith(false);
+        expect(silent).toHaveBeenCalledOnceWith(false);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('stiller Erfolg (Resync) bestätigt', () => {
+        const done = jasmine.createSpy('done');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done, { silent: true });
+        http.expectOne(url).flush([]);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('verworfene Antwort (Gruppe inzwischen gewechselt): onComplete(true), neue Gruppe bleibt unbestätigt', () => {
+        const done = jasmine.createSpy('done');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done);
+        const old = http.expectOne(url);
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+
+        old.flush(existing);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.getShoppingLists()()).toEqual([]);
+        expect(service.listsConfirmed()).toBeFalse();
+      });
+
+      it('Kontextwechsel (Gruppe, Sitzung) setzt die Bestätigung zurück', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+        expect(service.listsConfirmed()).toBeTrue();
+
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush([]);
+        expect(service.listsConfirmed()).toBeTrue();
+
+        user$.next(null);
+        user$.next(aLoggedInUser());
+        TestBed.flushEffects();
+        expect(service.listsConfirmed()).toBeFalse();
+      });
+
+      it('während eines Drags zurückgestellte Ladeantwort bestätigt erst beim Anwenden', () => {
+        service.holdUpdates();
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.releaseUpdates();
+
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+    });
+
     describe('Kontextwechsel (DIV-84)', () => {
       beforeEach(() => {
         groupService.setActiveGroup(aGroup({ id: 7 }));

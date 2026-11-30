@@ -31,11 +31,22 @@
   <div class="ion-content-scroll-host" cdkScrollable #scrollHost>
   <ion-grid class="ion-padding">    
     <ion-row>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="isLoading">
+      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="viewState === 'loading'">
         <ion-spinner color="primary"></ion-spinner>
       </ion-col>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="!isLoading && shoppingLists().length === 0">
-        <p>{{ 'domains.shoppinglists.no_shoppinglists' | translate }}</p>
+      <!-- DIV-115: Empty State nur bei bestätigt leeren Listen; der Fehlerzustand erscheint nur ohne Listen (DIV-84) -->
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'empty'">
+        <app-empty-state class="shoppinglists-empty" icon="cart-outline"
+            [title]="'domains.shoppinglists.empty.title' | translate"
+            [text]="'domains.shoppinglists.empty.text' | translate"
+            [actionLabel]="'domains.shoppinglists.empty.action' | translate"
+            (action)="onCreateList()"></app-empty-state>
+      </ion-col>
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'error'">
+        <app-empty-state class="shoppinglists-error" icon="cloud-offline-outline" actionIcon="refresh-outline" actionFill="outline"
+            [text]="'global.load_error.text' | translate"
+            [actionLabel]="'global.load_error.retry' | translate"
+            (action)="retry()"></app-empty-state>
       </ion-col>
     </ion-row>
     <ion-row>

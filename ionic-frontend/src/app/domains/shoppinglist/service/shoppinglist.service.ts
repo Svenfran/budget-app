@@ -53,6 +53,12 @@ interface PendingCompletion {
 export class ShoppinglistService implements OnDestroy {
 
   private shoppingLists: WritableSignal<ShoppinglistDto[]> = signal<ShoppinglistDto[]>([]);
+  /**
+   * DIV-115: Die Listen des aktuellen Kontexts (aktive Gruppe + Anmelde-Sitzung) wurden mindestens einmal erfolgreich
+   * geladen (auch still, z. B. Resync). Unterscheidet „tatsächlich leer“ (Empty State) von „nie geladen“ (Fehlerzustand).
+   * Fehler, Mutationen und WebSocket-Events ändern es nicht; ein Kontextwechsel setzt es zurück.
+   */
+  public listsConfirmed = signal(false);
   private apiBaseUrl = environment.apiBaseUrl;
   private shoppingListsWithItemsUrl = `${this.apiBaseUrl}/api/groups/shopping-lists-with-items`;
   private addShoppingListUrl = `${this.apiBaseUrl}/api/groups/shopping-list/add`;
@@ -160,10 +166,14 @@ export class ShoppinglistService implements OnDestroy {
     this.deferredUpdates.push({ apply, generation: this.generation });
   }
 
-  getShoppingListsWithItems(group: Group, onComplete?: () => void, options: LoadOptions = {}): void{
+  /**
+   * Lädt die Listen der Gruppe. `onComplete(ok)` meldet nur das HTTP-Ergebnis (Erfolg `true`, Fehler `false`), auch für
+   * stille und verworfene Anfragen (DIV-115); ob die Daten übernommen wurden, zeigt `listsConfirmed`.
+   */
+  getShoppingListsWithItems(group: Group, onComplete?: (ok: boolean) => void, options: LoadOptions = {}): void{
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.shoppingLists.set([]);
-      onComplete?.();
+      onComplete?.(true);
       return;
     };
 
@@ -185,6 +195,7 @@ export class ShoppinglistService implements OnDestroy {
               this.acceptLoadedCompletions(group.id, loaded);
               this.shoppingLists.set(this.withWishes(loaded));
               this.acceptLoadedOrder(result || [], visible);
+              this.listsConfirmed.set(true);
               this.endLoad(loadId);
               // Netz ist da: ausstehende Haken mit den frisch geladenen Namen/Listen nachsenden (DIV-84)
               this.retryPendingCompletions();
@@ -192,18 +203,18 @@ export class ShoppinglistService implements OnDestroy {
           } else {
             this.endLoad(loadId);
           }
-          onComplete?.();
+          onComplete?.(true);
         },
         error: (err) => {
           this.endLoad(loadId);
           if (options.silent) {
             console.warn('Silent resync of shoppinglists failed:', err);
-            onComplete?.();
+            onComplete?.(false);
             return;
           }
           // der bisherige Stand bleibt stehen (DIV-84, F-02); Listen einer anderen Gruppe leert schon syncContext
           console.error('Error fetching shoppinglists:', err);
-          onComplete?.();
+          onComplete?.(false);
         },
       });
   }
@@ -819,6 +830,7 @@ export class ShoppinglistService implements OnDestroy {
     this.statusLog = [];
     this.openLoads.clear();
     this.shoppingLists.set([]);
+    this.listsConfirmed.set(false);
   }
 
   /**

@@ -162,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Einkaufslisten",
-            "no_shoppinglists": "Keine Einkaufslisten vorhanden!",
+            "empty": {
+                "title": "Gemeinsam einkaufen leicht gemacht",
+                "text": "Erstelle eine Einkaufsliste – für dich allein oder zum Teilen mit deiner Gruppe.",
+                "action": "Einkaufsliste erstellen"
+            },
             "delete_completed": "Erledigte löschen",
             "delete_all_items": "Alle Einträge löschen",
             "more_actions": "Weitere Aktionen",

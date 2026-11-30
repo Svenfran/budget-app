@@ -162,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Listas de compra",
-            "no_shoppinglists": "No hay listas de compra",
+            "empty": {
+                "title": "Hacer la compra juntos, más fácil",
+                "text": "Crea una lista de la compra, solo para ti o para compartirla con tu grupo.",
+                "action": "Crear lista de la compra"
+            },
             "delete_completed": "Eliminar completados",
             "delete_all_items": "Eliminar todos los elementos",
             "more_actions": "Más acciones",

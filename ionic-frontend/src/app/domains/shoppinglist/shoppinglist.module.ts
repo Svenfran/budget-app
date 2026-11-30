@@ -10,6 +10,7 @@ import { ShoppinglistPageRoutingModule } from './shoppinglist-routing.module';
 import { ShoppinglistPage } from './shoppinglist.page';
 import { TranslateModule } from '@ngx-translate/core';
 import { SuggestionsSheetComponent } from './suggestions-sheet/suggestions-sheet.component';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
 
 @NgModule({
   imports: [
@@ -18,7 +19,8 @@ import { SuggestionsSheetComponent } from './suggestions-sheet/suggestions-sheet
     IonicModule,
     TranslateModule,
     DragDropModule,
-    ShoppinglistPageRoutingModule
+    ShoppinglistPageRoutingModule,
+    EmptyStateComponent
   ],
   declarations: [ShoppinglistPage, SuggestionsSheetComponent]
 })
