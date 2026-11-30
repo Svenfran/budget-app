@@ -13,6 +13,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ExportDialogComponent } from './export-dialog/export-dialog.component';
 import { FilterSheetComponent } from './filter-sheet/filter-sheet.component';
 import { SettlementSheetComponent } from './settlement-sheet/settlement-sheet.component';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
 
 @NgModule({
   imports: [
@@ -23,7 +24,8 @@ import { SettlementSheetComponent } from './settlement-sheet/settlement-sheet.co
     CartlistPageRoutingModule,
     ScrollingModule,
     TranslateModule,
-    ScientificCurrencyPipe
+    ScientificCurrencyPipe,
+    EmptyStateComponent
   ],
   declarations: [CartlistPage, ExportDialogComponent, FilterSheetComponent, SettlementSheetComponent]
 })

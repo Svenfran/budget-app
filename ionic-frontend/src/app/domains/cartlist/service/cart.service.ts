@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { toCents } from 'src/app/service/amount';
-import { computed, Injectable, signal, WritableSignal } from '@angular/core';
+import { computed, effect, Injectable, signal, untracked, WritableSignal } from '@angular/core';
 import { environment } from 'src/environments/environment';
 import { Cart } from '../model/cart';
 import { Group } from 'src/app/model/group';
@@ -18,6 +18,7 @@ import { SettlementEditData } from '../settlement-sheet/settlement-form';
 import { UserDto } from 'src/app/model/user-dto';
 import { API_ERROR_CODES, apiErrorCode, apiErrorUserId } from 'src/app/service/api-error';
 import { userDisplayName } from 'src/app/domains/overview/overview-display';
+import { GroupService } from 'src/app/service/group.service';
 
 @Injectable({
   providedIn: 'root'
@@ -44,13 +45,34 @@ export class CartService {
   public count = computed(() => this.cartList().length);
 
   public cartUpdated = signal(0);
+
+  /**
+   * DIV-115: Der vollständige Serverstand der Liste wurde für den aktuellen Kontext (aktive Gruppe + Anmelde-Sitzung)
+   * mindestens einmal erfolgreich geladen. Unterscheidet „tatsächlich leer“ (Empty State) von „nie geladen bzw. nach
+   * einem Fehler verworfen“ (Fehlerzustand). Mutationen ändern es nicht.
+   */
+  public cartListConfirmed = signal(false);
+
+  /** Kontext (Gruppe + Sitzung) der letzten Ladung; die Generation steigt bei jedem Wechsel, auch A→B→A (DIV-115) */
+  private contextGeneration = 0;
+  private contextGroupId: number | null = null;
+  private contextSession: number | null = null;
   
   constructor(
     private http: HttpClient,
     private alertService: AlertService,
     private translate: TranslateService,
-    private fileExportService: FileExportService
-  ) {}
+    private fileExportService: FileExportService,
+    private groupService: GroupService
+  ) {
+    // jeden Kontextwechsel sofort erfassen, nicht erst beim nächsten Laden – sonst bliebe A→B→A ohne Ladung in B
+    // unbemerkt (gleiches Muster wie ShoppinglistService)
+    effect(() => {
+      this.groupService.activeGroupId();
+      this.groupService.session();
+      untracked(() => this.syncContext());
+    });
+  }
 
   triggerUpdate() {
     this.cartUpdated.set(this.cartUpdated() + 1)
@@ -59,17 +81,24 @@ export class CartService {
   /**
    * Lädt die Einkäufe der Gruppe in beide Listen. Ohne Optionen wie bisher (Fehler leert beide Listen).
    * `options.silent`: bei einem Fehler bleibt der bisherige Stand (stilles Neuladen, DIV-74);
-   * `options.isCurrent`: eine Antwort nach Gruppen- oder Sitzungswechsel wird verworfen.
+   * `options.isCurrent`: eine Antwort, für die es `false` liefert, wird verworfen (Gruppen-/Sitzungswechsel, überholte
+   * Seitenladung). Unabhängig davon verwirft der Service jede Antwort aus einem früheren Kontext (DIV-115, auch A→B→A).
+   *
+   * `onComplete(ok)` meldet nur das HTTP-Ergebnis (Erfolg `true`, Fehler `false`), auch für stille und verworfene
+   * Anfragen; ob die Daten übernommen wurden, zeigt `cartListConfirmed` (DIV-115).
    */
-  getCartListByGroupId(group: Group, refresh?: boolean, onComplete?: () => void, options: LoadOptions = {}): void {
+  getCartListByGroupId(group: Group, refresh?: boolean, onComplete?: (ok: boolean) => void, options: LoadOptions = {}): void {
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.cartList.set([]);
       this.initCartList.set([]);
-      onComplete?.();
+      onComplete?.(true);
       return;
     };
 
-    const isCurrent = options.isCurrent ?? (() => true);
+    const inContext = this.captureContext();
+    const isCurrent = () => inContext() && (options.isCurrent?.() ?? true);
+    // ein nicht-stiller Ladevorgang ersetzt bzw. leert den Stand: bis zur Antwort gilt er nicht als bestätigt
+    if (!options.silent) this.cartListConfirmed.set(false);
     this.http
       .get<Cart[]>(`${this.cartlistUrl}/${group.id}`)
       .subscribe({
@@ -77,22 +106,45 @@ export class CartService {
           if (isCurrent()) {
             this.cartList.set(result || []);
             this.initCartList.set(result || []);
+            this.cartListConfirmed.set(true);
           }
-          onComplete?.();
+          onComplete?.(true);
           if (refresh && isCurrent()) this.triggerUpdate();
         },
         error: (err) => {
           if (options.silent || !isCurrent()) {
             console.warn('Error fetching cartlist, keeping current state:', err);
-            onComplete?.();
+            onComplete?.(false);
             return;
           }
           console.error('Error fetching cartlist:', err);
           this.cartList.set([]);
           this.initCartList.set([]);
-          onComplete?.();
+          this.cartListConfirmed.set(false);
+          onComplete?.(false);
         }
       });
+  }
+
+  /** Kontextwechsel (aktive Gruppe oder Anmelde-Sitzung) erkennen: neue Generation, Bestätigung verfällt (DIV-115). */
+  private syncContext(): void {
+    const groupId = this.groupService.activeGroupId();
+    const session = this.groupService.session();
+    if (groupId === this.contextGroupId && session === this.contextSession) return;
+    this.contextGroupId = groupId;
+    this.contextSession = session;
+    this.contextGeneration++;
+    this.cartListConfirmed.set(false);
+  }
+
+  /** Prüfung „noch derselbe Kontext wie beim Start?“ – eine spätere Rückkehr zur selben Gruppe zählt als neuer Kontext. */
+  private captureContext(): () => boolean {
+    this.syncContext();
+    const generation = this.contextGeneration;
+    return () => {
+      this.syncContext();
+      return generation === this.contextGeneration;
+    };
   }
 
   addCart(cart: Cart): void {

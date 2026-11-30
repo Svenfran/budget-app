@@ -20,6 +20,8 @@ import { settlementSheetModalOptions } from './settlement-sheet/settlement-sheet
 import { SettlementEditData, settlementEditData } from './settlement-sheet/settlement-form';
 import { AlertService } from 'src/app/service/alert.service';
 import { categoryLabel } from 'src/app/service/category-label';
+import { Group } from 'src/app/model/group';
+import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
 
 @Component({
   selector: 'app-cartlist',
@@ -42,7 +44,10 @@ export class CartlistPage implements OnInit {
   public filterMode = signal<boolean>(false);
   public sum = this.cartService.sum;
   public count = this.cartService.count;
+  /** Ein seiteninitiierter Ladevorgang läuft (Tab-Laden, Retry; DIV-115: auch für die Platzhaltergruppe) */
   public isLoading: boolean = true;
+  /** Zähler der seiteninitiierten Ladevorgänge: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
+  private loadGeneration = 0;
   public user: User | undefined;
   public visibleItems: Set<number> = new Set<number>();
   public hidden: boolean = true;
@@ -76,16 +81,10 @@ export class CartlistPage implements OnInit {
       this.categoryService.categoryUpdate();
       this.groupService.memberUpdated();
       const activeGroup = untracked(() => this.groupService.activeGroup());
-      this.isLoading = true;
       if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
         this.cartList.set([]);
-        this.cartService.getCartListByGroupId(activeGroup, false, () => {
-          this.isLoading = false;
-          this.resetFilterParams();
-        });
-      } else {
-        this.isLoading = false;
       }
+      untracked(() => this.loadCartList(activeGroup, false, true));
       this.cartVisible = false;
     });
     // Aktiven Filter nach jeder erfolgreichen Änderung neu anwenden (DIV-74, Review F-001): Die Services ersetzen bzw.
@@ -129,6 +128,51 @@ export class CartlistPage implements OnInit {
     this.isAtTop = (this.scrollHost?.nativeElement.scrollTop ?? 0) <= 100;
   }
 
+  /**
+   * Seiteninitiiertes Laden (DIV-115). Nur die letzte Ladung übernimmt Daten (`isCurrent` mit Generation, Gruppe und
+   * Sitzung – auch überholte Ladungen derselben Gruppe werden verworfen) und beendet das Laden. Für die Platzhalter-
+   * gruppe bleibt die Seite im Ladezustand, damit nie ein Empty State für eine unbekannte Gruppe erscheint.
+   *
+   * @param refresh nach Erfolg `triggerUpdate()` (Pull-to-Refresh)
+   * @param showSpinner Ladezustand anzeigen (Tab-Laden, Retry); Pull-to-Refresh zeigt den Refresher und lässt die Liste stehen
+   */
+  private loadCartList(group: Group, refresh: boolean, showSpinner: boolean) {
+    const generation = ++this.loadGeneration;
+    if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
+      this.isLoading = true;
+      return;
+    }
+    if (showSpinner) this.isLoading = true;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => generation === this.loadGeneration
+      && this.groupService.activeGroupId() === group.id && sameSession();
+    this.cartService.getCartListByGroupId(group, refresh, () => {
+      if (generation !== this.loadGeneration) return;
+      this.isLoading = false;
+      this.resetFilterParams();
+    }, { isCurrent });
+  }
+
+  /** Anzeigezustand der Seite (DIV-115): Laden, Inhalt, keine Filtertreffer, Empty State oder Ladefehler. */
+  get viewState(): TabViewState {
+    return tabViewState({
+      loading: this.isLoading,
+      confirmed: this.cartService.cartListConfirmed(),
+      total: this.initCartList().length,
+      visible: this.cartList().length,
+    });
+  }
+
+  /** „Erneut versuchen“ im Fehlerzustand (DIV-115): lädt die aktive Gruppe wie beim Tab-Laden. */
+  retry() {
+    this.loadCartList(this.groupService.activeGroup(), false, true);
+  }
+
+  /** CTA des Empty States (DIV-115): dieselbe Erstellen-Funktion wie der „+“-Button im Header. */
+  openNewCart() {
+    this.router.navigate(['domains', 'tabs', 'cartlist', 'new-edit']);
+  }
+
   getTranslationKey() {
     let key = this.translate.instant('global.user.removed');
     return ` (${key.split(' ')[1]})`;
@@ -158,7 +202,7 @@ export class CartlistPage implements OnInit {
   
   refreshCartList(event: CustomEvent) {
     setTimeout(() => {
-      this.cartService.getCartListByGroupId(this.activeGroup, true);
+      this.loadCartList(this.groupService.activeGroup(), true, false);
       this.resetFilterParams();
       (event.target as HTMLIonRefresherElement).complete();
     }, 2000);

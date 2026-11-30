@@ -7,11 +7,14 @@ import { AlertService } from 'src/app/service/alert.service';
 import { SettlementPaymentDto } from '../model/settlement-payment-dto';
 import { SettlementEditData } from '../settlement-sheet/settlement-form';
 import { environment } from 'src/environments/environment';
-import { aCart, aGroup, aUser } from 'src/testing/test-data';
-import { alertServiceSpy, provideServiceTesting } from 'src/testing/test-providers';
+import { aCart, aGroup, aLoggedInUser, aUser } from 'src/testing/test-data';
+import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { FileExportService } from 'src/app/service/file-export.service';
 import { Cart } from '../model/cart';
 import { CartService } from './cart.service';
+import { GroupService } from 'src/app/service/group.service';
+import { StorageService } from 'src/app/service/storage.service';
+import { AuthService } from 'src/app/auth/auth.service';
 
 describe('CartService', () => {
   let service: CartService;
@@ -36,6 +39,9 @@ describe('CartService', () => {
         ...provideServiceTesting(),
         { provide: AlertService, useValue: alerts },
         { provide: FileExportService, useValue: fileExport },
+        // CartService erkennt Gruppen-/Sitzungswechsel über den GroupService (DIV-115); nie echte Preferences
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser()) },
       ],
     });
     service = TestBed.inject(CartService);
@@ -138,6 +144,134 @@ describe('CartService', () => {
       expect(service.cartList()).toEqual([]);
       expect(service.initCartList()).toEqual([]);
       expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // DIV-115: onComplete meldet nur das HTTP-Ergebnis; cartListConfirmed = Serverstand des aktuellen Kontexts geladen;
+  // Antworten aus einem früheren Kontext (auch nach A→B→A) werden verworfen – auch stille.
+  describe('Bestätigung und Kontext (DIV-115)', () => {
+    let groupService: GroupService;
+    const url = (groupId: number) => `${api}/carts-by-groupid/${groupId}`;
+    const serverError = { status: 500, statusText: 'Server Error' };
+    /** Gruppenwechsel wie in der App: aktive Gruppe setzen und Effects laufen lassen */
+    const activate = (id: number) => {
+      groupService.setActiveGroup(aGroup({ id }));
+      TestBed.flushEffects();
+    };
+
+    beforeEach(() => {
+      groupService = TestBed.inject(GroupService);
+      activate(7);
+    });
+
+    it('Erfolg: onComplete(true), Daten übernommen, bestätigt', () => {
+      const onComplete = jasmine.createSpy('onComplete');
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, onComplete);
+      expect(service.cartListConfirmed()).toBeFalse();
+
+      http.expectOne(url(7)).flush([]);
+
+      expect(onComplete).toHaveBeenCalledOnceWith(true);
+      expect(service.cartListConfirmed()).toBeTrue();
+    });
+
+    it('nicht-stiller Fehler: onComplete(false), Listen leer, nicht bestätigt', () => {
+      service.getCartListByGroupId(aGroup({ id: 7 }), false);
+      http.expectOne(url(7)).flush([aCart()]);
+      const onComplete = jasmine.createSpy('onComplete');
+
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, onComplete);
+      http.expectOne(url(7)).flush('Server error', serverError);
+
+      expect(onComplete).toHaveBeenCalledOnceWith(false);
+      expect(service.initCartList()).toEqual([]);
+      expect(service.cartListConfirmed()).toBeFalse();
+    });
+
+    it('stiller Erfolg bestätigt, stiller Fehler lässt Stand und Bestätigung unverändert', () => {
+      const silentOk = jasmine.createSpy('silentOk');
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, silentOk, { silent: true });
+      http.expectOne(url(7)).flush([aCart({ id: 1 })]);
+      expect(silentOk).toHaveBeenCalledOnceWith(true);
+      expect(service.cartListConfirmed()).toBeTrue();
+
+      const silentError = jasmine.createSpy('silentError');
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, silentError, { silent: true });
+      expect(service.cartListConfirmed()).toBeTrue(); // stiller Start ändert die Bestätigung nicht
+      http.expectOne(url(7)).flush('Server error', serverError);
+
+      expect(silentError).toHaveBeenCalledOnceWith(false);
+      expect(ids(service.initCartList())).toEqual([1]);
+      expect(service.cartListConfirmed()).toBeTrue();
+    });
+
+    it('verworfene Antwort (isCurrent false): onComplete meldet das HTTP-Ergebnis, Daten und Bestätigung unverändert', () => {
+      service.getCartListByGroupId(aGroup({ id: 7 }), false);
+      http.expectOne(url(7)).flush([aCart({ id: 1 })]);
+
+      const ok = jasmine.createSpy('ok');
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, ok, { silent: true, isCurrent: () => false });
+      http.expectOne(url(7)).flush([]);
+      const failed = jasmine.createSpy('failed');
+      service.getCartListByGroupId(aGroup({ id: 7 }), false, failed, { silent: true, isCurrent: () => false });
+      http.expectOne(url(7)).flush('Server error', serverError);
+
+      expect(ok).toHaveBeenCalledOnceWith(true);
+      expect(failed).toHaveBeenCalledOnceWith(false);
+      expect(ids(service.initCartList())).toEqual([1]);
+      expect(service.cartListConfirmed()).toBeTrue();
+    });
+
+    it('Kontextwechsel (Gruppe oder Sitzung) hebt die Bestätigung auf', () => {
+      service.getCartListByGroupId(aGroup({ id: 7 }), false);
+      http.expectOne(url(7)).flush([]);
+      expect(service.cartListConfirmed()).toBeTrue();
+
+      activate(8);
+      expect(service.cartListConfirmed()).toBeFalse();
+
+      service.getCartListByGroupId(aGroup({ id: 8 }), false);
+      http.expectOne(url(8)).flush([]);
+      expect(service.cartListConfirmed()).toBeTrue();
+
+      groupService.session.update(session => session + 1);
+      TestBed.flushEffects();
+      expect(service.cartListConfirmed()).toBeFalse();
+    });
+
+    it('Regression: alte stille A-Antwort nach A→B→A überschreibt den aktuellen A-Stand nicht (Review 2, F-001)', () => {
+      // stille Nachladung in A (eigenes isCurrent prüft nur Gruppe + Sitzung, wie CartlistPage.editCart)
+      const sameSession = groupService.sessionGuard();
+      const staleDone = jasmine.createSpy('staleDone');
+      service.getCartListByGroupId(aGroup({ id: 7 }), true, staleDone, {
+        silent: true, isCurrent: () => groupService.activeGroupId() === 7 && sameSession(),
+      });
+      const stale = http.expectOne(url(7));
+
+      activate(8);
+      activate(7);
+      service.getCartListByGroupId(aGroup({ id: 7 }), false);
+      http.expectOne(url(7)).flush([aCart({ id: 5 })]);
+      const updatesBefore = service.cartUpdated();
+
+      stale.flush([]);
+
+      expect(ids(service.cartList())).toEqual([5]);
+      expect(ids(service.initCartList())).toEqual([5]);
+      expect(service.cartListConfirmed()).toBeTrue();
+      expect(staleDone).toHaveBeenCalledOnceWith(true);
+      expect(service.cartUpdated()).toBe(updatesBefore);
+    });
+
+    it('Antwort aus der vorigen Gruppe wird verworfen und lässt die neue Gruppe unbestätigt', () => {
+      service.getCartListByGroupId(aGroup({ id: 7 }), false);
+      const old = http.expectOne(url(7));
+      activate(8);
+
+      old.flush([aCart({ id: 1 })]);
+
+      expect(service.initCartList()).toEqual([]);
+      expect(service.cartListConfirmed()).toBeFalse();
     });
   });
 

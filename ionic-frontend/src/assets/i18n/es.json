@@ -19,7 +19,11 @@
             "removed": "Usuario eliminado"
         },
         "language": "Idioma",
-        "change_group": "Cambiar grupo, actual: {{name}}"
+        "change_group": "Cambiar grupo, actual: {{name}}",
+        "load_error": {
+            "text": "No se pudieron cargar los datos.",
+            "retry": "Reintentar"
+        }
     },
     "navigation": {
         "welcome": "¡Hola {{name}}!",
@@ -77,7 +81,12 @@
             "remove_filter": "Quitar filtro",
             "count_one": "{{count}} gasto",
             "count_other": "{{count}} gastos",
-            "no_spendings": "No hay gastos registrados",
+            "empty": {
+                "title": "¿Listo para tu primer gasto?",
+                "text": "Registra un gasto y mantén tus costes bajo control, solo o junto con tu grupo.",
+                "action": "Añadir gasto"
+            },
+            "no_filter_results": "Ningún gasto coincide con el filtro.",
             "duplicate": "Duplicar",
             "edit": "Editar",
             "delete": "Eliminar",

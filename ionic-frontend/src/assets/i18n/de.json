@@ -19,7 +19,11 @@
             "removed": "Nutzer entfernt"
         },
         "language": "Sprache",
-        "change_group": "Gruppe wechseln, aktuell: {{name}}"
+        "change_group": "Gruppe wechseln, aktuell: {{name}}",
+        "load_error": {
+            "text": "Die Daten konnten nicht geladen werden.",
+            "retry": "Erneut versuchen"
+        }
     },
     "navigation": {
         "welcome": "Hallo {{name}}!",
@@ -77,7 +81,12 @@
             "remove_filter": "Filter entfernen",
             "count_one": "{{count}} Ausgabe",
             "count_other": "{{count}} Ausgaben",
-            "no_spendings": "Keine Ausgaben vorhanden!",
+            "empty": {
+                "title": "Bereit für deine erste Ausgabe?",
+                "text": "Erfasse eine Ausgabe und behalte deine Kosten im Blick – allein oder gemeinsam mit deiner Gruppe.",
+                "action": "Ausgabe hinzufügen"
+            },
+            "no_filter_results": "Keine Ausgaben passen zum Filter.",
             "duplicate": "Duplizieren",
             "edit": "Bearbeiten",
             "delete": "Löschen",
