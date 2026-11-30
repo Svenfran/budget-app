@@ -18,7 +18,7 @@ import { LoadOptions } from 'src/app/model/load-options';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import {
-  addItem, addList, deleteAllItems, deleteItem, locateItem, moveItem, reorderItems, reorderLists, updateItem
+  addItem, addList, deleteAllItems, deleteItem, deleteList, locateItem, moveItem, reorderItems, reorderLists, updateItem
 } from '../shoppinglist-events';
 import {
   accept, acceptFromLoad, begin, confirmAdded, emptyScope, finish, OrderScope, UNKNOWN_REVISION
@@ -107,6 +107,12 @@ export class ShoppinglistService implements OnDestroy {
    */
   private moveLog: { seq: number; itemId: number; sourceListId: number; targetListId: number }[] = [];
   private statusLog: { seq: number; itemId: number; completed: boolean }[] = [];
+  /**
+   * Bestätigte Listenanlagen und -löschungen (REST-Antwort oder WebSocket `add-list`/`delete-list`), solange ein GET
+   * läuft: eine GET-Antwort mit älterem Stand bekommt sie nachgespielt, damit eine neue Liste nicht wieder verschwindet
+   * bzw. eine gelöschte nicht zurückkehrt (DIV-115, Codex-Implementierungsreview F-001). Gleiche Sequenz `logSeq`.
+   */
+  private listLog: ({ seq: number; kind: 'add'; id: number; name: string } | { seq: number; kind: 'delete'; id: number })[] = [];
   private logSeq = 0;
   private openLoads = new Map<number, number>();
   private loadSeq = 0;
@@ -191,10 +197,14 @@ export class ShoppinglistService implements OnDestroy {
               const startSeq = this.openLoads.get(loadId) ?? this.logSeq;
               // Inhalte: Antwort + seither bestätigte und offene Zuordnungswechsel + seither gemeldete Status
               // (= Serverstand); darüber die Wünsche ausstehender Haken (DIV-84). Reihenfolgen aus der rohen Antwort.
-              const loaded = this.withLoggedStatus(this.withMoves(result || [], startSeq), startSeq);
+              // Listenanlagen/-löschungen seit dem Start zuerst, damit Moves in eine neue Liste greifen (DIV-115)
+              const loaded = this.withLoggedStatus(
+                this.withMoves(this.withListChanges(result || [], startSeq), startSeq), startSeq);
               this.acceptLoadedCompletions(group.id, loaded);
               this.shoppingLists.set(this.withWishes(loaded));
               this.acceptLoadedOrder(result || [], visible);
+              // nachgespielte Anlagen fehlen in der Reihenfolge der älteren Antwort: wieder aufnehmen (idempotent)
+              this.reconfirmLoggedAdds(startSeq);
               this.listsConfirmed.set(true);
               this.endLoad(loadId);
               // Netz ist da: ausstehende Haken mit den frisch geladenen Namen/Listen nachsenden (DIV-84)
@@ -234,6 +244,7 @@ export class ShoppinglistService implements OnDestroy {
           this.applyOrDefer(() => {
             this.shoppingLists.update(items => [...items, newList]);
             this.confirmListAdded(newList.id);
+            this.logListChange({ kind: 'add', id: newList.id, name: newList.name });
           });
         },
         error: (err) => {
@@ -322,12 +333,14 @@ export class ShoppinglistService implements OnDestroy {
     this.syncContext();
     this.shoppingLists.update(lists => addList(lists, data));
     this.confirmListAdded(data.id!);
+    this.logListChange({ kind: 'add', id: data.id!, name: data.name });
   }
 
-  /** Nach dem Löschen einer Liste (REST oder WebSocket `delete-list`). */
+  /** Nach dem Löschen einer Liste (REST oder WebSocket `delete-list`); laufende GETs spielen die Löschung nach. */
   removeItemScope(listId: number): void {
     this.syncContext();
     this.itemScopes.delete(listId);
+    this.logListChange({ kind: 'delete', id: listId });
   }
 
   // SHOPPINGITEMS
@@ -828,6 +841,7 @@ export class ShoppinglistService implements OnDestroy {
     this.pendingMoves.clear();
     this.moveLog = [];
     this.statusLog = [];
+    this.listLog = [];
     this.openLoads.clear();
     this.shoppingLists.set([]);
     this.listsConfirmed.set(false);
@@ -993,17 +1007,46 @@ export class ShoppinglistService implements OnDestroy {
     return result;
   }
 
+  /** Bestätigte Listenanlage/-löschung für laufende GETs merken (nur solange einer läuft, DIV-115). */
+  private logListChange(change: { kind: 'add'; id: number; name: string } | { kind: 'delete'; id: number }): void {
+    if (this.openLoads.size === 0) return;
+    this.listLog.push({ ...change, seq: ++this.logSeq });
+  }
+
+  /** GET-Inhalte + seit `startSeq` bestätigte Listenanlagen und -löschungen in Eingangsreihenfolge (DIV-115). */
+  private withListChanges(lists: ShoppinglistDto[], startSeq: number): ShoppinglistDto[] {
+    let result = lists;
+    for (const entry of this.listLog) {
+      if (entry.seq <= startSeq) continue;
+      const data: AddEditShoppinglistDto = {
+        id: entry.id, name: entry.kind === 'add' ? entry.name : '', groupId: this.contextGroupId,
+      };
+      result = entry.kind === 'add' ? addList(result, data) : deleteList(result, data);
+    }
+    return result;
+  }
+
+  /** Seit `startSeq` angelegte und noch vorhandene Listen erneut in die bestätigte Reihenfolge aufnehmen. */
+  private reconfirmLoggedAdds(startSeq: number): void {
+    const present = new Set(this.shoppingLists().map(list => list.id));
+    for (const entry of this.listLog) {
+      if (entry.seq > startSeq && entry.kind === 'add' && present.has(entry.id)) this.confirmListAdded(entry.id);
+    }
+  }
+
   /** GET beendet (Erfolg, Fehler oder verworfen): Logs bis zum ältesten noch laufenden GET kürzen. */
   private endLoad(loadId: number): void {
     this.openLoads.delete(loadId);
     if (this.openLoads.size === 0) {
       this.moveLog = [];
       this.statusLog = [];
+      this.listLog = [];
       return;
     }
     const oldestStart = Math.min(...this.openLoads.values());
     this.moveLog = this.moveLog.filter(entry => entry.seq > oldestStart);
     this.statusLog = this.statusLog.filter(entry => entry.seq > oldestStart);
+    this.listLog = this.listLog.filter(entry => entry.seq > oldestStart);
   }
 
   /** Sichtbare Listenreihenfolge = bestätigte, solange keine eigenen Requests offen sind. */

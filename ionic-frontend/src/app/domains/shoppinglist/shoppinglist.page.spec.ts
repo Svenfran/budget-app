@@ -1679,6 +1679,22 @@ describe('ShoppinglistPage – Empty States (DIV-115)', () => {
     expect(page.viewState).toBe('content');
   });
 
+  it('Regression: add-list während eines stillen Resyncs, ältere leere Antwort → normale Ansicht statt Empty State (Implementierungsreview F-001)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    expect(emptyState()).not.toBeNull();
+
+    service.getShoppingListsWithItems(groupService.activeGroup(), undefined, { silent: true });
+    const resync = http.expectOne(url(1));
+    service.onListAdded({ id: 20, name: 'Baumarkt', groupId: 1 });
+    resync.flush([]);
+    render();
+
+    expect(ids()).toEqual([20]);
+    expect(emptyState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
   it('Regression: Refresh-Fehler mit Listen, dann letzte Liste gelöscht → Empty State, nicht Fehler (Review 1, F-003)', () => {
     http.expectOne(url(1)).flush([aShoppingList({ id: 10 })]);
     render();
