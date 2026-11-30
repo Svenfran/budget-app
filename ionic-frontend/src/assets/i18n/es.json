@@ -19,7 +19,11 @@
             "removed": "Usuario eliminado"
         },
         "language": "Idioma",
-        "change_group": "Cambiar grupo, actual: {{name}}"
+        "change_group": "Cambiar grupo, actual: {{name}}",
+        "load_error": {
+            "text": "No se pudieron cargar los datos.",
+            "retry": "Reintentar"
+        }
     },
     "navigation": {
         "welcome": "¡Hola {{name}}!",
@@ -62,8 +66,12 @@
                 "monthly": "Mensual",
                 "spendings_yearly": "Gastos anuales",
                 "spendings_monthly": "Gastos mensuales",
-                "no_spendings_yearly": "No hay gastos registrados",
                 "no_spendings_monthly": "No hay gastos registrados en el año actual"
+            },
+            "empty": {
+                "title": "Aquí se creará tu resumen de gastos",
+                "text": "En cuanto registres tu primer gasto, verás aquí tus resúmenes y su evolución.",
+                "action": "Registrar primer gasto"
             }
         },
         "spendings": {
@@ -77,7 +85,12 @@
             "remove_filter": "Quitar filtro",
             "count_one": "{{count}} gasto",
             "count_other": "{{count}} gastos",
-            "no_spendings": "No hay gastos registrados",
+            "empty": {
+                "title": "¿Listo para tu primer gasto?",
+                "text": "Registra un gasto y mantén tus costes bajo control, solo o junto con tu grupo.",
+                "action": "Añadir gasto"
+            },
+            "no_filter_results": "Ningún gasto coincide con el filtro.",
             "duplicate": "Duplicar",
             "edit": "Editar",
             "delete": "Eliminar",
@@ -149,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Listas de compra",
-            "no_shoppinglists": "No hay listas de compra",
+            "empty": {
+                "title": "Hacer la compra juntos, más fácil",
+                "text": "Crea una lista de la compra, solo para ti o para compartirla con tu grupo.",
+                "action": "Crear lista de la compra"
+            },
             "delete_completed": "Eliminar completados",
             "delete_all_items": "Eliminar todos los elementos",
             "more_actions": "Más acciones",

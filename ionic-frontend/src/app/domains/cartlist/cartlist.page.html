@@ -89,11 +89,25 @@
   <div class="ion-content-scroll-host" cdkVirtualScrollingElement #scrollHost (scroll)="onHostScroll()">
   <ion-grid class="ion-padding">
     <ion-row>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="isLoading">
+      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="viewState === 'loading'">
         <ion-spinner color="primary"></ion-spinner>
       </ion-col>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="!isLoading && cartList().length === 0">
-        <p>{{ 'domains.spendings.no_spendings' | translate }}</p>
+      <!-- DIV-115: Empty State nur bei bestätigt leerer Liste; Ladefehler und Filter ohne Treffer getrennt davon -->
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'empty'">
+        <app-empty-state class="spendings-empty" icon="document-text-outline"
+            [title]="'domains.spendings.empty.title' | translate"
+            [text]="'domains.spendings.empty.text' | translate"
+            [actionLabel]="'domains.spendings.empty.action' | translate"
+            (action)="openNewCart()"></app-empty-state>
+      </ion-col>
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'error'">
+        <app-empty-state class="spendings-error" icon="cloud-offline-outline" actionIcon="refresh-outline" actionFill="outline"
+            [text]="'global.load_error.text' | translate"
+            [actionLabel]="'global.load_error.retry' | translate"
+            (action)="retry()"></app-empty-state>
+      </ion-col>
+      <ion-col class="ion-text-center ion-text-wrap" size-md="6" offset-md="3" *ngIf="viewState === 'no-results'">
+        <p class="spendings-no-results">{{ 'domains.spendings.no_filter_results' | translate }}</p>
       </ion-col>
     </ion-row>
     <ion-row>

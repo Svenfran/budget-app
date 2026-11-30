@@ -1,0 +1,9 @@
+<div class="empty-state">
+  <ion-icon class="empty-state__icon" [name]="icon" aria-hidden="true"></ion-icon>
+  <h2 class="empty-state__title" *ngIf="title">{{ title }}</h2>
+  <p class="empty-state__text">{{ text }}</p>
+  <ion-button class="empty-state__action" shape="round" [fill]="actionFill" (click)="action.emit()">
+    <ion-icon slot="start" [name]="actionIcon" aria-hidden="true"></ion-icon>
+    {{ actionLabel }}
+  </ion-button>
+</div>

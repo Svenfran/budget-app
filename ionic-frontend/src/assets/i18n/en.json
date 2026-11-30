@@ -19,7 +19,11 @@
             "removed": "User removed"
         },
         "language": "Language",
-        "change_group": "Switch group, current: {{name}}"
+        "change_group": "Switch group, current: {{name}}",
+        "load_error": {
+            "text": "The data could not be loaded.",
+            "retry": "Try again"
+        }
     },
     "navigation": {
         "welcome": "Hi {{name}}!",
@@ -62,8 +66,12 @@
                 "monthly": "Monthly",
                 "spendings_yearly": "Yearly expenses",
                 "spendings_monthly": "Monthly expenses",
-                "no_spendings_yearly": "No expenses available!",
                 "no_spendings_monthly": "No expenses available for the current year!"
+            },
+            "empty": {
+                "title": "Your spending overview starts here",
+                "text": "As soon as you add your first expense, you will see your summaries and trends here.",
+                "action": "Add first expense"
             }
         },
         "spendings": {
@@ -77,7 +85,12 @@
             "remove_filter": "Remove filter",
             "count_one": "{{count}} expense",
             "count_other": "{{count}} expenses",
-            "no_spendings": "No expenses available!",
+            "empty": {
+                "title": "Ready for your first expense?",
+                "text": "Add an expense and keep track of your costs – on your own or together with your group.",
+                "action": "Add expense"
+            },
+            "no_filter_results": "No expenses match the filter.",
             "duplicate": "Duplicate",
             "edit": "Edit",
             "delete": "Delete",
@@ -149,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Shopping Lists",
-            "no_shoppinglists": "No shopping lists available!",
+            "empty": {
+                "title": "Shopping together made easy",
+                "text": "Create a shopping list – just for you or to share with your group.",
+                "action": "Create shopping list"
+            },
             "delete_completed": "Delete completed",
             "delete_all_items": "Delete all items",
             "more_actions": "More actions",

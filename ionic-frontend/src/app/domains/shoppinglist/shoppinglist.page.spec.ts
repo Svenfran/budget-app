@@ -23,6 +23,8 @@ import { ShoppinglistService } from './service/shoppinglist.service';
 import { ShoppinglistPage } from './shoppinglist.page';
 import { SuggestionsSheetProps } from './suggestions-sheet/suggestions-sheet-options';
 import { SuggestionsSheetComponent } from './suggestions-sheet/suggestions-sheet.component';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
+import { Init } from 'src/app/constants/default-values';
 
 // DIV-36: Die Seite lädt nur bei einem echten Gruppenwechsel neu; eine Umbenennung (Live-Event oder Resync)
 // aktualisiert nur die angezeigte Überschrift. Overview und Cartlist haben dieselbe Zwei-Effect-Struktur.
@@ -51,6 +53,7 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
           provide: ShoppinglistService,
           useValue: {
             getShoppingLists: () => lists, getShoppingListsWithItems: load, releaseUpdates: () => undefined,
+            listsConfirmed: signal(true),
             pendingCompletionIds: signal<ReadonlySet<number>>(new Set()),
           },
         },
@@ -1558,5 +1561,236 @@ describe('ShoppinglistPage – Drag & Drop mit echter Geste', () => {
     const reorder = http.expectOne(`${api}/shopping-list/reorder`);
     expect(reorder.request.body.shoppingListIds).toEqual([3, 1, 2, 4]);
     reorder.flush({ groupId: 1, revision: 6, shoppingListIds: [3, 1, 2, 4] });
+  });
+});
+
+// DIV-115: Empty State und Ladefehler der Einkaufslisten mit echtem Template und echtem ShoppinglistService (HTTP
+// gemockt). Ein Fehler bei vorhandenen Listen behält sie (DIV-84) – dann weder Fehler noch Empty State.
+describe('ShoppinglistPage – Empty States (DIV-115)', () => {
+  let fixture: ComponentFixture<ShoppinglistPage>;
+  let page: ShoppinglistPage;
+  let http: HttpTestingController;
+  let groupService: GroupService;
+  let service: ShoppinglistService;
+  const url = (groupId: number) => `${environment.apiBaseUrl}/api/groups/shopping-lists-with-items/${groupId}`;
+  const serverError = { status: 500, statusText: 'Server Error' };
+  const root = () => fixture.nativeElement as HTMLElement;
+  const emptyState = () => root().querySelector('app-empty-state.shoppinglists-empty');
+  const errorState = () => root().querySelector('app-empty-state.shoppinglists-error');
+  const spinner = () => root().querySelector('ion-col > ion-spinner');
+  const text = (el: Element | null, selector: string) => el?.querySelector(selector)?.textContent?.trim();
+  const render = () => fixture.detectChanges();
+  const ids = () => page.shoppingLists().map(list => list.id);
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      declarations: [ShoppinglistPage],
+      imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule, EmptyStateComponent],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: WebSocketService, useValue: jasmine.createSpyObj('WebSocketService', ['subscribe', 'unsubscribeOwner']) },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser()) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    spyOn(console, 'error');
+    http = TestBed.inject(HttpTestingController);
+    groupService = TestBed.inject(GroupService);
+    service = TestBed.inject(ShoppinglistService);
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    fixture = TestBed.createComponent(ShoppinglistPage);
+    page = fixture.componentInstance;
+    render();
+  });
+
+  afterEach(() => http.verify());
+
+  it('während des Ladens nur der Spinner, weder Empty State noch Fehler', () => {
+    expect(spinner()).not.toBeNull();
+    expect(emptyState()).toBeNull();
+    expect(errorState()).toBeNull();
+    http.expectOne(url(1)).flush([]);
+  });
+
+  it('leere Erfolgsantwort → Empty State mit Icon, Titel, Erläuterung und CTA (AK1, AK3)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+
+    expect(spinner()).toBeNull();
+    expect(errorState()).toBeNull();
+    expect(emptyState()!.querySelector<HTMLIonIconElement>('.empty-state__icon')!.name).toBe('cart-outline');
+    expect(text(emptyState(), '.empty-state__title')).toBe('domains.shoppinglists.empty.title');
+    expect(text(emptyState(), '.empty-state__text')).toBe('domains.shoppinglists.empty.text');
+    expect(text(emptyState(), '.empty-state__action')).toBe('domains.shoppinglists.empty.action');
+  });
+
+  it('CTA öffnet die bestehende Erstellen-Funktion (AK2)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    const create = spyOn(page, 'onCreateList');
+
+    (emptyState()!.querySelector('.empty-state__action') as HTMLElement).click();
+
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('Fehler ohne Listen → Fehlerzustand; „Erneut versuchen“ lädt neu (AK3)', () => {
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+
+    expect(emptyState()).toBeNull();
+    expect(text(errorState(), '.empty-state__text')).toBe('global.load_error.text');
+
+    (errorState()!.querySelector('.empty-state__action') as HTMLElement).click();
+    render();
+    expect(spinner()).not.toBeNull();
+    http.expectOne(url(1)).flush([aShoppingList({ id: 10 })]);
+    render();
+
+    expect(errorState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Refresh-Fehler mit vorhandenen Listen: Listen bleiben, weder Fehler noch Empty State (DIV-84)', () => {
+    http.expectOne(url(1)).flush([aShoppingList({ id: 10 })]);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshShoppingList({ target: refresher } as unknown as CustomEvent);
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(ids()).toEqual([10]);
+    expect(errorState()).toBeNull();
+    expect(emptyState()).toBeNull();
+  });
+
+  it('nach dem Anlegen der ersten Liste (REST oder WebSocket add-list) automatisch die normale Ansicht (AK4)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    expect(emptyState()).not.toBeNull();
+
+    service.onListAdded({ id: 20, name: 'Baumarkt', groupId: 1 });
+    render();
+
+    expect(emptyState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression: add-list während eines stillen Resyncs, ältere leere Antwort → normale Ansicht statt Empty State (Implementierungsreview F-001)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    expect(emptyState()).not.toBeNull();
+
+    service.getShoppingListsWithItems(groupService.activeGroup(), undefined, { silent: true });
+    const resync = http.expectOne(url(1));
+    service.onListAdded({ id: 20, name: 'Baumarkt', groupId: 1 });
+    resync.flush([]);
+    render();
+
+    expect(ids()).toEqual([20]);
+    expect(emptyState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression: Refresh-Fehler mit Listen, dann letzte Liste gelöscht → Empty State, nicht Fehler (Review 1, F-003)', () => {
+    http.expectOne(url(1)).flush([aShoppingList({ id: 10 })]);
+    render();
+    page.refreshShoppingList({ target: { complete: () => undefined } } as unknown as CustomEvent);
+    http.expectOne(url(1)).flush('Server error', serverError);
+
+    service.deleteShoppingList({ id: 10, name: 'Supermarkt', groupId: 1 });
+    http.expectOne(`${environment.apiBaseUrl}/api/groups/shopping-list/delete`).flush(null);
+    render();
+
+    expect(errorState()).toBeNull();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('Regression: Erstabruf fehlgeschlagen → stiller Resync-Erfolg (leer) → Empty State (Review 1, F-003)', () => {
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+    expect(errorState()).not.toBeNull();
+
+    service.getShoppingListsWithItems(groupService.activeGroup(), undefined, { silent: true });
+    http.expectOne(url(1)).flush([]);
+    render();
+
+    expect(errorState()).toBeNull();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('Gruppenwechsel: spätes onComplete der alten Gruppe beendet das Laden der neuen nicht, kein Empty State (AK5)', () => {
+    const old = http.expectOne(url(1));
+    groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+    render();
+    const current = http.expectOne(url(2));
+
+    old.flush([]);
+    render();
+    expect(page.isLoading).toBeTrue();
+    expect(emptyState()).toBeNull();
+    expect(errorState()).toBeNull();
+
+    current.flush([aShoppingList({ id: 30 })]);
+    render();
+    expect(page.isLoading).toBeFalse();
+    expect(ids()).toEqual([30]);
+  });
+
+  it('Regression A→B→A: die späte Antwort des ersten A-Ladevorgangs beendet das Laden des letzten nicht (AK5)', () => {
+    const firstA = http.expectOne(url(1));
+    groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+    render();
+    const b = http.expectOne(url(2));
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    render();
+    const secondA = http.expectOne(url(1));
+
+    firstA.flush([]);
+    b.flush([aShoppingList({ id: 30 })]);
+    render();
+    expect(page.isLoading).toBeTrue();
+    expect(emptyState()).toBeNull();
+    expect(page.shoppingLists()).toEqual([]);
+
+    secondA.flush([aShoppingList({ id: 10 })]);
+    render();
+    expect(page.isLoading).toBeFalse();
+    expect(ids()).toEqual([10]);
+  });
+
+  it('überholter Pull-to-Refresh: sein Refresher wird abgeschlossen, das Laden der neueren Anfrage bleibt', () => {
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshShoppingList({ target: refresher } as unknown as CustomEvent);
+    const refreshReq = http.expectOne(url(1));
+    page.retry();
+    const retryReq = http.expectOne(url(1));
+
+    refreshReq.flush('Server error', serverError);
+    render();
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(page.isLoading).toBeTrue();
+    expect(errorState()).toBeNull();
+
+    retryReq.flush([aShoppingList({ id: 10 })]);
+    render();
+    expect(page.isLoading).toBeFalse();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {
+    http.expectOne(url(1)).flush([]);
+    groupService.setActiveGroup(Init.DEFAULT_GROUP);
+    render();
+
+    http.expectNone(() => true);
+    expect(emptyState()).toBeNull();
+    expect(spinner()).not.toBeNull();
   });
 });

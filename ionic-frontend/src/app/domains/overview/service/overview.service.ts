@@ -7,6 +7,7 @@ import { SpendingsOverviewUserDto } from '../model/spendings-overview-user-dto';
 import { firstValueFrom } from 'rxjs';
 import { Group } from 'src/app/model/group';
 import { INIT_VALUES } from 'src/app/constants/default-values';
+import { LoadOptions } from 'src/app/model/load-options';
 
 @Injectable({
   providedIn: 'root'
@@ -62,47 +63,66 @@ export class OverviewService {
   }
 
 
-  getSpendingsOverview(year: number, group: Group, refresh?: boolean): void {
+  /**
+   * Monatsübersicht eines Jahres. `onComplete(ok)` meldet nur das HTTP-Ergebnis (Erfolg `true`, Fehler `false`), auch für
+   * verworfene Antworten (DIV-115). `options.isCurrent`: liefert es `false`, wird die Antwort verworfen und kein Signal
+   * geändert (Gruppen-/Sitzungswechsel, überholte Seitenladung).
+   */
+  getSpendingsOverview(year: number, group: Group, refresh?: boolean, onComplete?: (ok: boolean) => void,
+                       options: LoadOptions = {}): void {
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.spendingsOverview.set(null);
+      onComplete?.(true);
       return;
     };
 
+    const isCurrent = () => options.isCurrent?.() ?? true;
     this.http
       .get<SpendingsOverviewDto>(`${this.spendingsOverviewUrl}/${group.id}/${year}`)
       .subscribe({
         next: (result) => {
-          this.spendingsOverview.set(result || null);
-          if (refresh) { this.triggerUpdate() };
+          if (isCurrent()) {
+            this.spendingsOverview.set(result || null);
+            if (refresh) { this.triggerUpdate() };
+          }
+          onComplete?.(true);
         },
         error: (err) => {
           console.log('Error fetching spendings:', err);
-          this.spendingsOverview.set(null);
+          if (isCurrent()) this.spendingsOverview.set(null);
+          onComplete?.(false);
         }
       })
   };
 
-  getSpendingsOverviewYearly(group: Group, refresh?: boolean, onComplete?: () => void): void {
+  /** Jahresübersicht aller Jahre; Vertrag von `onComplete` und `options.isCurrent` wie bei `getSpendingsOverview`. */
+  getSpendingsOverviewYearly(group: Group, refresh?: boolean, onComplete?: (ok: boolean) => void,
+                             options: LoadOptions = {}): void {
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.spendingsOverview.set(null);
-      onComplete?.();
+      onComplete?.(true);
       return;
     };
 
+    const isCurrent = () => options.isCurrent?.() ?? true;
     this.http
       .get<SpendingsOverviewYearlyDto>(`${this.spendingsOverviewUrl}/${group.id}`)
       .subscribe({
         next: (result) => {
-          this.spendingsOverviewYearly.set(result || null);
-          this.availableYears.set(result.availableYears || []);
-          onComplete?.();
-          if (refresh) { this.triggerUpdate() };
+          if (isCurrent()) {
+            this.spendingsOverviewYearly.set(result || null);
+            this.availableYears.set(result?.availableYears || []);
+            if (refresh) { this.triggerUpdate() };
+          }
+          onComplete?.(true);
         },
         error: (err) => {
           console.log('Error fetching yearly spendings:', err);
-          this.spendingsOverviewYearly.set(null);
-          this.availableYears.set([]);
-          onComplete?.();
+          if (isCurrent()) {
+            this.spendingsOverviewYearly.set(null);
+            this.availableYears.set([]);
+          }
+          onComplete?.(false);
         }
       })
   }

@@ -47,14 +47,25 @@
 
   <ion-grid class="overview-grid">
     <ion-row>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="isLoading">
+      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="viewState === 'loading'">
         <ion-spinner color="primary"></ion-spinner>
       </ion-col>
-      <ion-col class="ion-text-center" size-md="6" offset-md="3" *ngIf="!isLoading && segment === 'year' && (!spendingsPerYear() || spendingsPerYear()?.length === 0)">
-        <p>{{ 'domains.overview.segment.no_spendings_yearly' | translate }}</p>
+      <!-- DIV-115: Empty State nur, wenn die Gruppe nachweislich keine Ausgaben hat; Ladefehler je Segment getrennt -->
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'empty'">
+        <app-empty-state class="overview-empty" icon="bar-chart-outline"
+            [title]="'domains.overview.empty.title' | translate"
+            [text]="'domains.overview.empty.text' | translate"
+            [actionLabel]="'domains.overview.empty.action' | translate"
+            (action)="openNewCart()"></app-empty-state>
       </ion-col>
-      <ion-col class="ion-text-center ion-text-wrap" size-md="6" offset-md="3" *ngIf="!isLoading && segment === 'month' && (!spendingsPerMonth() || spendingsPerMonth()?.length === 0)">
-        <p>{{ 'domains.overview.segment.no_spendings_monthly' | translate }}</p>
+      <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'error'">
+        <app-empty-state class="overview-error" icon="cloud-offline-outline" actionIcon="refresh-outline" actionFill="outline"
+            [text]="'global.load_error.text' | translate"
+            [actionLabel]="'global.load_error.retry' | translate"
+            (action)="retry()"></app-empty-state>
+      </ion-col>
+      <ion-col class="ion-text-center ion-text-wrap" size-md="6" offset-md="3" *ngIf="viewState === 'no-period-data'">
+        <p class="overview-no-period-data">{{ 'domains.overview.segment.no_spendings_monthly' | translate }}</p>
       </ion-col>
     </ion-row>
 

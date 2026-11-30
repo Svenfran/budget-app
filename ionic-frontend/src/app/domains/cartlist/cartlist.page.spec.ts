@@ -1,5 +1,6 @@
 import { computed, signal, WritableSignal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { Router, RouterModule, UrlTree } from '@angular/router';
 import { AlertController, IonicModule, IonItemSliding, ModalController } from '@ionic/angular';
@@ -24,6 +25,9 @@ import { ExportDialogComponent } from './export-dialog/export-dialog.component';
 import { FilterSheetComponent } from './filter-sheet/filter-sheet.component';
 import { SettlementSheetComponent } from './settlement-sheet/settlement-sheet.component';
 import { CartFilter } from './model/cart-filter';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
+import { environment } from 'src/environments/environment';
+import { Init } from 'src/app/constants/default-values';
 
 // DIV-36: Lade-Effect der Einkaufsliste (gleiche Struktur wie Shopping/Overview). Template ausgeblendet – geprüft wird
 // nur die Effect-Logik, nicht Virtual Scroll oder Darstellung.
@@ -41,7 +45,7 @@ describe('CartlistPage – Neuladen nach Logout/Login', () => {
       .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.());
     const cartList = signal<Cart[]>([]);
     const cartService = {
-      cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+      cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
       sum: computed(() => 0), count: computed(() => cartList().length),
       getCartListByGroupId: load,
     };
@@ -73,7 +77,8 @@ describe('CartlistPage – Neuladen nach Logout/Login', () => {
     groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
     fixture.detectChanges();
 
-    expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), false, jasmine.any(Function));
+    expect(load).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), false, jasmine.any(Function),
+      { isCurrent: jasmine.any(Function) });
   });
 });
 
@@ -96,7 +101,7 @@ describe('CartlistPage – Export-Dialog', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => 0), getCartListByGroupId: jasmine.createSpy('load'),
           },
         },
@@ -169,7 +174,7 @@ describe('CartlistPage – Ausgleichszahlung', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => 0), getCartListByGroupId: jasmine.createSpy('load'),
           },
         },
@@ -361,7 +366,7 @@ describe('CartlistPage – Wischaktionen bei Ausgleichszahlungen (DIV-74)', () =
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            ...cartService, cartList: signal<Cart[]>([]), initCartList, cartUpdated: signal(0),
+            ...cartService, cartList: signal<Cart[]>([]), initCartList, cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => 0), getCartListByGroupId: load,
           },
         },
@@ -513,7 +518,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList, cartUpdated, sum, count,
+            cartList, initCartList, cartUpdated, sum, count, cartListConfirmed: signal(true),
             getCartListByGroupId: jasmine.createSpy('load'),
           },
         },
@@ -795,7 +800,7 @@ describe('CartlistPage – Filter-Sheet', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList, cartUpdated: signal(0), sum, count,
+            cartList, initCartList, cartUpdated: signal(0), cartListConfirmed: signal(true), sum, count,
             getCartListByGroupId: jasmine.createSpy('load'),
           },
         },
@@ -936,7 +941,7 @@ describe('CartlistPage – Sliding-Aktionen (DIV-73)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => cartList().length),
             getCartListByGroupId: jasmine.createSpy('load')
               .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
@@ -1061,7 +1066,7 @@ describe('CartlistPage – Scroll-Host (DIV-79)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => cartList().length),
             // Laden bleibt offen, bis der Test es abschließt (Wechsel Laden → Liste)
             getCartListByGroupId: jasmine.createSpy('load')
@@ -1190,7 +1195,7 @@ describe('CartlistPage – Header (DIV-79)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => cartList().length),
             getCartListByGroupId: jasmine.createSpy('load')
               .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
@@ -1313,7 +1318,7 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList, cartUpdated: signal(0), sum: sumSignal, count: countSignal,
+            cartList, initCartList, cartUpdated: signal(0), cartListConfirmed: signal(true), sum: sumSignal, count: countSignal,
             getCartListByGroupId: jasmine.createSpy('load')
               .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
           },
@@ -1567,7 +1572,7 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
         ...provideServiceTesting(),
         {
           provide: CartService, useValue: {
-            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0),
+            cartList, initCartList: signal<Cart[]>([]), cartUpdated: signal(0), cartListConfirmed: signal(true),
             sum: computed(() => 0), count: computed(() => cartList().length),
             getCartListByGroupId: jasmine.createSpy('load')
               .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
@@ -1640,5 +1645,345 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
     expect(user.getBoundingClientRect().height).toBe(activeUser.getBoundingClientRect().height);
     expect(user.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
     expect(date.scrollWidth).toBeLessThanOrEqual(date.clientWidth);
+  });
+});
+
+// DIV-115: Empty State, Ladefehler und „keine Filtertreffer“ mit echtem Template und echtem CartService (HTTP gemockt).
+// Texte werden per Key geprüft (TranslateService ohne Loader liefert den Key).
+describe('CartlistPage – Empty States (DIV-115)', () => {
+  let fixture: ComponentFixture<CartlistPage>;
+  let page: CartlistPage;
+  let http: HttpTestingController;
+  let groupService: GroupService;
+  let cartService: CartService;
+  const url = (groupId: number) => `${environment.apiBaseUrl}/api/carts/carts-by-groupid/${groupId}`;
+  const serverError = { status: 500, statusText: 'Server Error' };
+  const root = () => fixture.nativeElement as HTMLElement;
+  const emptyState = () => root().querySelector('app-empty-state.spendings-empty');
+  const errorState = () => root().querySelector('app-empty-state.spendings-error');
+  const spinner = () => root().querySelector('ion-spinner');
+  const text = (el: Element | null, selector: string) => el?.querySelector(selector)?.textContent?.trim();
+  const render = () => fixture.detectChanges();
+  const cart = (id: number, userName = 'Ben') =>
+    aCart({ id, userDto: aUser({ userName }), categoryDto: aCategory({ name: 'Lebensmittel' }) });
+  const ids = () => page.cartList().map(c => c.id);
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      declarations: [CartlistPage],
+      imports: [IonicModule.forRoot(), ScrollingModule, TranslateModule, RouterModule, ScientificCurrencyPipe, EmptyStateComponent],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
+        { provide: CategoryService, useValue: { categoryUpdate: signal(0) } },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    cartService = TestBed.inject(CartService);
+    groupService = TestBed.inject(GroupService);
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    fixture = TestBed.createComponent(CartlistPage);
+    page = fixture.componentInstance;
+    render();
+  });
+
+  afterEach(() => http.verify());
+
+  it('während des Ladens nur der Spinner, weder Empty State noch Fehler', () => {
+    expect(spinner()).not.toBeNull();
+    expect(emptyState()).toBeNull();
+    expect(errorState()).toBeNull();
+    http.expectOne(url(1)).flush([]);
+  });
+
+  it('leere Erfolgsantwort → Empty State mit Icon, Titel, Erläuterung und CTA (AK1, AK3)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+
+    expect(spinner()).toBeNull();
+    expect(errorState()).toBeNull();
+    expect(emptyState()!.querySelector<HTMLIonIconElement>('.empty-state__icon')!.name).toBe('document-text-outline');
+    expect(text(emptyState(), '.empty-state__title')).toBe('domains.spendings.empty.title');
+    expect(text(emptyState(), '.empty-state__text')).toBe('domains.spendings.empty.text');
+    expect(text(emptyState(), '.empty-state__action')).toBe('domains.spendings.empty.action');
+  });
+
+  it('CTA öffnet das Formular für eine neue Ausgabe (AK2)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+
+    (emptyState()!.querySelector('.empty-state__action') as HTMLElement).click();
+
+    expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist', 'new-edit']);
+  });
+
+  [
+    { name: 'Serverfehler (500)', fail: (req: TestRequest) => req.flush('Server error', serverError) },
+    { name: 'Netzwerkfehler (ProgressEvent)', fail: (req: TestRequest) => req.error(new ProgressEvent('error')) },
+  ].forEach(({ name, fail }) => {
+    it(`${name} → Fehlerzustand statt Empty State; „Erneut versuchen“ lädt neu (AK3)`, () => {
+      fail(http.expectOne(url(1)));
+      render();
+
+      expect(emptyState()).toBeNull();
+      expect(errorState()!.querySelector<HTMLIonIconElement>('.empty-state__icon')!.name).toBe('cloud-offline-outline');
+      expect(text(errorState(), '.empty-state__text')).toBe('global.load_error.text');
+      expect(text(errorState(), '.empty-state__action')).toBe('global.load_error.retry');
+
+      (errorState()!.querySelector('.empty-state__action') as HTMLElement).click();
+      render();
+      expect(spinner()).not.toBeNull();
+      expect(errorState()).toBeNull();
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+  });
+
+  it('Filter ohne Treffer → eigener Hinweis, kein Empty State (AK3)', () => {
+    http.expectOne(url(1)).flush([cart(1, 'Ben')]);
+    render();
+
+    page.filterCarts({ userName: ['Clara'] });
+    render();
+
+    expect(text(root(), '.spendings-no-results')).toBe('domains.spendings.no_filter_results');
+    expect(emptyState()).toBeNull();
+    expect(errorState()).toBeNull();
+  });
+
+  it('nach dem Anlegen der ersten Ausgabe automatisch die normale Ansicht; nach Löschen wieder Empty State (AK4)', () => {
+    http.expectOne(url(1)).flush([]);
+    render();
+    expect(emptyState()).not.toBeNull();
+
+    cartService.addCart(cart(0));
+    http.expectOne(`${environment.apiBaseUrl}/api/carts/add`).flush(cart(5));
+    render();
+    expect(emptyState()).toBeNull();
+    expect(page.viewState).toBe('content');
+
+    cartService.deleteCart(5);
+    http.expectOne(`${environment.apiBaseUrl}/api/carts/delete/5`).flush(null);
+    render();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('fehlgeschlagener Pull-to-Refresh → Fehlerzustand statt Empty State', () => {
+    http.expectOne(url(1)).flush([cart(1)]);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(emptyState()).toBeNull();
+    expect(errorState()).not.toBeNull();
+  });
+
+  // Phase 6: kein fester Vorlauf mehr – Anfrage sofort, Refresher schließt mit der Antwort (wie Einkaufslisten)
+  it('Pull-to-Refresh lädt sofort und schließt den Refresher erst mit der Antwort', fakeAsync(() => {
+    http.expectOne(url(1)).flush([cart(1)]);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+    const req = http.expectOne(url(1));
+    tick(5000);
+    expect(refresher.complete).not.toHaveBeenCalled();
+
+    req.flush([cart(1), cart(2)]);
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(ids()).toEqual([1, 2]);
+  }));
+
+  // Implementierungsreview 2, F-002: Refresh einer bestätigt leeren Liste zeigte bis zur Antwort den Fehlerzustand
+  describe('Pull-to-Refresh einer leeren Liste (Regression F-002)', () => {
+    let refresher: { complete: jasmine.Spy };
+
+    function startRefreshOnEmptyList() {
+      http.expectOne(url(1)).flush([]);
+      render();
+      expect(emptyState()).not.toBeNull();
+      refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+      render();
+    }
+
+    it('während die Anfrage läuft (beliebig lange): Ladezustand, weder Fehler noch Empty State', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      tick(10000);
+      render();
+
+      expect(spinner()).not.toBeNull();
+      expect(errorState()).toBeNull();
+      expect(emptyState()).toBeNull();
+      expect(refresher.complete).not.toHaveBeenCalled();
+      http.expectOne(url(1)).flush([]);
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+    }));
+
+    it('Antwort leer → wieder Empty State', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush([]);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(emptyState()).not.toBeNull();
+      expect(errorState()).toBeNull();
+    }));
+
+    it('Antwort mit Ausgaben → normale Ansicht', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush([cart(4)]);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(page.viewState).toBe('content');
+    }));
+
+    it('Fehler → Fehlerzustand', fakeAsync(() => {
+      startRefreshOnEmptyList();
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(spinner()).toBeNull();
+      expect(errorState()).not.toBeNull();
+      expect(emptyState()).toBeNull();
+    }));
+  });
+
+  it('Pull-to-Refresh mit vorhandenen Ausgaben: kein Seiten-Ladezustand, die Liste bleibt stehen', fakeAsync(() => {
+    http.expectOne(url(1)).flush([cart(1)]);
+    render();
+
+    page.refreshCartList({ target: { complete: () => undefined } } as unknown as CustomEvent);
+    render();
+
+    expect(page.isLoading).toBeFalse();
+    expect(spinner()).toBeNull();
+    expect(page.viewState).toBe('content');
+    http.expectOne(url(1)).flush([cart(1)]);
+  }));
+
+  it('überholter Pull-to-Refresh: Refresher schließt mit seiner eigenen Antwort, die neuere Anfrage gewinnt', () => {
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+    const refreshReq = http.expectOne(url(1));
+    page.retry();
+    const retryReq = http.expectOne(url(1));
+
+    retryReq.flush([cart(2)]);
+    expect(refresher.complete).not.toHaveBeenCalled();
+    refreshReq.flush([]);
+    render();
+
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(ids()).toEqual([2]);
+    expect(page.viewState).toBe('content');
+  });
+
+  it('überholte Antwort derselben Gruppe beendet das Laden der neueren nicht und überschreibt sie nicht', () => {
+    const first = http.expectOne(url(1));
+    page.retry();
+    const second = http.expectOne(url(1));
+
+    second.flush([cart(3)]);
+    first.flush([]);
+    render();
+
+    expect(page.isLoading).toBeFalse();
+    expect(ids()).toEqual([3]);
+    expect(emptyState()).toBeNull();
+  });
+
+  it('ältere Antwort bei laufender neuerer Ladung: Laden läuft weiter, kein Empty State', () => {
+    const first = http.expectOne(url(1));
+    page.retry();
+    const second = http.expectOne(url(1));
+
+    first.flush([]);
+    render();
+    expect(page.isLoading).toBeTrue();
+    expect(emptyState()).toBeNull();
+
+    second.flush([cart(3)]);
+    render();
+    expect(page.isLoading).toBeFalse();
+    expect(ids()).toEqual([3]);
+  });
+
+  it('Regression A→B→A: späte Antworten älterer Ladungen zeigen weder leer noch fremde Daten (AK5)', () => {
+    const firstA = http.expectOne(url(1));
+    groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+    render();
+    const b = http.expectOne(url(2));
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    render();
+    const secondA = http.expectOne(url(1));
+
+    firstA.flush([]);
+    b.flush([cart(20)]);
+    render();
+    expect(page.isLoading).toBeTrue();
+    expect(emptyState()).toBeNull();
+    expect(errorState()).toBeNull();
+    expect(page.cartList()).toEqual([]);
+
+    secondA.flush([cart(10)]);
+    render();
+    expect(ids()).toEqual([10]);
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression A→B→A mit Fehler: späte Fehlerantwort der alten A-Ladung leert den aktuellen Stand nicht', () => {
+    const firstA = http.expectOne(url(1));
+    groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+    render();
+    http.expectOne(url(2)).flush([]);
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    render();
+    http.expectOne(url(1)).flush([cart(10)]);
+    render();
+
+    firstA.flush('Server error', serverError);
+    render();
+
+    expect(ids()).toEqual([10]);
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression: Erstabruf fehlgeschlagen → stiller erfolgreicher Leerabruf → Empty State (Review 1, F-003)', () => {
+    http.expectOne(url(1)).flush('Server error', serverError);
+    render();
+    expect(errorState()).not.toBeNull();
+
+    cartService.getCartListByGroupId(groupService.activeGroup(), true, undefined, { silent: true });
+    http.expectOne(url(1)).flush([]);
+    render();
+
+    expect(errorState()).toBeNull();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {
+    http.expectOne(url(1)).flush([]);
+    groupService.setActiveGroup(Init.DEFAULT_GROUP);
+    render();
+
+    http.expectNone(() => true);
+    expect(emptyState()).toBeNull();
+    expect(spinner()).not.toBeNull();
   });
 });

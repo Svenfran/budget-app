@@ -105,6 +105,223 @@ describe('ShoppinglistService', () => {
       expect(service.getShoppingLists()()).toBe(existing);
     });
 
+    // DIV-115: onComplete meldet nur das HTTP-Ergebnis; listsConfirmed = Listen des aktuellen Kontexts mindestens einmal
+    // erfolgreich geladen. Fehler, Mutationen und Events ändern es nicht, ein Kontextwechsel setzt es zurück.
+    describe('Bestätigung und onComplete (DIV-115)', () => {
+      const serverError = { status: 500, statusText: 'Server Error' };
+
+      beforeEach(() => {
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+        spyOn(console, 'error');
+        spyOn(console, 'warn');
+      });
+
+      it('Erfolg: onComplete(true), bestätigt', () => {
+        const done = jasmine.createSpy('done');
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done);
+        http.expectOne(url).flush([]);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('Fehler (auch still): onComplete(false), Bestätigung unverändert', () => {
+        const first = jasmine.createSpy('first');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), first);
+        http.expectOne(url).flush('Server error', serverError);
+        expect(first).toHaveBeenCalledOnceWith(false);
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush(existing);
+        const regular = jasmine.createSpy('regular');
+        const silent = jasmine.createSpy('silent');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), regular);
+        http.expectOne(url).flush('Server error', serverError);
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), silent, { silent: true });
+        http.expectOne(url).error(new ProgressEvent('error'));
+
+        expect(regular).toHaveBeenCalledOnceWith(false);
+        expect(silent).toHaveBeenCalledOnceWith(false);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('stiller Erfolg (Resync) bestätigt', () => {
+        const done = jasmine.createSpy('done');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done, { silent: true });
+        http.expectOne(url).flush([]);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('verworfene Antwort (Gruppe inzwischen gewechselt): onComplete(true), neue Gruppe bleibt unbestätigt', () => {
+        const done = jasmine.createSpy('done');
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), done);
+        const old = http.expectOne(url);
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+
+        old.flush(existing);
+
+        expect(done).toHaveBeenCalledOnceWith(true);
+        expect(service.getShoppingLists()()).toEqual([]);
+        expect(service.listsConfirmed()).toBeFalse();
+      });
+
+      it('Kontextwechsel (Gruppe, Sitzung) setzt die Bestätigung zurück', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+        expect(service.listsConfirmed()).toBeTrue();
+
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.getShoppingListsWithItems(aGroup({ id: 8 }));
+        http.expectOne(`${api}/shopping-lists-with-items/8`).flush([]);
+        expect(service.listsConfirmed()).toBeTrue();
+
+        user$.next(null);
+        user$.next(aLoggedInUser());
+        TestBed.flushEffects();
+        expect(service.listsConfirmed()).toBeFalse();
+      });
+
+      it('während eines Drags zurückgestellte Ladeantwort bestätigt erst beim Anwenden', () => {
+        service.holdUpdates();
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+        expect(service.listsConfirmed()).toBeFalse();
+
+        service.releaseUpdates();
+
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+    });
+
+    // DIV-115, Codex-Implementierungsreview F-001: eine GET-Antwort mit älterem Stand darf eine inzwischen bestätigte
+    // Listenanlage nicht wieder entfernen und eine bestätigte Löschung nicht rückgängig machen.
+    describe('Listenanlage und -löschung während eines laufenden GETs (DIV-115, F-001)', () => {
+      const listIds = () => service.getShoppingLists()().map(list => list.id);
+      const addUrl = `${api}/shopping-list/add`;
+      const deleteUrl = `${api}/shopping-list/delete`;
+
+      beforeEach(() => {
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+      });
+
+      it('WebSocket add-list während eines stillen Resyncs: die ältere leere Antwort entfernt die Liste nicht', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), undefined, { silent: true });
+        const resync = http.expectOne(url);
+        service.onListAdded({ id: 30, name: 'Neu', groupId: 7 });
+        resync.flush([]);
+
+        expect(listIds()).toEqual([30]);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('eigene Anlage (REST) während eines GETs: die ältere Antwort entfernt die Liste nicht', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const load = http.expectOne(url);
+        service.addShoppingList(listDto({ name: 'Neu', groupId: 7 }));
+        http.expectOne(addUrl).flush(listDto({ id: 30, name: 'Neu', groupId: 7 }));
+
+        load.flush([aShoppingList({ id: 10 })]);
+
+        expect(listIds()).toEqual([10, 30]);
+      });
+
+      it('eigene Löschung (REST) während eines GETs: die ältere Antwort bringt die Liste nicht zurück', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([aShoppingList({ id: 10 }), aShoppingList({ id: 20 })]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const load = http.expectOne(url);
+        service.deleteShoppingList(listDto({ id: 10, groupId: 7 }));
+        http.expectOne(deleteUrl).flush(null);
+        load.flush([aShoppingList({ id: 10 }), aShoppingList({ id: 20 })]);
+
+        expect(listIds()).toEqual([20]);
+      });
+
+      it('WebSocket delete-list während eines GETs (wie der Seiten-Handler): die ältere Antwort bringt die Liste nicht zurück', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([aShoppingList({ id: 10 })]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }), undefined, { silent: true });
+        const load = http.expectOne(url);
+        service.applyOrDefer(() => {
+          service.getShoppingLists().update(lists => lists.filter(list => list.id !== 10));
+          service.removeItemScope(10);
+        });
+        load.flush([aShoppingList({ id: 10 })]);
+
+        expect(listIds()).toEqual([]);
+        expect(service.listsConfirmed()).toBeTrue();
+      });
+
+      it('ein GET, der erst nach der Anlage startet, enthält sie schon: keine doppelte Liste', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const older = http.expectOne(url);
+        service.onListAdded({ id: 30, name: 'Neu', groupId: 7 });
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const newer = http.expectOne(req => req.url === url && req !== older.request);
+
+        newer.flush([aShoppingList({ id: 30, name: 'Neu' })]);
+        older.flush([]);
+
+        expect(listIds()).toEqual([30]);
+      });
+
+      it('die nachgespielte Liste behält ihren Platz am Ende der Reihenfolge', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([aShoppingList({ id: 10, listOrderRevision: 2 }), aShoppingList({ id: 20, listOrderRevision: 2 })]);
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const load = http.expectOne(url);
+        service.onListAdded({ id: 30, name: 'Neu', groupId: 7 });
+        load.flush([aShoppingList({ id: 20, listOrderRevision: 2 }), aShoppingList({ id: 10, listOrderRevision: 2 })]);
+
+        expect(listIds()).toEqual([20, 10, 30]);
+      });
+
+      it('ohne laufenden GET wird nichts gemerkt: eine spätere Antwort ohne die Liste gilt (Serverstand)', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+        service.onListAdded({ id: 30, name: 'Neu', groupId: 7 });
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        http.expectOne(url).flush([]);
+
+        expect(listIds()).toEqual([]);
+      });
+
+      it('Kontextwechsel verwirft gemerkte Anlagen: nach A→B→A taucht die alte Liste nicht wieder auf', () => {
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const old = http.expectOne(url);
+        service.onListAdded({ id: 30, name: 'Neu', groupId: 7 });
+        groupService.setActiveGroup(aGroup({ id: 8 }));
+        TestBed.flushEffects();
+        groupService.setActiveGroup(aGroup({ id: 7 }));
+        TestBed.flushEffects();
+
+        service.getShoppingListsWithItems(aGroup({ id: 7 }));
+        const current = http.expectOne(req => req.url === url && req !== old.request);
+        old.flush([]);
+        current.flush([]);
+
+        expect(listIds()).toEqual([]);
+      });
+    });
+
     describe('Kontextwechsel (DIV-84)', () => {
       beforeEach(() => {
         groupService.setActiveGroup(aGroup({ id: 7 }));

@@ -19,7 +19,11 @@
             "removed": "Nutzer entfernt"
         },
         "language": "Sprache",
-        "change_group": "Gruppe wechseln, aktuell: {{name}}"
+        "change_group": "Gruppe wechseln, aktuell: {{name}}",
+        "load_error": {
+            "text": "Die Daten konnten nicht geladen werden.",
+            "retry": "Erneut versuchen"
+        }
     },
     "navigation": {
         "welcome": "Hallo {{name}}!",
@@ -62,8 +66,12 @@
                 "monthly": "Monatlich",
                 "spendings_yearly": "Jährliche Ausgaben",
                 "spendings_monthly": "Monatliche Ausgaben",
-                "no_spendings_yearly": "Keine Ausgaben vorhanden!",
                 "no_spendings_monthly": "Keine Ausgaben vorhanden für das aktuelle Jahr!"
+            },
+            "empty": {
+                "title": "Hier entsteht dein Ausgabenüberblick",
+                "text": "Sobald du deine erste Ausgabe erfasst hast, siehst du hier deine Auswertungen und Entwicklungen.",
+                "action": "Erste Ausgabe erfassen"
             }
         },
         "spendings": {
@@ -77,7 +85,12 @@
             "remove_filter": "Filter entfernen",
             "count_one": "{{count}} Ausgabe",
             "count_other": "{{count}} Ausgaben",
-            "no_spendings": "Keine Ausgaben vorhanden!",
+            "empty": {
+                "title": "Bereit für deine erste Ausgabe?",
+                "text": "Erfasse eine Ausgabe und behalte deine Kosten im Blick – allein oder gemeinsam mit deiner Gruppe.",
+                "action": "Ausgabe hinzufügen"
+            },
+            "no_filter_results": "Keine Ausgaben passen zum Filter.",
             "duplicate": "Duplizieren",
             "edit": "Bearbeiten",
             "delete": "Löschen",
@@ -149,7 +162,11 @@
         },
         "shoppinglists": {
             "title": "Einkaufslisten",
-            "no_shoppinglists": "Keine Einkaufslisten vorhanden!",
+            "empty": {
+                "title": "Gemeinsam einkaufen leicht gemacht",
+                "text": "Erstelle eine Einkaufsliste – für dich allein oder zum Teilen mit deiner Gruppe.",
+                "action": "Einkaufsliste erstellen"
+            },
             "delete_completed": "Erledigte löschen",
             "delete_all_items": "Alle Einträge löschen",
             "more_actions": "Weitere Aktionen",
