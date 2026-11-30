@@ -1775,19 +1775,34 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     expect(emptyState()).not.toBeNull();
   });
 
-  it('fehlgeschlagener Pull-to-Refresh → Fehlerzustand statt Empty State', fakeAsync(() => {
+  it('fehlgeschlagener Pull-to-Refresh → Fehlerzustand statt Empty State', () => {
     http.expectOne(url(1)).flush([cart(1)]);
     render();
     const refresher = { complete: jasmine.createSpy('complete') };
 
     page.refreshCartList({ target: refresher } as unknown as CustomEvent);
-    tick(2000);
     http.expectOne(url(1)).flush('Server error', serverError);
     render();
 
     expect(refresher.complete).toHaveBeenCalledTimes(1);
     expect(emptyState()).toBeNull();
     expect(errorState()).not.toBeNull();
+  });
+
+  // Phase 6: kein fester Vorlauf mehr – Anfrage sofort, Refresher schließt mit der Antwort (wie Einkaufslisten)
+  it('Pull-to-Refresh lädt sofort und schließt den Refresher erst mit der Antwort', fakeAsync(() => {
+    http.expectOne(url(1)).flush([cart(1)]);
+    render();
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+    const req = http.expectOne(url(1));
+    tick(5000);
+    expect(refresher.complete).not.toHaveBeenCalled();
+
+    req.flush([cart(1), cart(2)]);
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(ids()).toEqual([1, 2]);
   }));
 
   // Implementierungsreview 2, F-002: Refresh einer bestätigt leeren Liste zeigte bis zur Antwort den Fehlerzustand
@@ -1800,18 +1815,20 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
       expect(emptyState()).not.toBeNull();
       refresher = { complete: jasmine.createSpy('complete') };
       page.refreshCartList({ target: refresher } as unknown as CustomEvent);
-      tick(2000);
       render();
     }
 
-    it('während die Anfrage läuft: Ladezustand, weder Fehler noch Empty State', fakeAsync(() => {
+    it('während die Anfrage läuft (beliebig lange): Ladezustand, weder Fehler noch Empty State', fakeAsync(() => {
       startRefreshOnEmptyList();
+      tick(10000);
+      render();
 
       expect(spinner()).not.toBeNull();
       expect(errorState()).toBeNull();
       expect(emptyState()).toBeNull();
-      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      expect(refresher.complete).not.toHaveBeenCalled();
       http.expectOne(url(1)).flush([]);
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
     }));
 
     it('Antwort leer → wieder Empty State', fakeAsync(() => {
@@ -1849,7 +1866,6 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     render();
 
     page.refreshCartList({ target: { complete: () => undefined } } as unknown as CustomEvent);
-    tick(2000);
     render();
 
     expect(page.isLoading).toBeFalse();
@@ -1858,25 +1874,25 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     http.expectOne(url(1)).flush([cart(1)]);
   }));
 
-  it('überholter Pull-to-Refresh: Refresher wird abgeschlossen, die neuere Anfrage gewinnt', fakeAsync(() => {
+  it('überholter Pull-to-Refresh: Refresher schließt mit seiner eigenen Antwort, die neuere Anfrage gewinnt', () => {
     http.expectOne(url(1)).flush('Server error', serverError);
     render();
     const refresher = { complete: jasmine.createSpy('complete') };
 
     page.refreshCartList({ target: refresher } as unknown as CustomEvent);
-    tick(2000);
     const refreshReq = http.expectOne(url(1));
     page.retry();
     const retryReq = http.expectOne(url(1));
 
     retryReq.flush([cart(2)]);
+    expect(refresher.complete).not.toHaveBeenCalled();
     refreshReq.flush([]);
     render();
 
     expect(refresher.complete).toHaveBeenCalledTimes(1);
     expect(ids()).toEqual([2]);
     expect(page.viewState).toBe('content');
-  }));
+  });
 
   it('überholte Antwort derselben Gruppe beendet das Laden der neueren nicht und überschreibt sie nicht', () => {
     const first = http.expectOne(url(1));

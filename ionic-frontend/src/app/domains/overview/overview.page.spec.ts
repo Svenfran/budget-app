@@ -339,7 +339,6 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     const refresher = { complete: jasmine.createSpy('complete') };
 
     page.refreshSpendings({ target: refresher } as unknown as CustomEvent);
-    jasmine.clock().tick(2000);
     answer(1, yearly([2025]), monthly([6], [2025]));
     tabYearly.flush(yearly([]));
     tabMonthly.flush(monthly([], []));
@@ -349,6 +348,26 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     expect(page.isLoading).toBeFalse();
     expect(page.viewState).toBe('content');
     expect(emptyState()).toBeNull();
+  });
+
+  // Phase 6: kein fester Vorlauf mehr – beide Anfragen sofort, Refresher schließt erst mit beiden Antworten
+  it('Pull-to-Refresh lädt sofort und schließt den Refresher erst, wenn beide Antworten da sind', () => {
+    answer(1, yearly([2025]), monthly([6], [2025]));
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshSpendings({ target: refresher } as unknown as CustomEvent);
+    const refreshYearly = http.expectOne(yearlyUrl(1));
+    const refreshMonthly = http.expectOne(monthlyUrl(1));
+    jasmine.clock().tick(5000);
+    expect(refresher.complete).not.toHaveBeenCalled();
+
+    refreshYearly.flush(yearly([2025]));
+    expect(refresher.complete).not.toHaveBeenCalled();
+    refreshMonthly.flush('kaputt', serverError);
+    render();
+
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(page.viewState).toBe('content');
   });
 
   it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {

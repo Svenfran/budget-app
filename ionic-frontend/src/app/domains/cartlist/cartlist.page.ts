@@ -135,11 +135,13 @@ export class CartlistPage implements OnInit {
    *
    * @param refresh nach Erfolg `triggerUpdate()` (Pull-to-Refresh)
    * @param showSpinner Ladezustand anzeigen (Tab-Laden, Retry); Pull-to-Refresh zeigt den Refresher und lässt die Liste stehen
+   * @param onDone nach der Antwort dieser Anfrage, auch wenn sie inzwischen überholt ist (Refresher schließen)
    */
-  private loadCartList(group: Group, refresh: boolean, showSpinner: boolean) {
+  private loadCartList(group: Group, refresh: boolean, showSpinner: boolean, onDone?: () => void) {
     const generation = ++this.loadGeneration;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      onDone?.();
       return;
     }
     if (showSpinner) this.isLoading = true;
@@ -147,6 +149,7 @@ export class CartlistPage implements OnInit {
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
     this.cartService.getCartListByGroupId(group, refresh, () => {
+      onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       this.resetFilterParams();
@@ -200,14 +203,16 @@ export class CartlistPage implements OnInit {
     this.cartVisible = false;
   }
   
+  /**
+   * Pull-to-Refresh: lädt sofort; der Refresher schließt mit der Antwort dieser Anfrage (Erfolg oder Fehler, auch wenn
+   * sie überholt ist), wie bei den Einkaufslisten (DIV-115). Leere Liste: Ladezustand zeigen – der Service hebt die
+   * Bestätigung beim Start auf, sonst stünde bis zur Antwort der Fehlerzustand da (Implementierungsreview 2 F-002);
+   * vorhandene Ausgaben bleiben stehen.
+   */
   refreshCartList(event: CustomEvent) {
-    setTimeout(() => {
-      // leere Liste: Ladezustand zeigen – der Service hebt die Bestätigung beim Start auf, sonst stünde bis zur Antwort
-      // der Fehlerzustand da (DIV-115, Implementierungsreview 2 F-002); vorhandene Ausgaben bleiben stehen
-      this.loadCartList(this.groupService.activeGroup(), true, this.initCartList().length === 0);
-      this.resetFilterParams();
-      (event.target as HTMLIonRefresherElement).complete();
-    }, 2000);
+    this.loadCartList(this.groupService.activeGroup(), true, this.initCartList().length === 0,
+      () => (event.target as HTMLIonRefresherElement).complete());
+    this.resetFilterParams();
   }
 
   toggleDescriptionVisibility(index: number) {

@@ -159,12 +159,15 @@ export class OverviewPage implements OnInit {
    * @param showSpinner Ladezustand zeigen und beide Übersichten vorher leeren (Tab-Laden, Jahresauswahl, Retry);
    *   Pull-to-Refresh lässt die Anzeige stehen
    * @param refresh nach Erfolg `triggerUpdate()` (Pull-to-Refresh)
+   * @param onDone wenn beide Antworten dieses Zyklus da sind, auch wenn er inzwischen überholt ist (Refresher schließen)
    */
-  private loadOverview(group: Group, year: number, options: { showSpinner?: boolean; refresh?: boolean } = {}) {
+  private loadOverview(group: Group, year: number,
+                       options: { showSpinner?: boolean; refresh?: boolean; onDone?: () => void } = {}) {
     const generation = ++this.loadGeneration;
     this.selectedYear = year;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      options.onDone?.();
       return;
     }
     if (options.showSpinner) {
@@ -177,7 +180,9 @@ export class OverviewPage implements OnInit {
       && this.groupService.activeGroupId() === group.id && sameSession();
     let pending = 2;
     const done = () => {
-      if (--pending > 0 || generation !== this.loadGeneration) return;
+      if (--pending > 0) return;
+      options.onDone?.();
+      if (generation !== this.loadGeneration) return;
       this.isLoading = false;
     };
     this.overviewService.getSpendingsOverviewYearly(group, options.refresh, done, { isCurrent });
@@ -220,10 +225,14 @@ export class OverviewPage implements OnInit {
     this.hidden = !this.hidden;
   }
 
+  /**
+   * Pull-to-Refresh: lädt sofort; der Refresher schließt, wenn beide Antworten dieses Zyklus da sind (Erfolg oder
+   * Fehler, auch wenn er überholt ist), wie bei den Einkaufslisten (DIV-115). Die Anzeige bleibt bis dahin stehen.
+   */
   refreshSpendings(event: CustomEvent) {
-    setTimeout(() => {
-      this.loadOverview(this.groupService.activeGroup(), this.currentYear, { refresh: true });
-      (event.target as HTMLIonRefresherElement).complete();
-    }, 2000);
+    this.loadOverview(this.groupService.activeGroup(), this.currentYear, {
+      refresh: true,
+      onDone: () => (event.target as HTMLIonRefresherElement).complete(),
+    });
   }
 }
