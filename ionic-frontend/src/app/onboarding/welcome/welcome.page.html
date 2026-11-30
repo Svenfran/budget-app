@@ -1,0 +1,35 @@
+<!-- Wie die Ersteinrichtung ohne Header und Footer; einzige Nebenaktion ist „Überspringen“ oben rechts. -->
+<ion-content class="ion-padding welcome-content">
+  <ion-grid>
+    <ion-row>
+      <ion-col size-md="6" offset-md="3">
+        <div class="welcome-top">
+          <ion-button fill="clear" color="medium" class="btn-skip" (click)="continue()" [disabled]="busy()">
+            {{ 'onboarding.welcome.skip' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="welcome-hero">
+          <span class="welcome-brand">DIVVY</span>
+          <ion-icon name="people-outline" color="primary" aria-hidden="true"></ion-icon>
+          <h1 class="welcome-title">{{ 'onboarding.welcome.title' | translate }}</h1>
+          <p class="welcome-claim">{{ 'onboarding.welcome.claim' | translate }}</p>
+        </div>
+
+        <ul class="welcome-features">
+          <li *ngFor="let feature of features" class="welcome-feature">
+            <ion-icon [name]="feature.icon" color="primary" aria-hidden="true"></ion-icon>
+            <div>
+              <h2>{{ 'onboarding.welcome.features.' + feature.key + '.title' | translate }}</h2>
+              <p>{{ 'onboarding.welcome.features.' + feature.key + '.text' | translate }}</p>
+            </div>
+          </li>
+        </ul>
+
+        <ion-button expand="block" shape="round" class="btn-discover" (click)="continue()" [disabled]="busy()">
+          {{ 'onboarding.welcome.cta' | translate }}
+        </ion-button>
+      </ion-col>
+    </ion-row>
+  </ion-grid>
+</ion-content>

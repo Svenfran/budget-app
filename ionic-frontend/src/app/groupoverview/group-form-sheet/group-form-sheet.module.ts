@@ -7,7 +7,7 @@ import { GroupFormSheetComponent } from './group-form-sheet.component';
 
 /**
  * Sheet „Gruppe hinzufügen / bearbeiten“ als eigenes Modul (DIV-77): Es wird aus der Gruppenübersicht, dem Seitenmenü
- * (AppModule) und der Seite „Keine Gruppe“ geöffnet; eine Komponente darf nur in einem NgModule deklariert sein.
+ * (AppModule) geöffnet; eine Komponente darf nur in einem NgModule deklariert sein.
  */
 @NgModule({
   imports: [CommonModule, ReactiveFormsModule, IonicModule, TranslateModule],

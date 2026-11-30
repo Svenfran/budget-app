@@ -1,0 +1,185 @@
+import { signal, WritableSignal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { IonicModule, MenuController } from '@ionic/angular';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { AuthService } from '../auth/auth.service';
+import { GroupService } from '../service/group.service';
+import { LanguageService } from '../service/language.service';
+import { ThemeService } from '../service/theme.service';
+import { aLoggedInUser } from 'src/testing/test-data';
+import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { ionicReady } from 'src/testing/ionic-ready';
+import { UserprofilePage } from './userprofile.page';
+
+// DIV-112 Phase 5: Dark Mode, Sprache und Abmelden im Profil – auch ohne Gruppe erreichbar (Seitenmenü dann gesperrt)
+describe('UserprofilePage – Einstellungen und Abmelden (DIV-112)', () => {
+  let fixture: ComponentFixture<UserprofilePage>;
+  let auth: jasmine.SpyObj<AuthService>;
+  let theme: { darkMode: WritableSignal<boolean>; setDarkMode: jasmine.Spy };
+  let language: { currentLang: WritableSignal<string>; setLanguage: jasmine.Spy };
+  let hasNoGroups: WritableSignal<boolean>;
+  let navigate: jasmine.Spy;
+
+  const el = (): HTMLElement => fixture.nativeElement;
+  const ionChange = (selector: string, detail: object) =>
+    el().querySelector(selector)!.dispatchEvent(new CustomEvent('ionChange', { detail }));
+
+  function render(noGroups = false) {
+    hasNoGroups.set(noGroups);
+    fixture = TestBed.createComponent(UserprofilePage);
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    auth = authServiceStub(aLoggedInUser({ name: 'Anna' }));
+    theme = { darkMode: signal(true), setDarkMode: jasmine.createSpy('setDarkMode') };
+    language = { currentLang: signal('de'), setLanguage: jasmine.createSpy('setLanguage') };
+    hasNoGroups = signal(false);
+    TestBed.configureTestingModule({
+      declarations: [UserprofilePage],
+      imports: [IonicModule.forRoot(), TranslateModule],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AuthService, useValue: auth },
+        { provide: ThemeService, useValue: theme },
+        { provide: LanguageService, useValue: language },
+        { provide: GroupService, useValue: { hasNoGroups } },
+        { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+      ],
+    });
+    navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+  });
+
+  it('zeigt Dark Mode und Sprache mit dem aktuellen Stand', () => {
+    render();
+
+    expect((el().querySelector('.setting-dark-mode ion-toggle') as HTMLIonToggleElement).checked).toBeTrue();
+    expect((el().querySelector('ion-segment.language-segment') as HTMLIonSegmentElement).value).toBe('de');
+    expect(el().querySelectorAll('ion-segment-button').length).toBe(3);
+  });
+
+  it('Dark Mode umschalten übergibt die Wahl an den ThemeService', () => {
+    render();
+
+    ionChange('.setting-dark-mode ion-toggle', { checked: false });
+
+    expect(theme.setDarkMode).toHaveBeenCalledOnceWith(false);
+  });
+
+  it('Sprache wechseln setzt die neue Sprache; die aktuelle erneut zu wählen bewirkt nichts', () => {
+    render();
+
+    ionChange('ion-segment.language-segment', { value: 'de' });
+    expect(language.setLanguage).not.toHaveBeenCalled();
+
+    ionChange('ion-segment.language-segment', { value: 'es' });
+    expect(language.setLanguage).toHaveBeenCalledOnceWith('es');
+  });
+
+  it('„Abmelden“ meldet ab und führt zum Login', () => {
+    render();
+
+    (el().querySelector('ion-item.logout-item') as HTMLElement).click();
+
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledOnceWith('/auth', { replaceUrl: true });
+  });
+
+  it('ohne Gruppe: Abmelden steht in der Liste (kein eigener Footer mehr), Zurück fällt auf die Ersteinrichtung', () => {
+    render(true);
+
+    expect(el().querySelector('ion-footer')).toBeNull();
+    expect(el().querySelector('ion-item.logout-item')).not.toBeNull();
+    expect((el().querySelector('ion-back-button') as HTMLIonBackButtonElement).defaultHref).toBe('/onboarding/start');
+  });
+
+  it('mit Gruppe: Zurück ohne Verlauf fällt auf die Übersicht', () => {
+    render(false);
+
+    expect((el().querySelector('ion-back-button') as HTMLIonBackButtonElement).defaultHref).toBe('/domains/tabs/overview');
+  });
+});
+
+// Layout (DIV-112 Phase 5): Die Sprachzeile mit dem Segment ist nicht höher als die übrigen Einträge (Name, E-Mail …).
+// Echtes Template; die Wurzel bekommt ion-page und eine feste Handygröße (siehe ionic-frontend/CLAUDE.md, Layout-Tests).
+describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
+  let fixture: ComponentFixture<UserprofilePage>;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      declarations: [UserprofilePage],
+      imports: [IonicModule.forRoot(), TranslateModule],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: ThemeService, useValue: { darkMode: signal(true), setDarkMode: () => undefined } },
+        { provide: LanguageService, useValue: { currentLang: signal('de'), setLanguage: () => undefined } },
+        { provide: GroupService, useValue: { hasNoGroups: signal(false) } },
+        { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+      ],
+    });
+    fixture = TestBed.createComponent(UserprofilePage);
+    const root = fixture.nativeElement as HTMLElement;
+    root.classList.add('ion-page');
+    root.style.cssText = 'position: fixed; top: 0; left: 0; width: 360px; height: 640px;';
+    fixture.detectChanges();
+    await ionicReady(root);
+    await fixture.whenStable();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+
+  afterEach(() => fixture.destroy());
+
+  it('Sprachzeile so hoch wie die Zeile mit dem Namen; alle drei Sprachen liegen innerhalb der Zeile', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const height = (selector: string) => (root.querySelector(selector) as HTMLElement).getBoundingClientRect().height;
+    const nameRow = height('ion-item');
+    const languageRow = height('ion-item.setting-language');
+    const darkModeRow = height('ion-item.setting-dark-mode');
+    const item = (root.querySelector('ion-item.setting-language') as HTMLElement).getBoundingClientRect();
+
+    expect(languageRow).withContext(`Sprache ${languageRow}px, Name ${nameRow}px, Dark Mode ${darkModeRow}px`)
+      .toBeLessThanOrEqual(nameRow + 1);
+    root.querySelectorAll('ion-segment-button').forEach(button => {
+      const box = button.getBoundingClientRect();
+      expect(box.right).withContext(`Button ${button.getAttribute('value')} rechts`).toBeLessThanOrEqual(item.right + 0.5);
+      expect(box.width).withContext(`Button ${button.getAttribute('value')} Breite`).toBeGreaterThanOrEqual(44);
+    });
+  });
+
+  // echte Texte statt Schlüssel: „Language“ (en) ist das längste Wort und wurde rechts abgeschnitten
+  [
+    { lang: 'de', text: 'Sprache' },
+    { lang: 'en', text: 'Language' },
+    { lang: 'es', text: 'Idioma' },
+  ].forEach(({ lang, text }) => {
+    it(`„${text}“ (${lang}) ist vollständig sichtbar und endet vor dem Segment`, async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation(lang, { user_profile: { language: text } }, true);
+      translate.use(lang);
+      fixture.detectChanges();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+
+      const root = fixture.nativeElement as HTMLElement;
+      const label = root.querySelector('ion-item.setting-language .setting-text') as HTMLElement;
+      const segment = (root.querySelector('ion-segment.language-segment') as HTMLElement).getBoundingClientRect();
+
+      expect(label.textContent!.trim()).toBe(text);
+      expect(label.scrollWidth).withContext('Text breiter als sein Platz (abgeschnitten)').toBeLessThanOrEqual(label.clientWidth + 1);
+      expect(label.getBoundingClientRect().right).withContext('Text ragt unter das Segment').toBeLessThanOrEqual(segment.left + 0.5);
+    });
+  });
+
+  it('Dark Mode, Sprache und Abmelden haben dieselbe Schriftfarbe und -größe wie Name und E-Mail', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const nameText = getComputedStyle(root.querySelector('ion-item ion-label p') as HTMLElement);
+
+    root.querySelectorAll('.setting-text').forEach(element => {
+      const style = getComputedStyle(element);
+      expect(style.color).withContext(element.textContent!.trim()).toBe(nameText.color);
+      expect(style.fontSize).withContext(element.textContent!.trim()).toBe(nameText.fontSize);
+    });
+    expect(root.querySelectorAll('.setting-text').length).toBe(3);
+  });
+});

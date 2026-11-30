@@ -1,12 +1,11 @@
 import { NgModule } from '@angular/core';
-import { Routes, RouterModule } from '@angular/router';
-
-import { NoGroupPage } from './no-group.page';
+import { RouterModule, Routes } from '@angular/router';
+import { WelcomePage } from './welcome.page';
 
 const routes: Routes = [
   {
     path: '',
-    component: NoGroupPage
+    component: WelcomePage
   }
 ];
 
@@ -14,4 +13,4 @@ const routes: Routes = [
   imports: [RouterModule.forChild(routes)],
   exports: [RouterModule],
 })
-export class NoGroupPageRoutingModule {}
+export class WelcomePageRoutingModule {}

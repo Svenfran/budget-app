@@ -274,15 +274,6 @@ public class GroupService {
         }
     }
 
-    @Transactional
-    public void createDefaultGroup(User user) {
-        var groupDto = new GroupDto();
-        groupDto.setName(translator.translate("group.default.name"));
-        var group = groupRepository.save(groupDtoMapper.GroupDtoToEntity(groupDto, user, SupportedCurrency.DEFAULT));
-        createDefaultCategories(group);
-        groupMembershipHistoryService.startGroupMembershipForOwner(user, group);
-    }
-
     public void setIsDeletedForCart(Group group, User member, boolean delete) {
         // DIV-74 (A11): Dieser Weg schreibt die Carts des Mitglieds komplett zurück. Erst alle Settlements der Gruppe
         // sperren, dann Carts laden – sonst könnte ein gleichzeitig geändertes Settlement-Paar mit Altwerten

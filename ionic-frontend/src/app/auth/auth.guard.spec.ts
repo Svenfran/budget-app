@@ -5,6 +5,7 @@ import { aLoggedInUser } from 'src/testing/test-data';
 import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { routes } from '../app-routing.module';
 import { AuthGuard } from './auth.guard';
+import { NoGroupsGuard } from '../onboarding/no-groups.guard';
 import { AuthService } from './auth.service';
 import { User } from './user';
 
@@ -70,6 +71,30 @@ describe('AuthGuard', () => {
     const authRoute = routes.find(route => route.path === 'auth');
     expect(authRoute?.canLoad).toBeUndefined();
     expect(authRoute?.canActivate).toBeUndefined();
+  });
+
+  it('prüft vor den Tabs erst die Anmeldung, dann den Gruppenbestand (Start-Guard, DIV-112)', () => {
+    const domains = routes.find(route => route.path === 'domains');
+
+    expect(domains?.canActivate).toEqual([AuthGuard, NoGroupsGuard]);
+  });
+
+  it('schützt den Willkommensbildschirm per canLoad und canActivate (DIV-113)', () => {
+    const welcome = routes.find(route => route.path === 'onboarding/welcome');
+
+    expect(welcome).withContext('Route onboarding/welcome').toBeDefined();
+    expect(welcome?.canLoad ?? []).toContain(AuthGuard);
+    expect(welcome?.canActivate ?? []).toContain(AuthGuard);
+  });
+
+  it('schützt die Ersteinrichtung per canLoad und canActivate (DIV-114)', () => {
+    // wie bei der Statistik: der generische Test sieht nur Routen mit canLoad
+    const start = routes.find(route => route.path === 'onboarding/start');
+
+    expect(start).withContext('Route onboarding/start').toBeDefined();
+    expect(start?.canLoad ?? []).toContain(AuthGuard);
+    expect(start?.canActivate ?? []).toContain(AuthGuard);
+    expect(routes.find(route => route.path === 'no-group')).withContext('alte Route no-group').toBeUndefined();
   });
 
   it('schützt die Statistikseite per canLoad und canActivate (DIV-63)', () => {

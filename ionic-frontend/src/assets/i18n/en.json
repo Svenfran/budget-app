@@ -43,9 +43,7 @@
         },
         "settings": {
             "header": "SETTINGS",
-            "edit_profile": "Edit User Profil",
-            "dark_mode": "Dark mode",
-            "language": "Language"
+            "edit_profile": "Profile & settings"
         }
     },
     "domains": {
@@ -482,10 +480,14 @@
         }
     },
     "user_profile": {
-        "title": "Edit profile",
+        "title": "Profile & settings",
         "header": "MY PROFILE",
         "label_change_pw": "Change password",
-        "label_delete_profile": "Delete profile"
+        "label_delete_profile": "Delete profile",
+        "settings_header": "SETTINGS",
+        "dark_mode": "Dark mode",
+        "language": "Language",
+        "logout": "Log out"
     },
     "password_change": {
         "title": "Change password",
@@ -655,15 +657,6 @@
         "retry": "Reload"
     },
     "error_pages": {
-        "no_group": {
-            "title": "Oops! No groups available",
-            "message": "Add a new group to get started.",
-            "btn_text": "Create group",
-            "footer": {
-                "link_profile": "Profile",
-                "exit_app": "Exit"
-            }
-        },
         "server_unreachable": {
             "title": "Server unavailable!",
             "message": "Please try again later.",
@@ -687,6 +680,54 @@
             "CZK": "Czech Koruna",
             "NOK": "Norwegian Krone",
             "SEK": "Swedish Krona"
+        }
+    },
+    "onboarding": {
+        "welcome": {
+            "skip": "Skip",
+            "title": "Welcome to Divvy! 👋",
+            "claim": "Spend together. Split easily.",
+            "features": {
+                "expenses": {
+                    "title": "Manage expenses together",
+                    "text": "With your partner, friends or family – or just for yourself."
+                },
+                "shopping": {
+                    "title": "Organize shopping",
+                    "text": "Create shopping lists and share them with your group."
+                },
+                "overview": {
+                    "title": "Keep track of costs",
+                    "text": "Overview and statistics for your expenses."
+                }
+            },
+            "cta": "Discover Divvy"
+        },
+        "start": {
+            "title": "How do you want to use Divvy?",
+            "subtitle": "Choose how you want to start. You can create more groups at any time.",
+            "use_cases": {
+                "own": {
+                    "title": "Personal expenses",
+                    "description": "Manage my personal costs",
+                    "default_name": "My expenses"
+                },
+                "household": {
+                    "title": "Household",
+                    "description": "Share expenses with your partner or family",
+                    "default_name": "Household"
+                },
+                "travel": {
+                    "title": "Travel fund",
+                    "description": "Split the shared costs of a trip",
+                    "default_name": "Travel fund"
+                }
+            },
+            "name_label": "Group name",
+            "name_hint": "You can change the name at any time.",
+            "currency_hint": "You can change the currency later in the group settings.",
+            "submit": "Create group",
+            "profile": "Profile"
         }
     }
 }

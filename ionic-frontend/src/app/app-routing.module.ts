@@ -1,6 +1,7 @@
 import { NgModule } from '@angular/core';
 import { PreloadAllModules, RouterModule, Routes } from '@angular/router';
 import { AuthGuard } from './auth/auth.guard';
+import { NoGroupsGuard } from './onboarding/no-groups.guard';
 
 export const routes: Routes = [
   {
@@ -16,7 +17,8 @@ export const routes: Routes = [
     path: 'domains',
     loadChildren: () => import('./domains/domains.module').then( m => m.DomainsPageModule),
     canLoad: [AuthGuard],
-    canActivate: [AuthGuard]
+    // NoGroupsGuard (DIV-112): ohne Gruppe direkt in die Ersteinrichtung statt kurz die Übersicht zu zeigen
+    canActivate: [AuthGuard, NoGroupsGuard]
   },
   {
     path: 'overview',
@@ -67,8 +69,16 @@ export const routes: Routes = [
     canActivate: [AuthGuard]
   },
   {
-    path: 'no-group',
-    loadChildren: () => import('./error-page/no-group/no-group.module').then( m => m.NoGroupPageModule),
+    // Willkommensbildschirm, einmalig nach der Registrierung (DIV-113)
+    path: 'onboarding/welcome',
+    loadChildren: () => import('./onboarding/welcome/welcome.module').then( m => m.WelcomePageModule),
+    canLoad: [AuthGuard],
+    canActivate: [AuthGuard]
+  },
+  {
+    // Ersteinrichtung für Nutzer ohne Gruppe (DIV-114, ersetzt no-group)
+    path: 'onboarding/start',
+    loadChildren: () => import('./onboarding/start/onboarding-start.module').then( m => m.OnboardingStartPageModule),
     canLoad: [AuthGuard],
     canActivate: [AuthGuard]
   },

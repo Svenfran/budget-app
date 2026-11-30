@@ -6,7 +6,6 @@ import { AuthService } from '../auth/auth.service';
 import { AlertController, ModalController } from '@ionic/angular';
 import { Group } from '../model/group';
 import { GroupOverview } from './model/group-overview';
-import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { isGroupAdmin } from './group-permissions';
 import { GroupFormSheetMode } from './group-form-sheet/group-form-sheet.component';
@@ -39,7 +38,6 @@ export class GroupoverviewPage implements OnInit {
     private authService: AuthService,
     private alertCtrl: AlertController,
     private modalCtrl: ModalController,
-    private router: Router,
     private translate: TranslateService,
     private destroyRef: DestroyRef
   ) {}
@@ -161,14 +159,14 @@ export class GroupoverviewPage implements OnInit {
   }
 
   /**
-   * Löscht die Gruppe nach der Bestätigung. War es die letzte, geht es erst nach erfolgreichem Löschen zu no-group
-   * (DIV-80; vorher schon vor der Antwort, ein Fehler ließ den Nutzer dann ohne Gruppe dort stehen).
+   * Löscht die Gruppe nach der Bestätigung. War es die letzte, geht es erst nach erfolgreichem Löschen in den
+   * 0-Gruppen-Zustand (DIV-80; vorher schon vor der Antwort, ein Fehler ließ den Nutzer dann ohne Gruppe dort stehen).
+   * Ziel und Navigation bestimmt `GroupService.enterNoGroupsState` (DIV-112).
    */
   async deleteGroup(group: Group) {
     const deleted = await this.groupService.deleteGroup(group);
     if (deleted && this.groupOverviewList().length === 0) {
-      this.groupService.hasNoGroups.set(true);
-      this.router.navigate(['/no-group'], { replaceUrl: true });
+      this.groupService.enterNoGroupsState();
     }
   }
 }

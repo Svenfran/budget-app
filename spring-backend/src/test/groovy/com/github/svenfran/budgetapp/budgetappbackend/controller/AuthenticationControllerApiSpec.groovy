@@ -738,6 +738,28 @@ class AuthenticationControllerApiSpec extends IntegrationSpec implements ApiRequ
         erneuert == 200
     }
 
+    def "Registrierung legt keine Gruppe an: Seitenleiste und Gruppenübersicht des neuen Nutzers sind leer (DIV-112)"() {
+        given:
+        LOG.info('Szenario: neuer Nutzer max registriert sich auf {}', DEVICE)
+
+        when:
+        def registrierung = register('max', 'max@example.de')
+        def maxId = json(registrierung).id as Long
+        flushAndClear()
+        def max = userRepository.findById(maxId).get()
+        def sidenav = send(get('/api/groups/sidenav'), user: max)
+        def overview = send(get('/api/groups/overview'), user: max)
+        LOG.info('Antwort: Registrierung {} (Nutzer {}), Seitenleiste {} {}, Übersicht {} {}', registrierung.status, maxId,
+                sidenav.status, json(sidenav), overview.status, json(overview))
+
+        then:
+        registrierung.status == 200
+        sidenav.status == 200
+        json(sidenav) == []
+        overview.status == 200
+        json(overview) == []
+    }
+
     def "Access Token gilt 15 Minuten, danach 401 UNAUTHENTICATED"() {
         given:
         def login = loginMax()

@@ -426,12 +426,13 @@ describe('GroupoverviewPage – Detailzeile bei großer Schrift (DIV-80)', () =>
   });
 });
 
-// DIV-80: Nach dem Löschen der letzten Gruppe geht es erst nach erfolgreicher Antwort zu no-group.
+// DIV-80: Nach dem Löschen der letzten Gruppe geht es erst nach erfolgreicher Antwort in den 0-Gruppen-Zustand;
+// DIV-112: die Seite delegiert an GroupService.enterNoGroupsState (Ziel und Navigation prüft group.service.spec.ts).
 describe('GroupoverviewPage – letzte Gruppe löschen (DIV-80)', () => {
   let page: GroupoverviewPage;
   let groupService: GroupService;
   let http: HttpTestingController;
-  let navigate: jasmine.Spy;
+  let enterNoGroups: jasmine.Spy;
   const only: GroupOverview = aGroupOverview({ id: 1, name: 'Haushalt', memberCount: 0 });
 
   beforeEach(() => {
@@ -448,7 +449,7 @@ describe('GroupoverviewPage – letzte Gruppe löschen (DIV-80)', () => {
     groupService = TestBed.inject(GroupService);
     http = TestBed.inject(HttpTestingController);
     spyOn(groupService, 'getGroupsForOverview');
-    navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    enterNoGroups = spyOn(groupService, 'enterNoGroupsState').and.resolveTo();
     groupService.groupsSideNav.set([aGroup({ id: only.id, name: only.name })]);
     groupService.groupOverviewList.set([only]);
     page = TestBed.createComponent(GroupoverviewPage).componentInstance;
@@ -456,29 +457,28 @@ describe('GroupoverviewPage – letzte Gruppe löschen (DIV-80)', () => {
 
   afterEach(() => http.verify());
 
-  it('navigiert vor der Antwort nicht und nach Erfolg zu no-group', async () => {
+  it('betritt den 0-Gruppen-Zustand nicht vor der Antwort, nach Erfolg genau einmal', async () => {
     const done = page.deleteGroup(only);
-    expect(navigate).not.toHaveBeenCalled();
+    expect(enterNoGroups).not.toHaveBeenCalled();
 
     http.expectOne(req => req.url.endsWith('/api/groups/delete/1')).flush(null);
     await done;
 
-    expect(groupService.hasNoGroups()).toBeTrue();
-    expect(navigate).toHaveBeenCalledOnceWith(['/no-group'], { replaceUrl: true });
+    expect(enterNoGroups).toHaveBeenCalledTimes(1);
   });
 
-  it('navigiert bei einem Fehler nicht und lässt die Gruppe stehen', async () => {
+  it('betritt den 0-Gruppen-Zustand bei einem Fehler nicht und lässt die Gruppe stehen', async () => {
     const done = page.deleteGroup(only);
     http.expectOne(req => req.url.endsWith('/api/groups/delete/1'))
       .flush('User with Id 5 is not the owner of the Group', { status: 403, statusText: 'Forbidden' });
     await done;
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(enterNoGroups).not.toHaveBeenCalled();
     expect(groupService.hasNoGroups()).toBeFalse();
     expect(groupService.groupOverviewList()).toEqual([only]);
   });
 
-  it('navigiert nach dem Löschen nicht, wenn weitere Gruppen bleiben', async () => {
+  it('betritt den 0-Gruppen-Zustand nach dem Löschen nicht, wenn weitere Gruppen bleiben', async () => {
     const other: GroupOverview = { ...only, id: 2, name: 'WG' };
     groupService.groupOverviewList.set([only, other]);
 
@@ -486,7 +486,7 @@ describe('GroupoverviewPage – letzte Gruppe löschen (DIV-80)', () => {
     http.expectOne(req => req.url.endsWith('/api/groups/delete/1')).flush(null);
     await done;
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(enterNoGroups).not.toHaveBeenCalled();
     expect(groupService.groupOverviewList()).toEqual([other]);
   });
 });

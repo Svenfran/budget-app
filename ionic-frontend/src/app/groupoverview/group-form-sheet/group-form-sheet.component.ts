@@ -45,8 +45,6 @@ export class GroupFormSheetComponent implements OnInit {
   /** Zu bearbeitende Gruppe (nur `edit`). */
   @Input() group?: GroupOverview;
   @Input() saving!: WritableSignal<boolean>;
-  /** Aufrufende Seite beim Anlegen (GroupService.addGroup navigiert von „Keine Gruppe“ aus weiter). */
-  @Input() callingPage?: string;
 
   readonly maxLength = GROUP_NAME_MAX_LENGTH;
   /**
@@ -150,7 +148,8 @@ export class GroupFormSheetComponent implements OnInit {
     let result: UpdateGroupResult = 'error';
     try {
       if (!this.isEdit) {
-        result = await this.groupService.addGroup(group, this.callingPage) ? 'ok' : 'error';
+        // 'stale' (Antwort nach Logout) wie ein Fehler: Sheet bleibt offen, ohne Hinweis (DIV-112)
+        result = await this.groupService.addGroup(group) === 'ok' ? 'ok' : 'error';
       } else {
         result = await this.groupService.updateGroup(confirmCurrencyChange ? { ...group, confirmCurrencyChange: true } : group);
       }

@@ -19,7 +19,7 @@ describe('groupFormSheetModalOptions (DIV-80)', () => {
     const options = groupFormSheetModalOptions(shared);
 
     expect(options.component).toBe(GroupFormSheetComponent);
-    expect(options.componentProps).toEqual({ modalId: options.id, mode: 'edit', group, saving: shared.saving, callingPage: undefined });
+    expect(options.componentProps).toEqual({ modalId: options.id, mode: 'edit', group, saving: shared.saving });
     expect(options.componentProps?.['saving']).toBe(shared.saving);
   });
 
@@ -46,10 +46,10 @@ describe('groupFormSheetModalOptions (DIV-80)', () => {
     });
     const modalCtrl = () => ({ create } as unknown as ModalController);
 
-    it('Anlegen: öffnet das Sheet mit der aufrufenden Seite und setzt den Fokus ins Namensfeld', async () => {
-      await openGroupFormSheet(modalCtrl(), state({ callingPage: '/no-group' }));
+    it('Anlegen: öffnet das Sheet und setzt den Fokus ins Namensfeld', async () => {
+      await openGroupFormSheet(modalCtrl(), state());
 
-      expect(create.calls.mostRecent().args[0].componentProps).toEqual(jasmine.objectContaining({ mode: 'create', callingPage: '/no-group' }));
+      expect(create.calls.mostRecent().args[0].componentProps).toEqual(jasmine.objectContaining({ mode: 'create' }));
       expect(present).toHaveBeenCalledTimes(1);
       expect(setFocus).toHaveBeenCalledTimes(1);
     });
