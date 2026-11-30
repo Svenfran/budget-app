@@ -1,5 +1,6 @@
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpTestingController } from '@angular/common/http/testing';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule, UrlTree } from '@angular/router';
 import { IonicModule } from '@ionic/angular';
@@ -12,11 +13,16 @@ import { User } from 'src/app/auth/user';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
-import { aGroup, aLoggedInUser } from 'src/testing/test-data';
+import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { CartService } from '../cartlist/service/cart.service';
 import { OverviewPage } from './overview.page';
 import { OverviewService } from './service/overview.service';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
+import { environment } from 'src/environments/environment';
+import { Init } from 'src/app/constants/default-values';
+import { SpendingsOverviewYearlyDto } from './model/spendings-overview-yearly-dto';
+import { SpendingsOverviewDto } from './model/spendings-overview-dto';
 
 // DIV-36: Lade-Effect der Übersicht (gleiche Struktur wie Shopping/Cartlist). Template ausgeblendet – geprüft wird nur
 // die Effect-Logik, Diagramme und Darstellung sind nicht Gegenstand.
@@ -68,8 +74,11 @@ describe('OverviewPage – Neuladen nach Logout/Login', () => {
     groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
     fixture.detectChanges();
 
-    expect(yearly).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), false, jasmine.any(Function));
-    expect(monthly).toHaveBeenCalledOnceWith(jasmine.any(Number), jasmine.objectContaining({ id: 1 }));
+    // DIV-115: beide Anfragen eines Ladezyklus mit Abschluss-Callback und isCurrent (Generation, Gruppe, Sitzung)
+    expect(yearly).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 1 }), undefined, jasmine.any(Function),
+      { isCurrent: jasmine.any(Function) });
+    expect(monthly).toHaveBeenCalledOnceWith(jasmine.any(Number), jasmine.objectContaining({ id: 1 }), undefined,
+      jasmine.any(Function), { isCurrent: jasmine.any(Function) });
   });
 });
 
@@ -130,5 +139,225 @@ describe('OverviewPage – Header (DIV-79)', () => {
     expect(actions.textContent).not.toContain(longName);
     expect(actions.querySelectorAll(':scope > ion-button').length).toBe(1);
     expect(actions.querySelector('#popover-button')).not.toBeNull();
+  });
+});
+
+// DIV-115: Empty State, Ladefehler und veraltete Antworten der Übersicht mit echtem Template und echtem OverviewService
+// (HTTP gemockt). „Heute“ ist der 15.06.2025 (REFERENCE_NOON), das Monatssegment lädt also 2025.
+describe('OverviewPage – Empty States (DIV-115)', () => {
+  let fixture: ComponentFixture<OverviewPage>;
+  let page: OverviewPage;
+  let http: HttpTestingController;
+  let groupService: GroupService;
+  let cartUpdated: WritableSignal<number>;
+  const api = `${environment.apiBaseUrl}/api/spendings`;
+  const yearlyUrl = (groupId: number) => `${api}/${groupId}`;
+  const monthlyUrl = (groupId: number, year = 2025) => `${api}/${groupId}/${year}`;
+  const serverError = { status: 500, statusText: 'Server Error' };
+  const total = { sumTotalYear: 0, spendingsTotalUser: [] };
+  const yearly = (years: number[]): SpendingsOverviewYearlyDto => ({
+    year: 0, availableYears: years, spendingsTotalYear: total,
+    spendingsPerYear: years.map(year => ({ year, sumTotalYear: 10, spendingsYearlyUser: [] })),
+  });
+  const monthly = (months: number[], availableYears: number[], year = 2025): SpendingsOverviewDto => ({
+    year, availableYears, spendingsTotalYear: total,
+    spendingsPerMonth: months.map(month => ({ month, monthName: '', sumTotalMonth: 10, spendingsMonthlyUser: [] })),
+  });
+  const root = () => fixture.nativeElement as HTMLElement;
+  const emptyState = () => root().querySelector('app-empty-state.overview-empty');
+  const errorState = () => root().querySelector('app-empty-state.overview-error');
+  const spinner = () => root().querySelector('ion-spinner');
+  const text = (el: Element | null, selector: string) => el?.querySelector(selector)?.textContent?.trim();
+  const render = () => fixture.detectChanges();
+  /** beide Anfragen eines Ladezyklus beantworten */
+  const answer = (groupId: number, y: SpendingsOverviewYearlyDto, m: SpendingsOverviewDto, year = 2025) => {
+    http.expectOne(yearlyUrl(groupId)).flush(y);
+    http.expectOne(monthlyUrl(groupId, year)).flush(m);
+    render();
+  };
+
+  beforeEach(() => {
+    jasmine.clock().install();
+    jasmine.clock().mockDate(REFERENCE_NOON);
+    cartUpdated = signal(0);
+    TestBed.configureTestingModule({
+      declarations: [OverviewPage],
+      imports: [IonicModule.forRoot(), FormsModule, TranslateModule, RouterModule, ScientificCurrencyPipe, MonthNamePipe,
+        EmptyStateComponent],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: CartService, useValue: { cartUpdated } },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: 7 })) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    spyOn(console, 'log');
+    http = TestBed.inject(HttpTestingController);
+    groupService = TestBed.inject(GroupService);
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    fixture = TestBed.createComponent(OverviewPage);
+    page = fixture.componentInstance;
+    render();
+  });
+
+  afterEach(() => {
+    http.verify();
+    jasmine.clock().uninstall();
+  });
+
+  it('Laden endet erst, wenn Jahres- und Monatsantwort da sind', () => {
+    http.expectOne(yearlyUrl(1)).flush(yearly([]));
+    render();
+    expect(spinner()).not.toBeNull();
+    expect(emptyState()).toBeNull();
+
+    http.expectOne(monthlyUrl(1)).flush(monthly([], []));
+    render();
+    expect(spinner()).toBeNull();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('leere Gruppe → Empty State mit Icon, Titel, Erläuterung und CTA in beiden Segmenten (AK1, AK3)', () => {
+    answer(1, yearly([]), monthly([], []));
+
+    expect(emptyState()!.querySelector<HTMLIonIconElement>('.empty-state__icon')!.name).toBe('bar-chart-outline');
+    expect(text(emptyState(), '.empty-state__title')).toBe('domains.overview.empty.title');
+    expect(text(emptyState(), '.empty-state__text')).toBe('domains.overview.empty.text');
+    expect(text(emptyState(), '.empty-state__action')).toBe('domains.overview.empty.action');
+
+    page.segment = 'month';
+    render();
+    expect(emptyState()).not.toBeNull();
+    expect(root().querySelector('.overview-no-period-data')).toBeNull();
+  });
+
+  it('CTA öffnet das Formular für eine neue Ausgabe (AK2)', () => {
+    answer(1, yearly([]), monthly([], []));
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+
+    (emptyState()!.querySelector('.empty-state__action') as HTMLElement).click();
+
+    expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist', 'new-edit']);
+  });
+
+  it('Gruppe mit Ausgaben, aber keine im aktuellen Jahr → bisheriger Monatstext, kein Empty State', () => {
+    answer(1, yearly([2023]), monthly([], [2023]));
+    page.segment = 'month';
+    render();
+
+    expect(text(root(), '.overview-no-period-data')).toBe('domains.overview.segment.no_spendings_monthly');
+    expect(emptyState()).toBeNull();
+  });
+
+  it('beide Anfragen fehlgeschlagen → Fehlerzustand; „Erneut versuchen“ lädt beide neu (AK3)', () => {
+    http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+    http.expectOne(monthlyUrl(1)).error(new ProgressEvent('error'));
+    render();
+
+    expect(emptyState()).toBeNull();
+    expect(text(errorState(), '.empty-state__text')).toBe('global.load_error.text');
+
+    (errorState()!.querySelector('.empty-state__action') as HTMLElement).click();
+    render();
+    expect(spinner()).not.toBeNull();
+    answer(1, yearly([2025]), monthly([6], [2025]));
+
+    expect(errorState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Teilfehler: nur das Segment der fehlgeschlagenen Anfrage zeigt den Fehler', () => {
+    http.expectOne(yearlyUrl(1)).flush(yearly([2025]));
+    http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);
+    render();
+
+    expect(page.viewState).toBe('content');
+    expect(errorState()).toBeNull();
+    page.segment = 'month';
+    render();
+    expect(errorState()).not.toBeNull();
+    expect(emptyState()).toBeNull();
+  });
+
+  it('nach dem Anlegen der ersten Ausgabe (cartUpdated) lädt die Übersicht neu und zeigt die normale Ansicht (AK4)', () => {
+    answer(1, yearly([]), monthly([], []));
+    expect(emptyState()).not.toBeNull();
+
+    cartUpdated.update(n => n + 1);
+    render();
+    answer(1, yearly([2025]), monthly([6], [2025]));
+
+    expect(emptyState()).toBeNull();
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression A→B→A: späte Antworten des ersten A-Zyklus zeigen weder leer noch fremde Daten (AK5)', () => {
+    const firstYearly = http.expectOne(yearlyUrl(1));
+    const firstMonthly = http.expectOne(monthlyUrl(1));
+    groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+    render();
+    const bYearly = http.expectOne(yearlyUrl(2));
+    const bMonthly = http.expectOne(monthlyUrl(2));
+    groupService.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    render();
+
+    firstYearly.flush(yearly([]));
+    firstMonthly.flush(monthly([], []));
+    bYearly.flush(yearly([2021]));
+    bMonthly.flush(monthly([], [2021]));
+    render();
+    expect(page.isLoading).toBeTrue();
+    expect(emptyState()).toBeNull();
+    expect(page.spendingsOverviewYearly()).toBeNull();
+
+    answer(1, yearly([2025]), monthly([6], [2025]));
+    expect(page.spendingsPerYear().map(y => y.year)).toEqual([2025]);
+    expect(page.viewState).toBe('content');
+  });
+
+  it('Regression: schnelle Jahresauswahl mit umgekehrter Antwortreihenfolge – das zuletzt gewählte Jahr bleibt', () => {
+    answer(1, yearly([2023, 2024, 2025]), monthly([6], [2023, 2024, 2025]));
+
+    page.getSpendingsOverview(2023);
+    const y2023 = http.expectOne(yearlyUrl(1));
+    const m2023 = http.expectOne(monthlyUrl(1, 2023));
+    page.getSpendingsOverview(2024);
+    answer(1, yearly([2023, 2024, 2025]), monthly([4], [2023, 2024, 2025], 2024), 2024);
+    y2023.flush(yearly([2023, 2024, 2025]));
+    m2023.flush(monthly([1, 2], [2023, 2024, 2025], 2023));
+    render();
+
+    expect(page.isLoading).toBeFalse();
+    expect(page.year()).toBe(2024);
+    expect(page.spendingsPerMonth().map(m => m.month)).toEqual([4]);
+  });
+
+  it('Regression: Tab-Laden und Pull-to-Refresh überlappend – die neuere Antwort gewinnt, Refresher schließt', () => {
+    const tabYearly = http.expectOne(yearlyUrl(1));
+    const tabMonthly = http.expectOne(monthlyUrl(1));
+    const refresher = { complete: jasmine.createSpy('complete') };
+
+    page.refreshSpendings({ target: refresher } as unknown as CustomEvent);
+    jasmine.clock().tick(2000);
+    answer(1, yearly([2025]), monthly([6], [2025]));
+    tabYearly.flush(yearly([]));
+    tabMonthly.flush(monthly([], []));
+    render();
+
+    expect(refresher.complete).toHaveBeenCalledTimes(1);
+    expect(page.isLoading).toBeFalse();
+    expect(page.viewState).toBe('content');
+    expect(emptyState()).toBeNull();
+  });
+
+  it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {
+    answer(1, yearly([]), monthly([], []));
+    groupService.setActiveGroup(Init.DEFAULT_GROUP);
+    render();
+
+    http.expectNone(() => true);
+    expect(emptyState()).toBeNull();
+    expect(spinner()).not.toBeNull();
   });
 });

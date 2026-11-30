@@ -66,8 +66,12 @@
                 "monthly": "Monthly",
                 "spendings_yearly": "Yearly expenses",
                 "spendings_monthly": "Monthly expenses",
-                "no_spendings_yearly": "No expenses available!",
                 "no_spendings_monthly": "No expenses available for the current year!"
+            },
+            "empty": {
+                "title": "Your spending overview starts here",
+                "text": "As soon as you add your first expense, you will see your summaries and trends here.",
+                "action": "Add first expense"
             }
         },
         "spendings": {

@@ -12,6 +12,8 @@ import { TranslateService } from '@ngx-translate/core';
 import { isDeletedMarker, isInactiveMember, userDisplayName, userInitials } from './overview-display';
 import { StatisticsService } from 'src/app/statistics/service/statistics.service';
 import { statisticsFilterForOverview } from 'src/app/statistics/model/statistics-filter';
+import { Group } from 'src/app/model/group';
+import { OverviewViewState, overviewViewState } from './overview-view-state';
 
 /** Zeitraum der Gesamt- und Personenkarte als Rohwerte; Monatsnamen formatiert das Template (monthName-Pipe). */
 export interface PeriodRange {
@@ -43,7 +45,12 @@ export class OverviewPage implements OnInit {
   public availableYears = this.overviewService.availableYears;
 
   public segment: 'year' | 'month' = 'year';
+  /** Der aktuelle Ladezyklus (Jahres- und Monatsanfrage) läuft; auch für die Platzhaltergruppe (DIV-115) */
   public isLoading: boolean = true;
+  /** Zähler der seiteninitiierten Ladezyklen: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
+  private loadGeneration = 0;
+  /** Jahr der Monatsansicht des letzten Ladezyklus (für „Erneut versuchen“) */
+  private selectedYear = new Date().getFullYear();
   public currentYear = new Date().getFullYear();
   public hidden: boolean = true;
   public user: User | undefined;
@@ -70,17 +77,7 @@ export class OverviewPage implements OnInit {
       this.cartService.cartUpdated();
       this.groupService.memberUpdated();
       const activeGroup = untracked(() => this.groupService.activeGroup());
-      this.isLoading = true;
-      if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
-        this.spendingsOverviewMonthly.set(null);
-        this.spendingsOverviewYearly.set(null);
-        this.overviewService.getSpendingsOverviewYearly(activeGroup, false, () => {
-          this.isLoading = false;
-        });
-        this.overviewService.getSpendingsOverview(this.currentYear, activeGroup);
-      } else {
-        this.isLoading = false;
-      }
+      untracked(() => this.loadOverview(activeGroup, this.currentYear, { showSpinner: true }));
     });
   }
 
@@ -147,18 +144,64 @@ export class OverviewPage implements OnInit {
     return userInitials(this.getUserDisplayName(userName));
   }
 
+  /** Jahresauswahl im Menü: Monatsansicht des Jahres (lädt Jahres- und Monatsübersicht neu). */
   getSpendingsOverview(year: number) {
     this.segment = 'month';
-    this.isLoading = true;
+    this.loadOverview(this.groupService.activeGroup(), year, { showSpinner: true });
+  }
 
-    this.spendingsOverviewMonthly.set(null);
-    this.spendingsOverviewYearly.set(null);
-
-    this.overviewService.getSpendingsOverviewYearly(this.activeGroup, false, () => {
+  /**
+   * Ein Ladezyklus aus Jahres- und Monatsanfrage (DIV-115). Beide teilen eine Generation: nur der letzte Zyklus übernimmt
+   * Daten (`isCurrent` mit Generation, Gruppe und Sitzung – auch überholte Zyklen derselben Gruppe, z. B. schnelle
+   * Jahresauswahl) und beendet das Laden, sobald beide Antworten da sind. Für die Platzhaltergruppe bleibt die Seite im
+   * Ladezustand, damit nie ein Empty State für eine unbekannte Gruppe erscheint.
+   *
+   * @param showSpinner Ladezustand zeigen und beide Übersichten vorher leeren (Tab-Laden, Jahresauswahl, Retry);
+   *   Pull-to-Refresh lässt die Anzeige stehen
+   * @param refresh nach Erfolg `triggerUpdate()` (Pull-to-Refresh)
+   */
+  private loadOverview(group: Group, year: number, options: { showSpinner?: boolean; refresh?: boolean } = {}) {
+    const generation = ++this.loadGeneration;
+    this.selectedYear = year;
+    if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
+      this.isLoading = true;
+      return;
+    }
+    if (options.showSpinner) {
+      this.isLoading = true;
+      this.spendingsOverviewMonthly.set(null);
+      this.spendingsOverviewYearly.set(null);
+    }
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => generation === this.loadGeneration
+      && this.groupService.activeGroupId() === group.id && sameSession();
+    let pending = 2;
+    const done = () => {
+      if (--pending > 0 || generation !== this.loadGeneration) return;
       this.isLoading = false;
-    });
-    this.overviewService.getSpendingsOverview(year, this.activeGroup);
+    };
+    this.overviewService.getSpendingsOverviewYearly(group, options.refresh, done, { isCurrent });
+    this.overviewService.getSpendingsOverview(year, group, options.refresh, done, { isCurrent });
+  }
 
+  /** Anzeigezustand des aktiven Segments (DIV-115): Laden, Inhalt, Empty State, kein Eintrag im Jahr oder Ladefehler. */
+  get viewState(): OverviewViewState {
+    return overviewViewState({
+      segment: this.segment,
+      loading: this.isLoading,
+      yearly: this.spendingsOverviewYearly(),
+      monthly: this.spendingsOverviewMonthly(),
+    });
+  }
+
+  /** „Erneut versuchen“ im Fehlerzustand (DIV-115): lädt beide Übersichten des zuletzt gewählten Jahres neu. */
+  retry() {
+    this.loadOverview(this.groupService.activeGroup(), this.selectedYear, { showSpinner: true });
+  }
+
+  /** CTA des Empty States (DIV-115): Formular für eine neue Ausgabe; nach dem Speichern geht es wie bisher zur Liste. */
+  openNewCart() {
+    this.router.navigate(['domains', 'tabs', 'cartlist', 'new-edit']);
   }
 
   ionViewWillEnter() {
@@ -179,8 +222,7 @@ export class OverviewPage implements OnInit {
 
   refreshSpendings(event: CustomEvent) {
     setTimeout(() => {
-      this.overviewService.getSpendingsOverviewYearly(this.activeGroup, true);
-      this.overviewService.getSpendingsOverview(this.currentYear, this.activeGroup, true);
+      this.loadOverview(this.groupService.activeGroup(), this.currentYear, { refresh: true });
       (event.target as HTMLIonRefresherElement).complete();
     }, 2000);
   }

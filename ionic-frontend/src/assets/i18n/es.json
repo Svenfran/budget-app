@@ -66,8 +66,12 @@
                 "monthly": "Mensual",
                 "spendings_yearly": "Gastos anuales",
                 "spendings_monthly": "Gastos mensuales",
-                "no_spendings_yearly": "No hay gastos registrados",
                 "no_spendings_monthly": "No hay gastos registrados en el año actual"
+            },
+            "empty": {
+                "title": "Aquí se creará tu resumen de gastos",
+                "text": "En cuanto registres tu primer gasto, verás aquí tus resúmenes y su evolución.",
+                "action": "Registrar primer gasto"
             }
         },
         "spendings": {

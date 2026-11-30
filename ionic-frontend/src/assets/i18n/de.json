@@ -66,8 +66,12 @@
                 "monthly": "Monatlich",
                 "spendings_yearly": "Jährliche Ausgaben",
                 "spendings_monthly": "Monatliche Ausgaben",
-                "no_spendings_yearly": "Keine Ausgaben vorhanden!",
                 "no_spendings_monthly": "Keine Ausgaben vorhanden für das aktuelle Jahr!"
+            },
+            "empty": {
+                "title": "Hier entsteht dein Ausgabenüberblick",
+                "text": "Sobald du deine erste Ausgabe erfasst hast, siehst du hier deine Auswertungen und Entwicklungen.",
+                "action": "Erste Ausgabe erfassen"
             }
         },
         "spendings": {

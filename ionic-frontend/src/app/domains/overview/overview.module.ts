@@ -10,6 +10,7 @@ import { OverviewPage } from './overview.page';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { TranslateModule } from '@ngx-translate/core';
 import { MonthNamePipe } from 'src/app/pipe/month-name.pipe';
+import { EmptyStateComponent } from 'src/app/components/empty-state/empty-state.component';
 
 @NgModule({
   imports: [
@@ -19,7 +20,8 @@ import { MonthNamePipe } from 'src/app/pipe/month-name.pipe';
     OverviewPageRoutingModule,
     TranslateModule,
     ScientificCurrencyPipe,
-    MonthNamePipe
+    MonthNamePipe,
+    EmptyStateComponent
   ],
   declarations: [OverviewPage]
 })
