@@ -1,10 +1,15 @@
 import { ModalController, ModalOptions } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { GroupService } from 'src/app/service/group.service';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
 
 const TITLE_KEY = 'groups.select_sheet.title';
+/**
+ * Höchstens so lange auf eine noch ladende Sprache warten (ms). Die Öffnungssperre ist währenddessen gesetzt; ohne
+ * Grenze würde ein ausbleibender Abruf die Gruppenauswahl dauerhaft blockieren (Codex-Implementierungsreview 3, F-001).
+ */
+export const TITLE_WAIT_MS = 2000;
 
 /** Laufende Nummer für eindeutige Modal-IDs der Gruppen-Auswahl-Sheets. */
 let sheetSeq = 0;
@@ -46,12 +51,12 @@ export function groupSelectSheetModalOptions(isCurrent: () => boolean, label: st
 
 /**
  * Titel als Dialog-Beschriftung. Wartet eine noch ladende Sprache ab, sonst bliebe der Schlüssel als Name des Dialogs
- * stehen (`aria-label` ist statisch; Codex-Implementierungsreview 2, F-001). Scheitert das Laden, gilt der aktuelle
- * Stand wie bei `instant()`, damit das Sheet trotzdem öffnet.
+ * stehen (`aria-label` ist statisch; Codex-Implementierungsreview 2, F-001). Scheitert das Laden oder dauert es länger
+ * als `TITLE_WAIT_MS`, gilt der aktuelle Stand wie bei `instant()`, damit das Sheet trotzdem öffnet.
  */
 async function sheetLabel(translate: Pick<TranslateService, 'get' | 'instant'>): Promise<string> {
   try {
-    return await firstValueFrom(translate.get(TITLE_KEY));
+    return await firstValueFrom(translate.get(TITLE_KEY).pipe(timeout(TITLE_WAIT_MS)));
   } catch {
     return translate.instant(TITLE_KEY);
   }

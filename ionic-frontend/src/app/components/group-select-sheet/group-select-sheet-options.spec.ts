@@ -6,7 +6,9 @@ import { of, Subject } from 'rxjs';
 import { GroupService } from 'src/app/service/group.service';
 import { fakeModal } from 'src/testing/fake-modal';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
-import { groupSelectGuard, groupSelectSheetModalOptions, openGroupSelectSheet } from './group-select-sheet-options';
+import {
+  groupSelectGuard, groupSelectSheetModalOptions, openGroupSelectSheet, TITLE_WAIT_MS,
+} from './group-select-sheet-options';
 
 /** GroupService-Ersatz mit echter sessionGuard-Semantik (Sitzungszähler) und 0-Gruppen-Zustand. */
 function groupServiceFake() {
@@ -161,6 +163,43 @@ describe('openGroupSelectSheet (DIV-116)', () => {
 
       expect(create.calls.mostRecent().args[0].htmlAttributes).toEqual({ 'aria-label': 'groups.select_sheet.title' });
       expect(modals[0].present).toHaveBeenCalledTimes(1);
+    });
+
+    // Codex-Implementierungsreview 3, F-001: ohne Zeitgrenze bliebe die Öffnungssperre bei ausbleibender Übersetzung
+    // dauerhaft gesetzt – auch über Logout/Login hinweg
+    describe('Übersetzung bleibt aus', () => {
+      beforeEach(() => jasmine.clock().install());
+      afterEach(() => jasmine.clock().uninstall());
+
+      it('öffnet nach der Wartezeit trotzdem, Beschriftung wie instant()', async () => {
+        const opening = openWithRealTranslate();
+        await flush();
+        jasmine.clock().tick(TITLE_WAIT_MS - 1);
+        await flush();
+        expect(create).withContext('vor Ablauf der Wartezeit').not.toHaveBeenCalled();
+
+        jasmine.clock().tick(1);
+        await opening;
+
+        expect(create.calls.mostRecent().args[0].htmlAttributes).toEqual({ 'aria-label': 'groups.select_sheet.title' });
+        expect(modals[0].present).toHaveBeenCalledTimes(1);
+      });
+
+      it('Logout während des Wartens: kein Modal, danach öffnet es wieder; späte Übersetzung ohne Wirkung', async () => {
+        const opening = openWithRealTranslate();
+        await flush();
+        service.session.update(s => s + 1);
+        jasmine.clock().tick(TITLE_WAIT_MS);
+        await opening;
+        expect(create).not.toHaveBeenCalled();
+
+        await open();
+        expect(create).withContext('Sperre frei').toHaveBeenCalledTimes(1);
+
+        load.next({ groups: { select_sheet: { title: 'Gruppe auswählen' } } });
+        await flush();
+        expect(create).withContext('alter Versuch erzeugt kein Modal').toHaveBeenCalledTimes(1);
+      });
     });
   });
 
