@@ -39,10 +39,24 @@ export function groupFormSheetModalOptions(state: GroupFormSheetState): ModalOpt
  * Öffnet „Gruppe hinzufügen / bearbeiten“ (Gruppenübersicht, Seitenmenü; DIV-77 ersetzt dort die
  * Alerts). Fokus ins Namensfeld nur beim Anlegen: Beim Bearbeiten ändert man oft nur die Währung, die Tastatur soll dann
  * nicht aufgehen.
+ *
+ * `isCurrent` (optional, DIV-116): Kontext des Aufrufers (z. B. Sitzung beim Öffnen des Gruppen-Auswahl-Sheets). Wird
+ * er nach `create()` ungültig, wird das Modal nicht präsentiert, sondern entfernt; nach `present()` wird es wieder
+ * geschlossen – jeweils ohne Fokus. Ohne `isCurrent` verhält sich der Opener wie bisher.
  */
-export async function openGroupFormSheet(modalCtrl: ModalController, state: GroupFormSheetState): Promise<void> {
+export async function openGroupFormSheet(
+  modalCtrl: ModalController, state: GroupFormSheetState, isCurrent: () => boolean = () => true,
+): Promise<void> {
   const modal = await modalCtrl.create(groupFormSheetModalOptions(state));
+  if (!isCurrent()) {
+    modal.remove();
+    return;
+  }
   await modal.present();
+  if (!isCurrent()) {
+    await modal.dismiss();
+    return;
+  }
   if (state.mode === 'create') {
     await (modal.querySelector('ion-input.group-name-input') as HTMLIonInputElement | null)?.setFocus();
   }

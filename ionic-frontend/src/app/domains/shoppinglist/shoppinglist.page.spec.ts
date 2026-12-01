@@ -2,6 +2,7 @@ import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import {
   AlertButton, AlertController, AlertOptions, IonicModule, LoadingController, ModalController, ModalOptions
@@ -16,6 +17,7 @@ import { StorageService } from 'src/app/service/storage.service';
 import { WebSocketService } from 'src/app/service/websocket.service';
 import { environment } from 'src/environments/environment';
 import { ionicReady } from 'src/testing/ionic-ready';
+import { fakeModal } from 'src/testing/fake-modal';
 import { aGroup, aLoggedInUser, aShoppingItem, aShoppingList, REFERENCE_DATE } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { ShoppinglistDto } from './model/shoppinglist-dto';
@@ -102,6 +104,30 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
     const actions = root.querySelector('ion-buttons[slot="primary"]')!;
     expect(actions.textContent).not.toContain(longName);
     expect(actions.querySelectorAll('ion-button').length).toBe(1);
+  });
+
+  const groupButton = () => (fixture.nativeElement as HTMLElement).querySelector('ion-title button.page-title') as HTMLButtonElement;
+
+  // DIV-116: der Gruppen-Button öffnet die Gruppenauswahl (Bottom Sheet) statt zur Gruppenübersicht zu navigieren
+  it('Tipp auf die Gruppe öffnet die Gruppenauswahl als Bottom Sheet, keine Navigation (DIV-116, AK1)', async () => {
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const sheet = fakeModal();
+    const create = spyOn(TestBed.inject(ModalController), 'create')
+      .and.resolveTo(sheet as unknown as HTMLIonModalElement);
+
+    try {
+      expect(groupButton().getAttribute('aria-haspopup')).toBe('dialog');
+      groupButton().click();
+      await fixture.whenStable();
+
+      expect(create).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({ cssClass: jasmine.arrayContaining(['group-select-sheet']) }));
+      expect(sheet.present).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      // Öffnungssperre des Sheets für spätere Tests freigeben
+      await sheet.dismiss();
+    }
   });
 
   // DIV-84: das Leeren beim Gruppenwechsel übernimmt der Service (syncContext), die Seite leert nicht vor dem Laden

@@ -2,8 +2,8 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule, UrlTree } from '@angular/router';
-import { IonicModule } from '@ionic/angular';
+import { Router, RouterModule } from '@angular/router';
+import { IonicModule, ModalController } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
 import { MonthNamePipe } from 'src/app/pipe/month-name.pipe';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
@@ -14,6 +14,7 @@ import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
+import { fakeModal } from 'src/testing/fake-modal';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { CartService } from '../cartlist/service/cart.service';
 import { OverviewPage } from './overview.page';
@@ -125,13 +126,26 @@ describe('OverviewPage – Header (DIV-79)', () => {
     expect(groupButton().querySelector('.page-title__group-name')!.textContent!.trim()).toBe(longName);
   });
 
-  it('Tipp auf die Gruppe navigiert zur Gruppenübersicht', () => {
-    const router = TestBed.inject(Router);
-    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+  // DIV-116: der Gruppen-Button öffnet die Gruppenauswahl (Bottom Sheet) statt zur Gruppenübersicht zu navigieren
+  it('Tipp auf die Gruppe öffnet die Gruppenauswahl als Bottom Sheet, keine Navigation (DIV-116, AK1)', async () => {
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const sheet = fakeModal();
+    const create = spyOn(TestBed.inject(ModalController), 'create')
+      .and.resolveTo(sheet as unknown as HTMLIonModalElement);
 
-    groupButton().click();
+    try {
+      expect(groupButton().getAttribute('aria-haspopup')).toBe('dialog');
+      groupButton().click();
+      await fixture.whenStable();
 
-    expect(router.serializeUrl(navigate.calls.mostRecent().args[0] as UrlTree)).toBe('/groupoverview');
+      expect(create).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({ cssClass: jasmine.arrayContaining(['group-select-sheet']) }));
+      expect(sheet.present).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      // Öffnungssperre des Sheets für spätere Tests freigeben
+      await sheet.dismiss();
+    }
   });
 
   it('rechts nur noch das Jahres-Menü, kein Gruppenname (AC 3)', () => {

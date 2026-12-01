@@ -21,6 +21,7 @@ import { ShoppingSuggestionsDto } from './model/shopping-suggestions-dto';
 import { suggestionsSheetModalOptions } from './suggestions-sheet/suggestions-sheet-options';
 import { Group } from 'src/app/model/group';
 import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
+import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
 
 @Component({
   selector: 'app-shoppinglist',
@@ -99,6 +100,11 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
     this.subscribeToTopics();
   }
   
+  /** Tipp auf den Gruppennamen im Header: Gruppenauswahl als Bottom Sheet (DIV-116). */
+  openGroupSelect(): Promise<void> {
+    return openGroupSelectSheet(this.modalCtrl, this.groupService, this.translate);
+  }
+
   ngOnDestroy() {
     // nur die eigenen Topics, die globalen von AppComponent bleiben bestehen
     this.webSocketService.unsubscribeOwner('shoppinglist');

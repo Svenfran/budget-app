@@ -565,6 +565,11 @@
             "delete": "Delete group",
             "delete_hint": "Permanently remove the group and all its data"
         },
+        "select_sheet": {
+            "title": "Select group",
+            "create": "Create new group",
+            "manage": "Manage groups"
+        },
         "form_sheet": {
             "title_create": "Add group",
             "title_edit": "Edit group",

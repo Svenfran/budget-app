@@ -565,6 +565,11 @@
             "delete": "Eliminar grupo",
             "delete_hint": "Eliminar el grupo y todos sus datos de forma definitiva"
         },
+        "select_sheet": {
+            "title": "Seleccionar grupo",
+            "create": "Crear grupo nuevo",
+            "manage": "Gestionar grupos"
+        },
         "form_sheet": {
             "title_create": "Añadir grupo",
             "title_edit": "Editar grupo",

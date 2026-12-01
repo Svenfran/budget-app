@@ -2,7 +2,7 @@ import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { Router, RouterModule, UrlTree } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { AlertController, IonicModule, IonItemSliding, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
@@ -15,6 +15,7 @@ import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { RECURRENCE_TYPE } from 'src/app/constants/recurrence-type';
 import { ionicReady } from 'src/testing/ionic-ready';
+import { fakeModal } from 'src/testing/fake-modal';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { OverviewService } from '../overview/service/overview.service';
@@ -1228,14 +1229,26 @@ describe('CartlistPage – Header (DIV-79)', () => {
     expect(groupButton().querySelector('ion-icon')!.getAttribute('name')).toBe('chevron-down-outline');
   });
 
-  it('Tipp auf die Gruppe navigiert zur Gruppenübersicht (AC 2)', () => {
-    const router = TestBed.inject(Router);
-    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+  // DIV-116: der Gruppen-Button öffnet die Gruppenauswahl (Bottom Sheet) statt zur Gruppenübersicht zu navigieren
+  it('Tipp auf die Gruppe öffnet die Gruppenauswahl als Bottom Sheet, keine Navigation (DIV-116, AK1)', async () => {
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const sheet = fakeModal();
+    const create = spyOn(TestBed.inject(ModalController), 'create')
+      .and.resolveTo(sheet as unknown as HTMLIonModalElement);
 
-    groupButton().click();
+    try {
+      expect(groupButton().getAttribute('aria-haspopup')).toBe('dialog');
+      groupButton().click();
+      await fixture.whenStable();
 
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(router.serializeUrl(navigate.calls.mostRecent().args[0] as UrlTree)).toBe('/groupoverview');
+      expect(create).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({ cssClass: jasmine.arrayContaining(['group-select-sheet']) }));
+      expect(sheet.present).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      // Öffnungssperre des Sheets für spätere Tests freigeben
+      await sheet.dismiss();
+    }
   });
 
   it('Umbenennung der aktiven Gruppe aktualisiert den Header', () => {

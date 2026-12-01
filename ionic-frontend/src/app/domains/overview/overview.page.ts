@@ -1,5 +1,6 @@
 import { Component, effect, OnInit, untracked } from '@angular/core';
 import { Router } from '@angular/router';
+import { ModalController } from '@ionic/angular';
 import { GroupService } from 'src/app/service/group.service';
 import { OverviewService } from './service/overview.service';
 import { CartService } from '../cartlist/service/cart.service';
@@ -14,6 +15,7 @@ import { StatisticsService } from 'src/app/statistics/service/statistics.service
 import { statisticsFilterForOverview } from 'src/app/statistics/model/statistics-filter';
 import { Group } from 'src/app/model/group';
 import { OverviewViewState, overviewViewState } from './overview-view-state';
+import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
 
 /** Zeitraum der Gesamt- und Personenkarte als Rohwerte; Monatsnamen formatiert das Template (monthName-Pipe). */
 export interface PeriodRange {
@@ -63,7 +65,8 @@ export class OverviewPage implements OnInit {
     private authService: AuthService,
     private translate: TranslateService,
     private statisticsService: StatisticsService,
-    private router: Router
+    private router: Router,
+    private modalCtrl: ModalController
   ) { 
     // Anzeige: hält den Gruppennamen aktuell (auch bei Umbenennung), ohne neu zu laden
     effect(() => {
@@ -126,6 +129,11 @@ export class OverviewPage implements OnInit {
     }
     const months = this.spendingsPerMonth();
     return months?.length ? { from: months[months.length - 1].month, to: months[0].month, year: this.year() } : null;
+  }
+
+  /** Tipp auf den Gruppennamen im Header: Gruppenauswahl als Bottom Sheet (DIV-116). */
+  openGroupSelect(): Promise<void> {
+    return openGroupSelectSheet(this.modalCtrl, this.groupService, this.translate);
   }
 
   isDeletedUser(userName: string): boolean {

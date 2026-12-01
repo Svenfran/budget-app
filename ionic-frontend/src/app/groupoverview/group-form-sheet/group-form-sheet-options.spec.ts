@@ -60,6 +60,70 @@ describe('groupFormSheetModalOptions (DIV-80)', () => {
       expect(present).toHaveBeenCalledTimes(1);
       expect(setFocus).not.toHaveBeenCalled();
     });
+
+    // DIV-116: Kontext des Aufrufers (Gruppen-Auswahl-Sheet) über create()/present() hinweg prüfen
+    describe('mit Kontext-Guard', () => {
+      let remove: jasmine.Spy;
+      let dismiss: jasmine.Spy;
+      let current: boolean;
+      const guard = () => current;
+
+      /** Promise, das der Test selbst auflöst (verzögertes create()/present()). */
+      function deferred<T>() {
+        let resolve!: (value: T) => void;
+        const promise = new Promise<T>(r => resolve = r);
+        return { promise, resolve };
+      }
+
+      beforeEach(() => {
+        current = true;
+        remove = jasmine.createSpy('remove');
+        dismiss = jasmine.createSpy('dismiss').and.resolveTo(true);
+      });
+      const modal = () => ({ present, remove, dismiss, querySelector: () => ({ setFocus }) });
+
+      it('Kontext bleibt gültig: präsentiert und setzt den Fokus wie bisher', async () => {
+        create.and.resolveTo(modal());
+
+        await openGroupFormSheet(modalCtrl(), state(), guard);
+
+        expect(present).toHaveBeenCalledTimes(1);
+        expect(setFocus).toHaveBeenCalledTimes(1);
+        expect(remove).not.toHaveBeenCalled();
+        expect(dismiss).not.toHaveBeenCalled();
+      });
+
+      it('Logout während create(): nicht präsentiert, Modal entfernt, kein Fokus', async () => {
+        const created = deferred<unknown>();
+        create.and.returnValue(created.promise);
+
+        const opening = openGroupFormSheet(modalCtrl(), state(), guard);
+        current = false;
+        created.resolve(modal());
+        await opening;
+
+        expect(present).not.toHaveBeenCalled();
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(setFocus).not.toHaveBeenCalled();
+      });
+
+      it('Logout während present(): wieder geschlossen, kein Fokus', async () => {
+        const presented = deferred<void>();
+        present.and.returnValue(presented.promise);
+        create.and.resolveTo(modal());
+
+        const opening = openGroupFormSheet(modalCtrl(), state(), guard);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(present).toHaveBeenCalledTimes(1);
+        current = false;
+        presented.resolve();
+        await opening;
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(setFocus).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('canDismiss', () => {
