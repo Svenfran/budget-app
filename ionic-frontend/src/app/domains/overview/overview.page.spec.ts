@@ -4,7 +4,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { IonicModule, ModalController } from '@ionic/angular';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MonthNamePipe } from 'src/app/pipe/month-name.pipe';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { BehaviorSubject } from 'rxjs';
@@ -15,6 +15,9 @@ import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { fakeModal } from 'src/testing/fake-modal';
+import {
+  expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
+} from 'src/testing/page-title';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { CartService } from '../cartlist/service/cart.service';
 import { OverviewPage } from './overview.page';
@@ -153,6 +156,37 @@ describe('OverviewPage – Header (DIV-79)', () => {
     expect(actions.textContent).not.toContain(longName);
     expect(actions.querySelectorAll(':scope > ion-button').length).toBe(1);
     expect(actions.querySelector('#popover-button')).not.toBeNull();
+  });
+
+  // DIV-117: dieselben Header-Prüfungen wie Ausgaben und Einkaufslisten (gemeinsame Helfer in src/testing), mit den
+  // echten Titeltexten – auch die Layoutmessungen laufen so mit der Titellänge der App
+  describe('mit echten Header-Texten (DIV-117)', () => {
+    beforeEach(() => {
+      useHeaderTranslations(TestBed.inject(TranslateService), 'overview', 'Übersicht');
+      fixture.detectChanges();
+    });
+
+    it('Button mit Titel, vollem Namen, exaktem aria-label und Chevron wie auf den anderen Tabs (AK1)', () => {
+      expectPageTitleButton(root(), {
+        title: 'Übersicht', groupName: longName, ariaLabel: `Übersicht, Gruppe wechseln, aktuell: ${longName}`,
+      });
+    });
+
+    it('Gruppen-Button: 44px Tippfläche, Header in Standardhöhe, Menü und Jahres-Menü treffbar (AK2)', async () => {
+      await renderPageAt(fixture, 360, 640);
+
+      expect(root().querySelector('.page-title__text')!.textContent!.trim()).toBe('Übersicht');
+      expectPageTitleLayout(root(), { actions: 1 });
+    });
+
+    it('kleiner Screen: langer Name gekürzt, Menü und Jahres-Menü bleiben bedienbar (AK4, AK5)', async () => {
+      const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
+      groupService.setActiveGroup(aGroup({ id: 1, name: veryLongName }));
+      await renderPageAt(fixture, 320, 568);
+
+      expectPageTitleLayout(root(), { actions: 1 });
+      expectGroupNameEllipsis(root(), veryLongName);
+    });
   });
 });
 
