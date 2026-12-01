@@ -141,6 +141,20 @@ ion-modal.date-picker-modal ion-datetime {
   text-align: start;
   white-space: normal;
   cursor: pointer;
+  // Druck-Feedback kommt vom Chip (unten); der graue Standard-Tap-Blitz der Android-WebView käme sonst doppelt
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 8px;
+}
+
+// Tastaturfokus (DIV-117): innen liegender Ring – nach außen würde ihn der Wrapper von ion-title abschneiden (s. o.).
+// Nach Touch/Klick kein Ring.
+.page-title:focus-visible {
+  outline: 2px solid var(--ion-color-primary);
+  outline-offset: -2px;
+}
+
+.page-title:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .page-title__text {
@@ -148,18 +162,34 @@ ion-modal.date-picker-modal ion-datetime {
   overflow-wrap: anywhere;
 }
 
+// Aktive Gruppe als dezenter Chip (DIV-117): primär getönte Pille wie die aktive Zeile der Gruppenauswahl (DIV-116),
+// macht den Gruppenwechsel erkennbar. Name in der Textfarbe des Titels (Kontrast besser als das frühere Grau), nur
+// Fläche und Chevron in Primärfarbe. Alles bleibt innerhalb der Button-Box (kein Schatten, keine negativen Margins).
 .page-title__group {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  box-sizing: border-box;
+  min-width: 0;
   max-width: 100%;
-  color: var(--ion-color-medium);
+  margin-top: 2px;
+  padding: 2px 6px 2px 10px;
+  border-radius: 999px;
+  background: rgba(var(--ion-color-primary-rgb), 0.14);
+  color: inherit;
   font-size: 0.875rem;
   font-weight: 600;
 
   ion-icon {
     flex-shrink: 0;
+    color: var(--ion-color-primary);
+    font-size: 1em;
   }
+}
+
+// Druck-Zustand: kräftigere Tönung, solange der Titel-Button gedrückt ist
+.page-title:active .page-title__group {
+  background: rgba(var(--ion-color-primary-rgb), 0.26);
 }
 
 .page-title__group-name {

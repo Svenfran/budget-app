@@ -1272,6 +1272,40 @@ describe('CartlistPage – Header (DIV-79)', () => {
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(groupButton().contains(document.elementFromPoint(x, box.top + 2))).withContext('oberer Rand').toBeTrue();
     expect(groupButton().contains(document.elementFromPoint(x, box.bottom - 2))).withContext('unterer Rand').toBeTrue();
+    // DIV-117: der Chip macht den Button nicht höher als die Toolbar und bleibt in der Button-Box (der Wrapper von
+    // ion-title schneidet alles darüber hinaus ab)
+    const toolbar = root().querySelector('ion-header ion-toolbar')!.getBoundingClientRect();
+    expect(box.height).toBeLessThanOrEqual(toolbar.height);
+    const chip = groupButton().querySelector('.page-title__group')!.getBoundingClientRect();
+    expect(chip.top).toBeGreaterThanOrEqual(box.top);
+    expect(chip.bottom).toBeLessThanOrEqual(box.bottom);
+    expect(chip.right).toBeLessThanOrEqual(box.right);
+  });
+
+  // DIV-117: die aktive Gruppe als dezenter Chip – getönte Fläche aus der Primärfarbe, Name in der Titelfarbe (statt
+  // Grau), Chevron in Primärfarbe; in Light und Dark gleich aufgebaut (gemeinsames Styling in global.scss)
+  describe('Gruppen-Chip (DIV-117)', () => {
+    let previousTheme: string | null;
+
+    beforeEach(() => previousTheme = document.body.getAttribute('color-theme'));
+    afterEach(() => previousTheme === null
+      ? document.body.removeAttribute('color-theme')
+      : document.body.setAttribute('color-theme', previousTheme));
+
+    for (const theme of ['light', 'dark']) {
+      it(`getönte Fläche, Name in Titelfarbe, Chevron in Primärfarbe (${theme})`, async () => {
+        document.body.setAttribute('color-theme', theme);
+        await ionicReady(root());
+
+        const primaryRgb = getComputedStyle(document.body).getPropertyValue('--ion-color-primary-rgb').trim();
+        const chip = groupButton().querySelector('.page-title__group')!;
+        const color = (selector: string) => getComputedStyle(groupButton().querySelector(selector)!).color;
+        expect(getComputedStyle(chip).backgroundColor).toBe(`rgba(${primaryRgb}, 0.14)`);
+        expect(getComputedStyle(chip).borderTopLeftRadius).not.toBe('0px');
+        expect(color('.page-title__group-name')).toBe(color('.page-title__text'));
+        expect(getComputedStyle(chip.querySelector('ion-icon')!).color).toBe(`rgb(${primaryRgb})`);
+      });
+    }
   });
 
   it('rechts nur noch „+“ und Overflow-Menü, kein Gruppenname (AC 3)', () => {
