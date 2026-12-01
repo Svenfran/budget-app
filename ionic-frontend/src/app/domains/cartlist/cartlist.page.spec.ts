@@ -16,6 +16,7 @@ import { StorageService } from 'src/app/service/storage.service';
 import { RECURRENCE_TYPE } from 'src/app/constants/recurrence-type';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { fakeModal } from 'src/testing/fake-modal';
+import { expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt } from 'src/testing/page-title';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { OverviewService } from '../overview/service/overview.service';
@@ -1221,12 +1222,10 @@ describe('CartlistPage – Header (DIV-79)', () => {
   });
 
   it('Titel und darunter der volle Gruppenname (kein slice), Button mit beschreibendem aria-label (AC 1, 2)', () => {
-    expect(root().querySelector('ion-title .page-title__text')!.textContent!.trim()).toBe('Ausgaben');
-    expect(groupButton().querySelector('.page-title__group-name')!.textContent!.trim()).toBe(longName);
-    // Titel und Gruppe bilden einen Button; das aria-label nennt Seite und Aktion
-    expect(groupButton().querySelector('.page-title__text')!.textContent!.trim()).toBe('Ausgaben');
-    expect(groupButton().getAttribute('aria-label')).toBe(`Ausgaben, Gruppe wechseln, aktuell: ${longName}`);
-    expect(groupButton().querySelector('ion-icon')!.getAttribute('name')).toBe('chevron-down-outline');
+    // Titel und Gruppe bilden einen Button; das aria-label nennt Seite und Aktion (gemeinsame Prüfung der drei Tabs)
+    expectPageTitleButton(root(), {
+      title: 'Ausgaben', groupName: longName, ariaLabel: `Ausgaben, Gruppe wechseln, aktuell: ${longName}`,
+    });
   });
 
   // DIV-116: der Gruppen-Button öffnet die Gruppenauswahl (Bottom Sheet) statt zur Gruppenübersicht zu navigieren
@@ -1260,30 +1259,26 @@ describe('CartlistPage – Header (DIV-79)', () => {
 
   // Codex-Review F-002: der Wrapper von ion-title schneidet per overflow: hidden ab – gemessen wird die tatsächlich
   // treffbare Fläche, nicht nur die Box (gemeinsames Styling in global.scss, gilt für alle drei Tabs)
+  // DIV-117: zusätzlich Chip in der Button-Box, Button nicht höher als die Toolbar, Menübutton und Aktionen treffbar
   it('Gruppen-Button: volle 44px Tippfläche, auch am oberen und unteren Rand treffbar (AC 2)', async () => {
-    root().classList.add('ion-page');
-    root().style.cssText = 'position: fixed; top: 0; left: 0; width: 360px; height: 640px;';
-    fixture.detectChanges();
-    await ionicReady(root());
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    await renderPageAt(fixture, 360, 640);
 
-    const box = groupButton().getBoundingClientRect();
-    const x = box.left + Math.min(box.width / 2, 20);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(groupButton().contains(document.elementFromPoint(x, box.top + 2))).withContext('oberer Rand').toBeTrue();
-    expect(groupButton().contains(document.elementFromPoint(x, box.bottom - 2))).withContext('unterer Rand').toBeTrue();
-    // DIV-117: der Chip macht den Button nicht höher als die Toolbar und bleibt in der Button-Box (der Wrapper von
-    // ion-title schneidet alles darüber hinaus ab)
-    const toolbar = root().querySelector('ion-header ion-toolbar')!.getBoundingClientRect();
-    expect(box.height).toBeLessThanOrEqual(toolbar.height);
-    const chip = groupButton().querySelector('.page-title__group')!.getBoundingClientRect();
-    expect(chip.top).toBeGreaterThanOrEqual(box.top);
-    expect(chip.bottom).toBeLessThanOrEqual(box.bottom);
-    expect(chip.right).toBeLessThanOrEqual(box.right);
+    expectPageTitleLayout(root(), { actions: 2 });
   });
 
-  // DIV-117: die aktive Gruppe als dezenter Chip – getönte Fläche aus der Primärfarbe, Name in der Titelfarbe (statt
-  // Grau), Chevron in Primärfarbe; in Light und Dark gleich aufgebaut (gemeinsames Styling in global.scss)
+  // DIV-117 AK5: schmaler Screen (320px) mit sichtbarem Menübutton und sehr langem Namen – Chip per Ellipsis gekürzt,
+  // „+“ und Overflow-Menü bleiben im Bild und treffbar
+  it('kleiner Screen: langer Name gekürzt, Menü, „+“ und Overflow-Menü bleiben bedienbar (DIV-117, AK4, AK5)', async () => {
+    const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
+    groupService.setActiveGroup(aGroup({ id: 3, name: veryLongName }));
+    await renderPageAt(fixture, 320, 568);
+
+    expectPageTitleLayout(root(), { actions: 2 });
+    expectGroupNameEllipsis(root(), veryLongName);
+  });
+
+  // DIV-117: die aktive Gruppe als dezenter Chip – getönte Fläche aus der Primärfarbe, Name in Medium, Chevron in
+  // Primärfarbe; in Light und Dark gleich aufgebaut (gemeinsames Styling in global.scss)
   describe('Gruppen-Chip (DIV-117)', () => {
     let previousTheme: string | null;
 
@@ -1293,16 +1288,17 @@ describe('CartlistPage – Header (DIV-79)', () => {
       : document.body.setAttribute('color-theme', previousTheme));
 
     for (const theme of ['light', 'dark']) {
-      it(`getönte Fläche, Name in Titelfarbe, Chevron in Primärfarbe (${theme})`, async () => {
+      it(`getönte Fläche, Name in Medium, Chevron in Primärfarbe (${theme})`, async () => {
         document.body.setAttribute('color-theme', theme);
         await ionicReady(root());
 
-        const primaryRgb = getComputedStyle(document.body).getPropertyValue('--ion-color-primary-rgb').trim();
+        const variable = (name: string) => getComputedStyle(document.body).getPropertyValue(name).trim();
+        const primaryRgb = variable('--ion-color-primary-rgb');
+        const mediumRgb = variable('--ion-color-medium-rgb').split(',').map(part => part.trim()).join(', ');
         const chip = groupButton().querySelector('.page-title__group')!;
-        const color = (selector: string) => getComputedStyle(groupButton().querySelector(selector)!).color;
         expect(getComputedStyle(chip).backgroundColor).toBe(`rgba(${primaryRgb}, 0.14)`);
         expect(getComputedStyle(chip).borderTopLeftRadius).not.toBe('0px');
-        expect(color('.page-title__group-name')).toBe(color('.page-title__text'));
+        expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${mediumRgb})`);
         expect(getComputedStyle(chip.querySelector('ion-icon')!).color).toBe(`rgb(${primaryRgb})`);
       });
     }

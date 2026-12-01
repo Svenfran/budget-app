@@ -18,6 +18,7 @@ import { WebSocketService } from 'src/app/service/websocket.service';
 import { environment } from 'src/environments/environment';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { fakeModal } from 'src/testing/fake-modal';
+import { expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt } from 'src/testing/page-title';
 import { aGroup, aLoggedInUser, aShoppingItem, aShoppingList, REFERENCE_DATE } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { ShoppinglistDto } from './model/shoppinglist-dto';
@@ -128,6 +129,36 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
       // Öffnungssperre des Sheets für spätere Tests freigeben
       await sheet.dismiss();
     }
+  });
+
+  // DIV-117 AK1: dieselben Header-Prüfungen wie Übersicht und Ausgaben (gemeinsame Helfer in src/testing)
+  it('Header-Button mit Titel, vollem Namen, exaktem aria-label und Chevron wie auf den anderen Tabs (DIV-117, AK1)', () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', {
+      global: { change_group: 'Gruppe wechseln, aktuell: {{name}}' },
+      domains: { shoppinglists: { title: 'Einkaufslisten' } },
+    });
+    translate.use('de');
+    fixture.detectChanges();
+
+    expectPageTitleButton(fixture.nativeElement, {
+      title: 'Einkaufslisten', groupName: 'WG', ariaLabel: 'Einkaufslisten, Gruppe wechseln, aktuell: WG',
+    });
+  });
+
+  it('Header-Button: 44px Tippfläche, Chip in der Button-Box, Menü und „+“ treffbar (DIV-117, AK2)', async () => {
+    await renderPageAt(fixture, 360, 640);
+
+    expectPageTitleLayout(fixture.nativeElement, { actions: 1 });
+  });
+
+  it('kleiner Screen: langer Name gekürzt, Menü und „+“ bleiben bedienbar (DIV-117, AK4, AK5)', async () => {
+    const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
+    groupService.setActiveGroup(aGroup({ id: 1, name: veryLongName }));
+    await renderPageAt(fixture, 320, 568);
+
+    expectPageTitleLayout(fixture.nativeElement, { actions: 1 });
+    expectGroupNameEllipsis(fixture.nativeElement, veryLongName);
   });
 
   // DIV-84: das Leeren beim Gruppenwechsel übernimmt der Service (syncContext), die Seite leert nicht vor dem Laden

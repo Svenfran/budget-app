@@ -4,7 +4,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { IonicModule, ModalController } from '@ionic/angular';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MonthNamePipe } from 'src/app/pipe/month-name.pipe';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { BehaviorSubject } from 'rxjs';
@@ -15,6 +15,7 @@ import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { fakeModal } from 'src/testing/fake-modal';
+import { expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt } from 'src/testing/page-title';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { CartService } from '../cartlist/service/cart.service';
 import { OverviewPage } from './overview.page';
@@ -153,6 +154,35 @@ describe('OverviewPage – Header (DIV-79)', () => {
     expect(actions.textContent).not.toContain(longName);
     expect(actions.querySelectorAll(':scope > ion-button').length).toBe(1);
     expect(actions.querySelector('#popover-button')).not.toBeNull();
+  });
+
+  // DIV-117 AK1: dieselben Header-Prüfungen wie Ausgaben und Einkaufslisten (gemeinsame Helfer in src/testing)
+  it('Button mit Titel, vollem Namen, exaktem aria-label und Chevron wie auf den anderen Tabs (DIV-117, AK1)', () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', {
+      global: { change_group: 'Gruppe wechseln, aktuell: {{name}}' }, domains: { overview: { title: 'Übersicht' } },
+    });
+    translate.use('de');
+    fixture.detectChanges();
+
+    expectPageTitleButton(root(), {
+      title: 'Übersicht', groupName: longName, ariaLabel: `Übersicht, Gruppe wechseln, aktuell: ${longName}`,
+    });
+  });
+
+  it('Gruppen-Button: 44px Tippfläche, Chip in der Button-Box, Menü und Jahres-Menü treffbar (DIV-117, AK2)', async () => {
+    await renderPageAt(fixture, 360, 640);
+
+    expectPageTitleLayout(root(), { actions: 1 });
+  });
+
+  it('kleiner Screen: langer Name gekürzt, Menü und Jahres-Menü bleiben bedienbar (DIV-117, AK4, AK5)', async () => {
+    const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
+    groupService.setActiveGroup(aGroup({ id: 1, name: veryLongName }));
+    await renderPageAt(fixture, 320, 568);
+
+    expectPageTitleLayout(root(), { actions: 1 });
+    expectGroupNameEllipsis(root(), veryLongName);
   });
 });
 
