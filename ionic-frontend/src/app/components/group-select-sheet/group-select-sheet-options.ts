@@ -1,0 +1,74 @@
+import { ModalController, ModalOptions } from '@ionic/angular';
+import { GroupService } from 'src/app/service/group.service';
+import { GroupSelectSheetComponent, groupSelectTitleId } from './group-select-sheet.component';
+
+/** Laufende Nummer für eindeutige Modal-IDs der Gruppen-Auswahl-Sheets. */
+let sheetSeq = 0;
+/** Laufende Nummer der Öffnungsversuche; `openToken` ist der gerade offene bzw. sich öffnende Versuch (Sperre). */
+let openSeq = 0;
+let openToken: number | null = null;
+
+/**
+ * Kontext beim Öffnen (DIV-116): gültig, solange dieselbe Anmelde-Sitzung besteht (Logout und erneuter Login desselben
+ * Nutzers zählen als Wechsel) und der Nutzer nicht im 0-Gruppen-Zustand ist (dann übernimmt das Onboarding).
+ */
+export function groupSelectGuard(groupService: Pick<GroupService, 'sessionGuard' | 'hasNoGroups'>): () => boolean {
+  const sameSession = groupService.sessionGuard();
+  return () => sameSession() && !groupService.hasNoGroups();
+}
+
+/**
+ * Modal-Optionen „Gruppe auswählen“ (DIV-116): inhaltshohes Bottom Sheet (`bottom-sheet-auto`, src/theme/bottom-sheet.scss)
+ * mit Griff und Breakpoints `[0, 1]`, damit es sich nach unten wegwischen lässt (E2). Kein `canDismiss`: das Sheet stellt
+ * keinen Request; Backdrop, Hardware-Back und Wischen schließen jederzeit. Die Dialog-Beschriftung verweist auf die
+ * Überschrift im Sheet.
+ */
+export function groupSelectSheetModalOptions(isCurrent: () => boolean): ModalOptions {
+  const id = `group-select-sheet-${++sheetSeq}`;
+  return {
+    id,
+    component: GroupSelectSheetComponent,
+    componentProps: { modalId: id, isCurrent },
+    cssClass: ['bottom-sheet', 'bottom-sheet-auto', 'group-select-sheet'],
+    breakpoints: [0, 1],
+    initialBreakpoint: 1,
+    handle: true,
+    htmlAttributes: { 'aria-labelledby': groupSelectTitleId(id) },
+  };
+}
+
+/**
+ * Öffnet „Gruppe auswählen“ aus dem Header der Tabs (DIV-116). Weist nie zurück.
+ * - Sperre: solange ein Sheet offen ist oder sich öffnet, bleibt ein weiterer Aufruf (Doppeltipp) ohne Wirkung. Sie
+ *   endet mit dem Schließen des Sheets, nach einem Fehler in `create()`/`present()` und nach einem Abbruch.
+ * - Kontext: wird er nach `create()` ungültig (Logout, Nutzerwechsel, keine Gruppen mehr), wird das Modal entfernt statt
+ *   präsentiert; nach `present()` wird es wieder geschlossen.
+ */
+export async function openGroupSelectSheet(modalCtrl: ModalController, groupService: GroupService): Promise<void> {
+  if (openToken !== null) return;
+  const token = ++openSeq;
+  openToken = token;
+  const release = () => {
+    if (openToken === token) openToken = null;
+  };
+  const isCurrent = groupSelectGuard(groupService);
+  let modal: HTMLIonModalElement | undefined;
+  let presented = false;
+  try {
+    if (!isCurrent()) return;
+    modal = await modalCtrl.create(groupSelectSheetModalOptions(isCurrent));
+    if (!isCurrent()) {
+      modal.remove();
+      return;
+    }
+    modal.onDidDismiss().then(release, release);
+    await modal.present();
+    presented = true;
+    if (!isCurrent()) await modal.dismiss();
+  } catch (err) {
+    console.error('Gruppen-Auswahl konnte nicht geöffnet werden:', err);
+    if (!presented) modal?.remove();
+  } finally {
+    if (!presented) release();
+  }
+}

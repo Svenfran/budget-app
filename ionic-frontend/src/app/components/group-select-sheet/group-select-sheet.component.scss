@@ -1,0 +1,42 @@
+// Gruppen-Auswahl (DIV-116). Liegt in der .ion-page des Modals (`bottom-sheet-auto`: so hoch wie der Inhalt).
+// Nur Theme-Variablen: Dark/Light folgt dem color-theme.
+:host {
+  display: block;
+  // oben Platz für den Griff des Sheets, unten für die Gestenleiste
+  padding: 20px 12px calc(8px + var(--ion-safe-area-bottom, 0px));
+}
+
+.sheet-header {
+  padding: 0 8px 8px;
+}
+
+ion-list {
+  padding: 0;
+  background: transparent;
+}
+
+ion-item {
+  --background: transparent;
+  --min-height: 48px;
+  border-radius: 12px;
+}
+
+// Nur die Gruppenliste scrollt; Kopf und Aktionen bleiben auch auf kleinen Displays sichtbar.
+.group-select-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.group-item.active {
+  --background: rgba(var(--ion-color-primary-rgb), 0.14);
+}
+
+// lange Namen umbrechen statt abschneiden (voller Name sichtbar, kein slice)
+.group-name {
+  overflow-wrap: anywhere;
+}
+
+.group-select-actions ion-label {
+  color: var(--ion-color-primary);
+}

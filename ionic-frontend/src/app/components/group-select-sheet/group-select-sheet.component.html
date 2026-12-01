@@ -1,0 +1,32 @@
+<!-- Aufbau nach der Referenzgrafik (DIV-116): Überschrift, scrollende Gruppenliste, Trennlinie, zwei Aktionen.
+     Header und Trennlinie: gemeinsamer Basis-Style (src/theme/bottom-sheet.scss). -->
+<div class="sheet-header">
+  <h2 [id]="titleId">{{ 'groups.select_sheet.title' | translate }}</h2>
+</div>
+
+<!-- ion-content-scroll-host: daran erkennt Ionics Sheet-Geste den Scroll-Bereich (gescrollte Liste scrollt, am Anfang
+     zieht ein Wisch das Sheet nach unten) -->
+<div class="group-select-list ion-content-scroll-host">
+  <ion-list lines="none">
+    <ion-item *ngFor="let item of items(); trackBy: trackById" button [detail]="false" class="group-item"
+              [class.active]="item.active" [attr.aria-current]="item.active ? 'true' : null"
+              (click)="select(item)">
+      <ion-icon slot="start" [name]="item.icon" aria-hidden="true"></ion-icon>
+      <ion-label class="ion-text-wrap group-name">{{ item.name }}</ion-label>
+      <ion-icon *ngIf="item.active" slot="end" name="checkmark" color="primary" class="active-mark" aria-hidden="true"></ion-icon>
+    </ion-item>
+  </ion-list>
+</div>
+
+<div class="sheet-divider"></div>
+
+<ion-list lines="none" class="group-select-actions">
+  <ion-item button [detail]="false" class="action-create" (click)="createGroup()">
+    <ion-icon slot="start" name="add" color="primary" aria-hidden="true"></ion-icon>
+    <ion-label>{{ 'groups.select_sheet.create' | translate }}</ion-label>
+  </ion-item>
+  <ion-item button [detail]="false" class="action-manage" (click)="manageGroups()">
+    <ion-icon slot="start" name="settings-outline" color="primary" aria-hidden="true"></ion-icon>
+    <ion-label>{{ 'groups.select_sheet.manage' | translate }}</ion-label>
+  </ion-item>
+</ion-list>
