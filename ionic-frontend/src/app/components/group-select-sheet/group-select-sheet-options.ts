@@ -1,7 +1,10 @@
 import { ModalController, ModalOptions } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
 import { GroupService } from 'src/app/service/group.service';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
+
+const TITLE_KEY = 'groups.select_sheet.title';
 
 /** Laufende Nummer für eindeutige Modal-IDs der Gruppen-Auswahl-Sheets. */
 let sheetSeq = 0;
@@ -42,14 +45,27 @@ export function groupSelectSheetModalOptions(isCurrent: () => boolean, label: st
 }
 
 /**
+ * Titel als Dialog-Beschriftung. Wartet eine noch ladende Sprache ab, sonst bliebe der Schlüssel als Name des Dialogs
+ * stehen (`aria-label` ist statisch; Codex-Implementierungsreview 2, F-001). Scheitert das Laden, gilt der aktuelle
+ * Stand wie bei `instant()`, damit das Sheet trotzdem öffnet.
+ */
+async function sheetLabel(translate: Pick<TranslateService, 'get' | 'instant'>): Promise<string> {
+  try {
+    return await firstValueFrom(translate.get(TITLE_KEY));
+  } catch {
+    return translate.instant(TITLE_KEY);
+  }
+}
+
+/**
  * Öffnet „Gruppe auswählen“ aus dem Header der Tabs (DIV-116). Weist nie zurück.
  * - Sperre: solange ein Sheet offen ist oder sich öffnet, bleibt ein weiterer Aufruf (Doppeltipp) ohne Wirkung. Sie
  *   endet mit dem Schließen des Sheets, nach einem Fehler in `create()`/`present()` und nach einem Abbruch.
- * - Kontext: wird er nach `create()` ungültig (Logout, Nutzerwechsel, keine Gruppen mehr), wird das Modal entfernt statt
- *   präsentiert; nach `present()` wird es wieder geschlossen.
+ * - Kontext (Logout, Nutzerwechsel, keine Gruppen mehr): wird er beim Warten auf die Übersetzung ungültig, öffnet
+ *   nichts; nach `create()` wird das Modal entfernt statt präsentiert; nach `present()` wird es wieder geschlossen.
  */
 export async function openGroupSelectSheet(
-  modalCtrl: ModalController, groupService: GroupService, translate: Pick<TranslateService, 'instant'>,
+  modalCtrl: ModalController, groupService: GroupService, translate: Pick<TranslateService, 'get' | 'instant'>,
 ): Promise<void> {
   if (openToken !== null) return;
   const token = ++openSeq;
@@ -62,8 +78,9 @@ export async function openGroupSelectSheet(
   let presented = false;
   try {
     if (!isCurrent()) return;
-    modal = await modalCtrl.create(
-      groupSelectSheetModalOptions(isCurrent, translate.instant('groups.select_sheet.title')));
+    const label = await sheetLabel(translate);
+    if (!isCurrent()) return;
+    modal = await modalCtrl.create(groupSelectSheetModalOptions(isCurrent, label));
     if (!isCurrent()) {
       modal.remove();
       return;

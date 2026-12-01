@@ -1,5 +1,8 @@
 import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
+import { TranslateLoader, TranslateModule, TranslateService } from '@ngx-translate/core';
+import { of, Subject } from 'rxjs';
 import { GroupService } from 'src/app/service/group.service';
 import { fakeModal } from 'src/testing/fake-modal';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
@@ -77,7 +80,7 @@ describe('openGroupSelectSheet (DIV-116)', () => {
   let create: jasmine.Spy;
   let modals: ReturnType<typeof fakeModal>[];
   const modalCtrl = () => ({ create } as unknown as ModalController);
-  const translate = { instant: (key: string) => `übersetzt:${key}` };
+  const translate = { get: (key: string) => of(`übersetzt:${key}`), instant: (key: string) => `instant:${key}` };
   const open = () => openGroupSelectSheet(modalCtrl(), service as unknown as GroupService, translate);
 
   beforeEach(() => {
@@ -108,6 +111,57 @@ describe('openGroupSelectSheet (DIV-116)', () => {
     expect(isCurrent()).toBeTrue();
     service.session.update(s => s + 1);
     expect(isCurrent()).toBeFalse();
+  });
+
+  // Codex-Implementierungsreview 2, F-001: aria-label ist statisch, daher die Übersetzung vor dem Öffnen abwarten
+  describe('Sprache lädt noch beim Öffnen', () => {
+    let load: Subject<Record<string, unknown>>;
+    let realTranslate: TranslateService;
+    const openWithRealTranslate = () =>
+      openGroupSelectSheet(modalCtrl(), service as unknown as GroupService, realTranslate);
+
+    beforeEach(() => {
+      load = new Subject();
+      TestBed.configureTestingModule({
+        imports: [TranslateModule.forRoot({ loader: { provide: TranslateLoader, useValue: { getTranslation: () => load } } })],
+      });
+      realTranslate = TestBed.inject(TranslateService);
+      realTranslate.use('de'); // wie LanguageService: Laden startet, wird nicht abgewartet
+    });
+
+    it('wartet die Übersetzung ab: Dialog-Beschriftung ist der Titel, nicht der Schlüssel', async () => {
+      const opening = openWithRealTranslate();
+      await flush();
+      expect(create).withContext('erst nach dem Laden').not.toHaveBeenCalled();
+
+      load.next({ groups: { select_sheet: { title: 'Gruppe auswählen' } } });
+      await opening;
+
+      expect(create.calls.mostRecent().args[0].htmlAttributes).toEqual({ 'aria-label': 'Gruppe auswählen' });
+      expect(modals[0].present).toHaveBeenCalledTimes(1);
+    });
+
+    it('Logout während des Wartens: kein Modal, Sperre danach frei', async () => {
+      const opening = openWithRealTranslate();
+      await flush();
+      service.session.update(s => s + 1);
+      load.next({ groups: { select_sheet: { title: 'Gruppe auswählen' } } });
+      await opening;
+      expect(create).not.toHaveBeenCalled();
+
+      await open();
+      expect(modals[0].present).withContext('Sperre frei').toHaveBeenCalledTimes(1);
+    });
+
+    it('Laden scheitert: öffnet trotzdem, Beschriftung wie instant()', async () => {
+      const opening = openWithRealTranslate();
+      await flush();
+      load.error(new Error('i18n nicht ladbar'));
+      await opening;
+
+      expect(create.calls.mostRecent().args[0].htmlAttributes).toEqual({ 'aria-label': 'groups.select_sheet.title' });
+      expect(modals[0].present).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Doppel-Öffnen', () => {
@@ -178,6 +232,8 @@ describe('openGroupSelectSheet (DIV-116)', () => {
       const created = deferred<unknown>();
       create.and.returnValue(created.promise);
       const opening = open();
+      await flush(); // Übersetzung abgewartet, create() läuft
+      expect(create).toHaveBeenCalledTimes(1);
       change();
       const modal = fakeModal();
       created.resolve(modal);

@@ -392,4 +392,38 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
     await reopened.dismiss();
     await reopenedDidDismiss;
   });
+
+  // Codex-Implementierungsreview 2, F-002: geringe Höhe (z. B. Querformat) mit vielen Gruppen und langen Namen. Höhe
+  // über das Karma-iframe wie in group-form-sheet.component.spec.ts.
+  it('320 px hoher Viewport, 30 lange Gruppennamen: Titel und beide Aktionen vollständig sichtbar, Liste scrollt', async () => {
+    const frame = window.frameElement as HTMLElement | null;
+    const frameHeight = frame?.style.height ?? '';
+    try {
+      if (frame) frame.style.height = '320px';
+      window.dispatchEvent(new Event('resize'));
+      service.groupsSideNav.set(Array.from({ length: 30 }, (_, i) =>
+        aGroup({ name: `Wohngemeinschaft Musterstraße ${i + 1} `.repeat(3).trim() })));
+
+      await openGroupSelectSheet(TestBed.inject(ModalController), service as unknown as GroupService,
+        TestBed.inject(TranslateService));
+      const modal = document.querySelector(SELECTOR) as HTMLIonModalElement;
+      await ionicReady(modal);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+
+      const viewport = window.innerHeight;
+      if (frame) expect(viewport).withContext('iframe-Höhe greift').toBe(320);
+      for (const selector of ['h2', 'ion-item.action-create', 'ion-item.action-manage']) {
+        const rect = (modal.querySelector(selector) as HTMLElement).getBoundingClientRect();
+        expect(rect.height).withContext(selector).toBeGreaterThan(0);
+        expect(rect.top).withContext(selector).toBeGreaterThanOrEqual(-0.5);
+        expect(rect.bottom).withContext(selector).toBeLessThanOrEqual(viewport + 0.5);
+      }
+      const list = modal.querySelector('.group-select-list') as HTMLElement;
+      expect(list.scrollHeight).withContext('Liste scrollt').toBeGreaterThan(list.clientHeight);
+    } finally {
+      if (frame) frame.style.height = frameHeight;
+      window.dispatchEvent(new Event('resize'));
+    }
+  });
 });
