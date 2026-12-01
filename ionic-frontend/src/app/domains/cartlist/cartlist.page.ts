@@ -170,7 +170,7 @@ export class CartlistPage implements OnInit {
   /** „Erneut versuchen“ im Fehlerzustand (DIV-115): lädt die aktive Gruppe wie beim Tab-Laden. */
   /** Tipp auf den Gruppennamen im Header: Gruppenauswahl als Bottom Sheet (DIV-116). */
   openGroupSelect(): Promise<void> {
-    return openGroupSelectSheet(this.modalCtrl, this.groupService);
+    return openGroupSelectSheet(this.modalCtrl, this.groupService, this.translate);
   }
 
   retry() {

@@ -7,11 +7,6 @@ import { openGroupFormSheet } from 'src/app/groupoverview/group-form-sheet/group
 import { GroupService } from 'src/app/service/group.service';
 import { GroupSelectItem, groupSelectItems } from './group-select-items';
 
-/** ID der Überschrift im Sheet; das Modal verweist per `aria-labelledby` darauf (group-select-sheet-options.ts). */
-export function groupSelectTitleId(modalId: string): string {
-  return `${modalId}-title`;
-}
-
 /**
  * Bottom Sheet „Gruppe auswählen“ (DIV-116): Gruppen des Nutzers (live aus `GroupService`), aktive Gruppe markiert,
  * darunter „Neue Gruppe erstellen“ und „Gruppen verwalten“. Schreibt nur über `GroupService.setActiveGroup`, stellt
@@ -50,10 +45,6 @@ export class GroupSelectSheetComponent {
     });
   }
 
-  get titleId(): string {
-    return groupSelectTitleId(this.modalId);
-  }
-
   trackById(_index: number, item: GroupSelectItem): number {
     return item.group.id;
   }
@@ -74,13 +65,16 @@ export class GroupSelectSheetComponent {
     await this.router.navigateByUrl('/groupoverview');
   }
 
-  /** Schließt genau dieses Sheet; `false`, wenn es schon geschlossen wird oder das Schließen scheitert. */
+  /**
+   * Schließt genau dieses Sheet; `false`, wenn es schon geschlossen wird oder das Schließen scheitert. Ionic liefert
+   * `false` u. a., wenn das Sheet gerade per Wischen schließt; dann startet keine Folgeaktion (Codex-Implementierungs-
+   * review, F-001). `closed` bleibt gesetzt, das Sheet schließt ohnehin.
+   */
   private async closeAs(role: string): Promise<boolean> {
     if (this.closed) return false;
     this.closed = true;
     try {
-      await this.modalCtrl.dismiss(undefined, role, this.modalId);
-      return true;
+      return await this.modalCtrl.dismiss(undefined, role, this.modalId);
     } catch (err) {
       console.error('Gruppen-Auswahl konnte nicht geschlossen werden:', err);
       return false;

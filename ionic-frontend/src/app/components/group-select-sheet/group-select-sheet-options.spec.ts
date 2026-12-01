@@ -35,8 +35,8 @@ const flush = async () => {
 describe('groupSelectSheetModalOptions (DIV-116)', () => {
   it('inhaltshohes Bottom Sheet mit Griff und Breakpoints [0, 1] (E2), eigene ID und Dialog-Beschriftung', () => {
     const isCurrent = () => true;
-    const erstes = groupSelectSheetModalOptions(isCurrent);
-    const zweites = groupSelectSheetModalOptions(isCurrent);
+    const erstes = groupSelectSheetModalOptions(isCurrent, 'Gruppe auswählen');
+    const zweites = groupSelectSheetModalOptions(isCurrent, 'Gruppe auswählen');
 
     expect(erstes.component).toBe(GroupSelectSheetComponent);
     expect(erstes.cssClass).toEqual(['bottom-sheet', 'bottom-sheet-auto', 'group-select-sheet']);
@@ -47,7 +47,8 @@ describe('groupSelectSheetModalOptions (DIV-116)', () => {
     expect(erstes.id).toMatch(/^group-select-sheet-\d+$/);
     expect(zweites.id).not.toBe(erstes.id);
     expect(erstes.componentProps).toEqual({ modalId: erstes.id, isCurrent });
-    expect(erstes.htmlAttributes).toEqual({ 'aria-labelledby': `${erstes.id}-title` });
+    // aria-label, weil Ionic nur aria-label/role auf das innere Dialog-Element überträgt (Implementierungsreview F-002)
+    expect(erstes.htmlAttributes).toEqual({ 'aria-label': 'Gruppe auswählen' });
   });
 });
 
@@ -76,7 +77,8 @@ describe('openGroupSelectSheet (DIV-116)', () => {
   let create: jasmine.Spy;
   let modals: ReturnType<typeof fakeModal>[];
   const modalCtrl = () => ({ create } as unknown as ModalController);
-  const open = () => openGroupSelectSheet(modalCtrl(), service as unknown as GroupService);
+  const translate = { instant: (key: string) => `übersetzt:${key}` };
+  const open = () => openGroupSelectSheet(modalCtrl(), service as unknown as GroupService, translate);
 
   beforeEach(() => {
     service = groupServiceFake();
@@ -95,11 +97,13 @@ describe('openGroupSelectSheet (DIV-116)', () => {
     await flush();
   });
 
-  it('öffnet das Sheet mit dem Kontext-Guard', async () => {
+  it('öffnet das Sheet mit dem Kontext-Guard und übersetztem Titel als Dialog-Beschriftung', async () => {
     await open();
 
     expect(create).toHaveBeenCalledTimes(1);
     expect(modals[0].present).toHaveBeenCalledTimes(1);
+    expect(create.calls.mostRecent().args[0].htmlAttributes)
+      .toEqual({ 'aria-label': 'übersetzt:groups.select_sheet.title' });
     const isCurrent = create.calls.mostRecent().args[0].componentProps.isCurrent as () => boolean;
     expect(isCurrent()).toBeTrue();
     service.session.update(s => s + 1);

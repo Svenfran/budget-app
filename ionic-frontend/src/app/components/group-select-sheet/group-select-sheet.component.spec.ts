@@ -2,7 +2,7 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { IonicModule, ModalController } from '@ionic/angular';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { GroupOverview } from 'src/app/groupoverview/model/group-overview';
 import { Group } from 'src/app/model/group';
 import { GroupService } from 'src/app/service/group.service';
@@ -100,7 +100,6 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
     expect(names()).toEqual(['Haushalt', 'Eigene Ausgaben', 'Reisekasse']);
     expect(groupItems().map(item => item.getAttribute('aria-current'))).toEqual(['true', null, null]);
     expect(groupItems().map(item => !!item.querySelector('.active-mark'))).toEqual([true, false, false]);
-    expect(el().querySelector('h2')!.id).toBe(`${MODAL_ID}-title`);
   });
 
   it('Tipp auf eine andere Gruppe setzt sie über den GroupService aktiv und schließt das Sheet (AK3)', async () => {
@@ -205,6 +204,24 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
       expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, 'manage', MODAL_ID);
       expect(navigate).toHaveBeenCalledOnceWith('/groupoverview');
     });
+
+    // Codex-Implementierungsreview F-001: Ionic liefert false, z. B. wenn das Sheet gerade per Wischen schließt
+    for (const [label, selector] of [
+      ['„Neue Gruppe erstellen“', 'ion-item.action-create'],
+      ['„Gruppen verwalten“', 'ion-item.action-manage'],
+    ] as const) {
+      it(`${label}: schließt das Sheet nicht (dismiss() liefert false), startet keine Folgeaktion`, async () => {
+        await render();
+        modalCtrl.dismiss.and.resolveTo(false);
+
+        click(selector);
+        await flush();
+
+        expect(modalCtrl.dismiss).toHaveBeenCalledTimes(1);
+        expect(modalCtrl.create).withContext('kein Formular').not.toHaveBeenCalled();
+        expect(navigate).withContext('keine Navigation').not.toHaveBeenCalled();
+      });
+    }
   });
 
   // Codex-Review 1/2, F-001: Folgeaktionen nur im Kontext beim Öffnen
@@ -331,12 +348,20 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
     });
   });
 
-  afterEach(() => removeOverlays(SELECTOR));
+  // Erst regulär schließen (gibt die modulweite Öffnungssperre über onDidDismiss frei), dann DOM-Reste entfernen – auch
+  // wenn der Test vor seinem eigenen Schließen abbricht (Codex-Implementierungsreview F-003)
+  afterEach(async () => {
+    const leftovers = Array.from(document.querySelectorAll(SELECTOR)) as HTMLIonModalElement[];
+    await Promise.all(leftovers.map(modal => modal.dismiss()));
+    await flush();
+    removeOverlays(SELECTOR);
+  });
 
   it('unten angedockt mit Griff, innerhalb des Viewports, beschriftet; nach regulärem Schließen erneut öffenbar', async () => {
     const modalCtrl = TestBed.inject(ModalController);
+    const translate = TestBed.inject(TranslateService);
 
-    await openGroupSelectSheet(modalCtrl, service as unknown as GroupService);
+    await openGroupSelectSheet(modalCtrl, service as unknown as GroupService, translate);
     const modal = document.querySelector(SELECTOR) as HTMLIonModalElement;
     expect(modal).withContext('Sheet präsentiert').not.toBeNull();
     await ionicReady(modal);
@@ -347,8 +372,10 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
     expect(rect.height).toBeGreaterThan(0);
     expect(rect.height).toBeLessThanOrEqual(window.innerHeight);
     expect(modal.shadowRoot!.querySelector('.modal-handle')).withContext('Griff').not.toBeNull();
-    const labelledBy = modal.getAttribute('aria-labelledby')!;
-    expect(document.getElementById(labelledBy)?.tagName).toBe('H2');
+    // Beschriftung am inneren Element mit role="dialog" (Shadow DOM), nicht nur am Host (Implementierungsreview F-002);
+    // TranslateService ohne Loader liefert den Key
+    const dialog = modal.shadowRoot!.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-label')).toBe('groups.select_sheet.title');
     const manage = modal.querySelector('ion-item.action-manage') as HTMLElement;
     expect(manage.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1);
 
@@ -358,7 +385,7 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
     await didDismiss;
     removeOverlays(SELECTOR);
 
-    await openGroupSelectSheet(modalCtrl, service as unknown as GroupService);
+    await openGroupSelectSheet(modalCtrl, service as unknown as GroupService, translate);
     const reopened = document.querySelector(SELECTOR) as HTMLIonModalElement;
     expect(reopened).withContext('nach dem Schließen wieder öffenbar').not.toBeNull();
     const reopenedDidDismiss = reopened.onDidDismiss();

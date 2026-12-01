@@ -133,7 +133,7 @@ export class OverviewPage implements OnInit {
 
   /** Tipp auf den Gruppennamen im Header: Gruppenauswahl als Bottom Sheet (DIV-116). */
   openGroupSelect(): Promise<void> {
-    return openGroupSelectSheet(this.modalCtrl, this.groupService);
+    return openGroupSelectSheet(this.modalCtrl, this.groupService, this.translate);
   }
 
   isDeletedUser(userName: string): boolean {

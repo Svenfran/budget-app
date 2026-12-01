@@ -1,6 +1,7 @@
 import { ModalController, ModalOptions } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
 import { GroupService } from 'src/app/service/group.service';
-import { GroupSelectSheetComponent, groupSelectTitleId } from './group-select-sheet.component';
+import { GroupSelectSheetComponent } from './group-select-sheet.component';
 
 /** Laufende Nummer für eindeutige Modal-IDs der Gruppen-Auswahl-Sheets. */
 let sheetSeq = 0;
@@ -20,10 +21,13 @@ export function groupSelectGuard(groupService: Pick<GroupService, 'sessionGuard'
 /**
  * Modal-Optionen „Gruppe auswählen“ (DIV-116): inhaltshohes Bottom Sheet (`bottom-sheet-auto`, src/theme/bottom-sheet.scss)
  * mit Griff und Breakpoints `[0, 1]`, damit es sich nach unten wegwischen lässt (E2). Kein `canDismiss`: das Sheet stellt
- * keinen Request; Backdrop, Hardware-Back und Wischen schließen jederzeit. Die Dialog-Beschriftung verweist auf die
- * Überschrift im Sheet.
+ * keinen Request; Backdrop, Hardware-Back und Wischen schließen jederzeit.
+ *
+ * Dialog-Beschriftung per `aria-label` (Titel des Sheets): Ionic überträgt aus `htmlAttributes` nur `aria-label` und
+ * `role` auf das innere Element mit `role="dialog"`; ein `aria-labelledby` bliebe am Host hängen (Codex-Implementierungs-
+ * review, F-002).
  */
-export function groupSelectSheetModalOptions(isCurrent: () => boolean): ModalOptions {
+export function groupSelectSheetModalOptions(isCurrent: () => boolean, label: string): ModalOptions {
   const id = `group-select-sheet-${++sheetSeq}`;
   return {
     id,
@@ -33,7 +37,7 @@ export function groupSelectSheetModalOptions(isCurrent: () => boolean): ModalOpt
     breakpoints: [0, 1],
     initialBreakpoint: 1,
     handle: true,
-    htmlAttributes: { 'aria-labelledby': groupSelectTitleId(id) },
+    htmlAttributes: { 'aria-label': label },
   };
 }
 
@@ -44,7 +48,9 @@ export function groupSelectSheetModalOptions(isCurrent: () => boolean): ModalOpt
  * - Kontext: wird er nach `create()` ungültig (Logout, Nutzerwechsel, keine Gruppen mehr), wird das Modal entfernt statt
  *   präsentiert; nach `present()` wird es wieder geschlossen.
  */
-export async function openGroupSelectSheet(modalCtrl: ModalController, groupService: GroupService): Promise<void> {
+export async function openGroupSelectSheet(
+  modalCtrl: ModalController, groupService: GroupService, translate: Pick<TranslateService, 'instant'>,
+): Promise<void> {
   if (openToken !== null) return;
   const token = ++openSeq;
   openToken = token;
@@ -56,7 +62,8 @@ export async function openGroupSelectSheet(modalCtrl: ModalController, groupServ
   let presented = false;
   try {
     if (!isCurrent()) return;
-    modal = await modalCtrl.create(groupSelectSheetModalOptions(isCurrent));
+    modal = await modalCtrl.create(
+      groupSelectSheetModalOptions(isCurrent, translate.instant('groups.select_sheet.title')));
     if (!isCurrent()) {
       modal.remove();
       return;
