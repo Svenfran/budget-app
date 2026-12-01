@@ -16,7 +16,9 @@ import { StorageService } from 'src/app/service/storage.service';
 import { RECURRENCE_TYPE } from 'src/app/constants/recurrence-type';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { fakeModal } from 'src/testing/fake-modal';
-import { expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt } from 'src/testing/page-title';
+import {
+  expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
+} from 'src/testing/page-title';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { OverviewService } from '../overview/service/overview.service';
@@ -1209,12 +1211,7 @@ describe('CartlistPage – Header (DIV-79)', () => {
         { provide: AlertService, useValue: alertServiceSpy() },
       ],
     });
-    const translate = TestBed.inject(TranslateService);
-    translate.setTranslation('de', {
-      global: { change_group: 'Gruppe wechseln, aktuell: {{name}}' },
-      domains: { spendings: { title: 'Ausgaben' } },
-    });
-    translate.use('de');
+    useHeaderTranslations(TestBed.inject(TranslateService), 'spendings', 'Ausgaben');
     groupService = TestBed.inject(GroupService);
     groupService.setActiveGroup(aGroup({ id: 3, name: longName }));
     fixture = TestBed.createComponent(CartlistPage);

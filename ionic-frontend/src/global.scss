@@ -163,7 +163,8 @@ ion-modal.date-picker-modal ion-datetime {
 }
 
 // Aktive Gruppe als dezenter Chip (DIV-117): primär getönte Pille wie die aktive Zeile der Gruppenauswahl (DIV-116),
-// macht den Gruppenwechsel erkennbar. Name in Medium wie vor DIV-117, Fläche und Chevron in Primärfarbe. Alles bleibt innerhalb der Button-Box (kein Schatten, keine negativen Margins).
+// macht den Gruppenwechsel erkennbar. Name in Medium wie vor DIV-117, Fläche und Chevron in Primärfarbe. Alles
+// bleibt innerhalb der Button-Box (kein Schatten, keine negativen Margins).
 .page-title__group {
   display: inline-flex;
   align-items: center;

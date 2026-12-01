@@ -15,7 +15,9 @@ import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { fakeModal } from 'src/testing/fake-modal';
-import { expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt } from 'src/testing/page-title';
+import {
+  expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
+} from 'src/testing/page-title';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { CartService } from '../cartlist/service/cart.service';
 import { OverviewPage } from './overview.page';
@@ -156,33 +158,35 @@ describe('OverviewPage – Header (DIV-79)', () => {
     expect(actions.querySelector('#popover-button')).not.toBeNull();
   });
 
-  // DIV-117 AK1: dieselben Header-Prüfungen wie Ausgaben und Einkaufslisten (gemeinsame Helfer in src/testing)
-  it('Button mit Titel, vollem Namen, exaktem aria-label und Chevron wie auf den anderen Tabs (DIV-117, AK1)', () => {
-    const translate = TestBed.inject(TranslateService);
-    translate.setTranslation('de', {
-      global: { change_group: 'Gruppe wechseln, aktuell: {{name}}' }, domains: { overview: { title: 'Übersicht' } },
+  // DIV-117: dieselben Header-Prüfungen wie Ausgaben und Einkaufslisten (gemeinsame Helfer in src/testing), mit den
+  // echten Titeltexten – auch die Layoutmessungen laufen so mit der Titellänge der App
+  describe('mit echten Header-Texten (DIV-117)', () => {
+    beforeEach(() => {
+      useHeaderTranslations(TestBed.inject(TranslateService), 'overview', 'Übersicht');
+      fixture.detectChanges();
     });
-    translate.use('de');
-    fixture.detectChanges();
 
-    expectPageTitleButton(root(), {
-      title: 'Übersicht', groupName: longName, ariaLabel: `Übersicht, Gruppe wechseln, aktuell: ${longName}`,
+    it('Button mit Titel, vollem Namen, exaktem aria-label und Chevron wie auf den anderen Tabs (AK1)', () => {
+      expectPageTitleButton(root(), {
+        title: 'Übersicht', groupName: longName, ariaLabel: `Übersicht, Gruppe wechseln, aktuell: ${longName}`,
+      });
     });
-  });
 
-  it('Gruppen-Button: 44px Tippfläche, Chip in der Button-Box, Menü und Jahres-Menü treffbar (DIV-117, AK2)', async () => {
-    await renderPageAt(fixture, 360, 640);
+    it('Gruppen-Button: 44px Tippfläche, Header in Standardhöhe, Menü und Jahres-Menü treffbar (AK2)', async () => {
+      await renderPageAt(fixture, 360, 640);
 
-    expectPageTitleLayout(root(), { actions: 1 });
-  });
+      expect(root().querySelector('.page-title__text')!.textContent!.trim()).toBe('Übersicht');
+      expectPageTitleLayout(root(), { actions: 1 });
+    });
 
-  it('kleiner Screen: langer Name gekürzt, Menü und Jahres-Menü bleiben bedienbar (DIV-117, AK4, AK5)', async () => {
-    const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
-    groupService.setActiveGroup(aGroup({ id: 1, name: veryLongName }));
-    await renderPageAt(fixture, 320, 568);
+    it('kleiner Screen: langer Name gekürzt, Menü und Jahres-Menü bleiben bedienbar (AK4, AK5)', async () => {
+      const veryLongName = 'Wohngemeinschaft Musterstraße 12 – gemeinsame Haushaltskasse';
+      groupService.setActiveGroup(aGroup({ id: 1, name: veryLongName }));
+      await renderPageAt(fixture, 320, 568);
 
-    expectPageTitleLayout(root(), { actions: 1 });
-    expectGroupNameEllipsis(root(), veryLongName);
+      expectPageTitleLayout(root(), { actions: 1 });
+      expectGroupNameEllipsis(root(), veryLongName);
+    });
   });
 });
 

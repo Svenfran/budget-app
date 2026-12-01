@@ -1,10 +1,24 @@
 import { ComponentFixture } from '@angular/core/testing';
+import { TranslateService } from '@ngx-translate/core';
 import { ionicReady } from './ionic-ready';
 
 /**
  * Prüfungen des zweizeiligen Tab-Headers (DIV-79/116/117) – Übersicht, Ausgaben und Einkaufslisten teilen Markup und
  * Styling (`.page-title*` in global.scss), deshalb prüfen alle drei Page-Specs mit denselben Helfern.
  */
+
+/**
+ * Echte deutsche Header-Texte statt Übersetzungsschlüsseln: Layoutmessungen sollen mit der Titellänge der App laufen,
+ * und das `aria-label` wird interpoliert. `page` ist der Schlüssel unter `domains` (`overview`, `spendings`,
+ * `shoppinglists`). Vor `fixture.detectChanges()` bzw. {@link renderPageAt} aufrufen.
+ */
+export function useHeaderTranslations(translate: TranslateService, page: string, title: string): void {
+  translate.setTranslation('de', {
+    global: { change_group: 'Gruppe wechseln, aktuell: {{name}}' },
+    domains: { [page]: { title } },
+  }, true);
+  translate.use('de');
+}
 
 /** Der Titel-Button (Seitentitel + Gruppen-Chip), der die Gruppenauswahl öffnet. */
 export function pageTitleButton(root: HTMLElement): HTMLButtonElement {
@@ -55,17 +69,23 @@ const center = (box: DOMRect): [number, number] => [box.left + box.width / 2, bo
 
 /**
  * Layout des Headers nach {@link renderPageAt}: Titel-Button ≥ 44px hoch und an beiden Rändern treffbar, nicht höher
- * als die Toolbar, Chip innerhalb der Button-Box (der Wrapper von ion-title schneidet ab); Menübutton links und
- * `actions` Aktionen rechts sichtbar, treffbar, im Bild und ohne Überlappung mit dem Titel-Button.
+ * als die Toolbar, Toolbar nicht höher als ihre Standardhöhe (`--min-height` von ion-toolbar, Innenabstände sind
+ * dort enthalten) – der zweizeilige Titel mit Chip vergrößert den Header also nicht; Chip innerhalb der Button-Box
+ * (der Wrapper von ion-title schneidet ab); Menübutton links und `actions` Aktionen rechts sichtbar, treffbar, im
+ * Bild und ohne Überlappung mit dem Titel-Button.
  */
 export function expectPageTitleLayout(root: HTMLElement, expected: { actions: number }): void {
   const page = root.getBoundingClientRect();
   const button = pageTitleButton(root);
   const box = button.getBoundingClientRect();
-  const toolbar = root.querySelector('ion-header ion-toolbar')!.getBoundingClientRect();
+  const toolbarElement = root.querySelector('ion-header ion-toolbar')!;
+  const toolbar = toolbarElement.getBoundingClientRect();
+  const toolbarMinHeight = parseFloat(getComputedStyle(toolbarElement).getPropertyValue('--min-height'));
   const x = box.left + Math.min(box.width / 2, 20);
   expect(box.height).withContext('Tippfläche').toBeGreaterThanOrEqual(44);
   expect(box.height).withContext('nicht höher als die Toolbar').toBeLessThanOrEqual(toolbar.height);
+  expect(toolbarMinHeight).withContext('Standardhöhe der Toolbar lesbar').toBeGreaterThan(0);
+  expect(toolbar.height).withContext('Toolbar bleibt in ihrer Standardhöhe').toBeLessThanOrEqual(toolbarMinHeight + 0.5);
   expect(hits(button, x, box.top + 2)).withContext('oberer Rand').toBeTrue();
   expect(hits(button, x, box.bottom - 2)).withContext('unterer Rand').toBeTrue();
 
