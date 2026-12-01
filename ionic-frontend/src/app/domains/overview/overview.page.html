@@ -4,8 +4,8 @@
       <ion-menu-button menu="m1"></ion-menu-button>
     </ion-buttons>
     <ion-title>
-      <!-- Titel und Gruppe als ein Button zur Gruppenübersicht: kompakt und volle Touch-Fläche ohne Abschneiden -->
-      <button type="button" class="page-title" routerLink="/groupoverview"
+      <!-- Titel und Gruppe als ein Button, der die Gruppenauswahl öffnet (DIV-116): kompakt und volle Touch-Fläche ohne Abschneiden -->
+      <button type="button" class="page-title" (click)="openGroupSelect()" aria-haspopup="dialog"
           [attr.aria-label]="('domains.overview.title' | translate) + ', ' + ('global.change_group' | translate: { name: activeGroup.name })">
         <span class="page-title__text">{{ 'domains.overview.title' | translate }}</span>
         <span class="page-title__group group-name">

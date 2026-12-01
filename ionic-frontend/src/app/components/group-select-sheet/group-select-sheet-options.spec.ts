@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { ModalController } from '@ionic/angular';
 import { GroupService } from 'src/app/service/group.service';
+import { fakeModal } from 'src/testing/fake-modal';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
 import { groupSelectGuard, groupSelectSheetModalOptions, openGroupSelectSheet } from './group-select-sheet-options';
 
@@ -25,18 +26,6 @@ function deferred<T>() {
   let reject!: (reason: unknown) => void;
   const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
-}
-
-/** Modal-Ersatz: dismiss() löst onDidDismiss aus wie bei Ionic. */
-function fakeModal() {
-  const didDismiss = deferred<unknown>();
-  const modal = {
-    present: jasmine.createSpy('present').and.resolveTo(),
-    remove: jasmine.createSpy('remove'),
-    dismiss: jasmine.createSpy('dismiss').and.callFake(async () => { didDismiss.resolve({}); return true; }),
-    onDidDismiss: () => didDismiss.promise,
-  };
-  return modal;
 }
 
 const flush = async () => {
