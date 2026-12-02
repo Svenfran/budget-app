@@ -38,19 +38,19 @@ class GroupInvitationCodesSpec extends Specification {
         code == '2345XYZZ'
     }
 
-    def "Eingabe '#eingabe' wird zu '#erwartet' normalisiert"() {
+    def "Eingabe (#fall) wird normalisiert"() {
         expect:
         GroupInvitationCodes.normalize(eingabe) == Optional.of(erwartet)
 
         where:
-        eingabe              || erwartet
-        'K7MX9P4R'           || CODE
-        'K7MX-9P4R'          || CODE
-        'k7mx-9p4r'          || CODE
-        ' K7MX 9P4R '        || CODE
-        'K7MX–9P4R'     || CODE
-        'K7MX— 9P4R\t'  || CODE
-        'K7 MX-9P-4R'   || CODE
+        fall                                 | eingabe              || erwartet
+        'bereits normalisiert'               | 'K7MX9P4R'           || CODE
+        'mit Bindestrich'                    | 'K7MX-9P4R'          || CODE
+        'Kleinschreibung'                    | 'k7mx-9p4r'          || CODE
+        'Leerzeichen innen und außen'        | ' K7MX 9P4R '        || CODE
+        'Halbgeviertstrich (U+2013)'         | 'K7MX–9P4R'     || CODE
+        'Geviertstrich, Leerzeichen und Tab' | 'K7MX— 9P4R\t'  || CODE
+        'geschütztes Leerzeichen, Striche'   | 'K7 MX-9P-4R'   || CODE
     }
 
     def "Ungültige Eingabe (#fall) wird nicht normalisiert"() {
@@ -73,7 +73,7 @@ class GroupInvitationCodesSpec extends Specification {
         'Umlaut'                  | 'K7MX9P4Ä'
     }
 
-    def "Anzeigeformat ist XXXX-XXXX"() {
+    def "Anzeigeformat sind zwei Viererblöcke mit Bindestrich"() {
         expect:
         GroupInvitationCodes.format(CODE) == 'K7MX-9P4R'
     }

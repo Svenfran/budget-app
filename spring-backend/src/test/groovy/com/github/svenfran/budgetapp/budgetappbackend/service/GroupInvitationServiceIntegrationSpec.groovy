@@ -46,7 +46,7 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
     @Autowired CartRepository cartRepository
     @Autowired UserRepository userRepository
 
-    def "Owner erstellt eine Einladung, 7 Tage gültig, Code im Format XXXX-XXXX und entschlüsselbar"() {
+    def "Owner erstellt eine Einladung, 7 Tage gültig, Code als zwei Viererblöcke und entschlüsselbar"() {
         given:
         def wg = fixtures.group()
         def groupId = wg.group.id
