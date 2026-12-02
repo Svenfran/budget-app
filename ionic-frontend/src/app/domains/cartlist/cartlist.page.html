@@ -64,6 +64,8 @@
       </button>
       <div class="spendings-filter__chip" *ngIf="filterMode()">
         <span class="spendings-filter__chip-label">{{ filterTerm() || ('domains.spendings.filter_active' | translate) }}</span>
+        <!-- Zusatz bei gleichnamigen Erstellern (DIV-124): eigenes Element, nie gekürzt -->
+        <span class="spendings-filter__chip-suffix" *ngIf="filterTerm() && filterSuffix()">{{ filterSuffix() }}</span>
         <button type="button" class="spendings-filter__chip-remove" (click)="deleteFilter()"
             [attr.aria-label]="'domains.spendings.remove_filter' | translate">
           <ion-icon name="close" aria-hidden="true"></ion-icon>

@@ -170,6 +170,29 @@ describe('SettlementSheetComponent (DIV-70)', () => {
     expect(options).toEqual(['Olga', 'Anna']);
   });
 
+  it('gleichnamiges Mitglied wie ich: Option mit „(#id)“, andere ohne Zusatz (DIV-124)', () => {
+    const andererIch = aUser({ userName: 'Ich' });
+    groupMembers.set(members([{ id: me.id, userName: 'Ich' }, anna, andererIch]));
+    detect();
+
+    const options = Array.from(el().querySelectorAll('ion-select-option')).map(o => o.textContent?.trim());
+    expect(options).toEqual(['Olga', 'Anna', `Ich (#${andererIch.id})`]);
+  });
+
+  it('gleichnamige Mitglieder: Request enthält weiterhin nur ID und Namen ohne Zusatz (DIV-124)', async () => {
+    const anna2 = aUser({ userName: 'Anna' });
+    groupMembers.set(members([{ id: me.id, userName: 'Ich' }, anna, anna2]));
+    detect();
+    const options = Array.from(el().querySelectorAll('ion-select-option')).map(o => o.textContent?.trim());
+    expect(options).toEqual(['Olga', `Anna (#${anna.id})`, `Anna (#${anna2.id})`]);
+    fillValid();
+    component.form.patchValue({ memberId: anna2.id });
+
+    await component.save();
+
+    expect(addSettlementPayment.calls.mostRecent().args[0].member).toEqual({ id: anna2.id, userName: 'Anna' });
+  });
+
   it('ohne Empfänger: Hinweis statt Formular, kein „Speichern“, Schließen über das X', () => {
     groupMembers.set(members([]));
     detect();
@@ -680,6 +703,8 @@ describe('SettlementSheetComponent – Edit-Modus (DIV-74)', () => {
   const me = aLoggedInUser({ id: 50, name: 'Ich' });
   const ben = aUser({ userName: 'Ben' });
   const cleo = aUser({ userName: 'Cleo' });
+  // gelöschter Nutzer: frische ID statt einer festen Zahl, die mit einer generierten ID (aUser) kollidieren kann
+  const geloeschtId = aUser({ userName: 'DELETED' }).id;
   const group = aGroup({ id: 7, name: 'WG', dateCreated: new Date('2025-01-01T12:00:00Z') });
   const key = (suffix: string) => `domains.spendings.overlay.settlementpayment.${suffix}`;
   const members = (list: { id: number; userName: string }[]): GroupMembers =>
@@ -804,21 +829,39 @@ describe('SettlementSheetComponent – Edit-Modus (DIV-74)', () => {
 
   // DIV-109: Saldo 0 bzw. Salden nicht geladen – der gelöschte Empfänger kommt nur aus dem Cart (Name „DELETED“)
   [
-    { fall: 'Saldo 0', balances: [{ userId: 99, userName: 'DELETED', sum: 0, diff: 0 }] },
+    { fall: 'Saldo 0', balances: [{ userId: geloeschtId, userName: 'DELETED', sum: 0, diff: 0 }] },
     { fall: 'Salden nicht ladbar', balances: null },
   ].forEach(({ fall, balances }) => {
     it(`Zahler: gelöschter bisheriger Empfänger (${fall}) steht als Label in der Auswahl, nicht als „DELETED“`, async () => {
-      create(alsZahler({ id: 99, userName: 'DELETED' }), [{ id: me.id, userName: 'Ich' }, ben], balances);
+      create(alsZahler({ id: geloeschtId, userName: 'DELETED' }), [{ id: me.id, userName: 'Ich' }, ben], balances);
       await fixture.whenStable();
       detect();
 
       expect(optionTexts()).toEqual(['Ben', 'global.user.deleted']);
-      expect(component.form.getRawValue().memberId).toBe(99);
+      expect(component.form.getRawValue().memberId).toBe(geloeschtId);
     });
   });
 
+  it('Zahler: bisheriger Empfänger nur über editRecipients (Salden nicht ladbar) und gleichnamiges Mitglied → beide mit „(#id)“ (DIV-124)', async () => {
+    const dora = aUser({ userName: 'Dora' });
+    const doraNeu = aUser({ userName: 'Dora' });
+    create(alsZahler(dora), [{ id: me.id, userName: 'Ich' }, ben, doraNeu], null);
+    await fixture.whenStable();
+    detect();
+
+    expect(optionTexts()).toEqual(['Ben', `Dora (#${doraNeu.id})`, `Dora (#${dora.id})`]);
+    expect(component.form.getRawValue().memberId).toBe(dora.id);
+  });
+
+  it('Empfänger: ehemaliger fester Zahler mit gleichem Namen wie ein Mitglied → Zahlertext mit „(#id)“ (DIV-124)', () => {
+    const benAlt = aUser({ userName: 'Ben' });
+    create({ ...alsEmpfaenger(), payer: benAlt });
+
+    expect(el().querySelector('.payer-name')?.textContent?.trim()).toBe(`Ben (#${benAlt.id})`);
+  });
+
   it('Empfänger: gelöschter Zahler als fester Text mit Label, nicht „DELETED“ (DIV-109)', () => {
-    create({ ...alsEmpfaenger(), payer: { id: 99, userName: 'DELETED' } });
+    create({ ...alsEmpfaenger(), payer: { id: geloeschtId, userName: 'DELETED' } });
 
     expect(el().querySelector('.payer-name')?.textContent?.trim()).toBe('global.user.deleted');
   });

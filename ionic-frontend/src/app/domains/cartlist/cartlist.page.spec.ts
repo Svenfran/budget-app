@@ -1396,7 +1396,7 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
         },
         { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
         { provide: StorageService, useValue: storageServiceFake() },
-        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: AlertService, useValue: alertServiceSpy() },
       ],
     });
@@ -1452,6 +1452,55 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
     expect(text('.spendings-filter__chip-label')).toBe(longName);
     expect(count()).toBe('1 Ausgabe');
     expect(sum()).toBe('7,25 €');
+  });
+
+  it('Schnellfilter auf gleichnamigen Ersteller: Chip mit „(#id)“, Zusatz bleibt bei langem Namen sichtbar (DIV-124)', () => {
+    const longName = 'Maximiliane Mustermann-Lüdenscheid von Hohenstein';
+    const maxi1 = aUser({ userName: longName });
+    const maxi2 = aUser({ userName: longName });
+    const baumarkt = aCart({ title: 'Baumarkt', amount: 7.25, userDto: maxi1, categoryDto: drogerie });
+    const kiosk = aCart({ title: 'Kiosk', amount: 2, userDto: maxi2, categoryDto: drogerie });
+    initCartList.set([...alle, baumarkt, kiosk]);
+    cartList.set(initCartList());
+
+    page.onFilterUser(kiosk);
+    render();
+
+    const chipEl = chip() as HTMLElement;
+    const name = chipEl.querySelector('.spendings-filter__chip-label') as HTMLElement;
+    const suffix = chipEl.querySelector('.spendings-filter__chip-suffix') as HTMLElement;
+    expect(name.textContent!.trim()).toBe(longName);
+    expect(suffix.textContent).toBe(` (#${maxi2.id})`);
+    expect(count()).toBe('1 Ausgabe');
+    // nur der Name wird gekürzt, der Zusatz liegt vollständig in der sichtbaren Chip-Fläche
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().left).toBeGreaterThanOrEqual(chipEl.getBoundingClientRect().left);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(chipEl.getBoundingClientRect().right);
+  });
+
+  it('Gruppenwechsel mit noch alter Mitgliederliste: keine Zusätze durch Mitglieder der alten Gruppe (DIV-124, F-010)', () => {
+    const groupService = TestBed.inject(GroupService);
+    const andereAnna = aUser({ userName: 'Anna' });
+    groupService.groupMembers.set({ id: 99, name: 'Alte Gruppe', ownerId: andereAnna.id, ownerName: 'Anna', members: [] });
+
+    page.onFilterUser(rossmann);
+    render();
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
+
+    // die Mitgliederliste der aktiven Gruppe trifft ein: jetzt gibt es dort eine zweite Anna
+    groupService.groupMembers.set({ id: 3, name: 'WG', ownerId: anna.id, ownerName: 'Anna', members: [andereAnna] });
+    render();
+    expect(text('.spendings-filter__chip-suffix')).toBe(`(#${anna.id})`);
+  });
+
+  it('Schnellfilter auf Ersteller ohne Namensgleichheit: Chip ohne Zusatz (DIV-124)', () => {
+    page.onFilterUser(rossmann);
+    render();
+
+    expect(text('.spendings-filter__chip-label')).toBe('Anna');
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
   });
 
   it('Sheet-Filter mit einem Kriterium: „Gesamt“, Chip „Filter aktiv“, Singular bei einer Ausgabe (AC 7, 9)', () => {

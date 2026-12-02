@@ -6,8 +6,10 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { UserDto } from 'src/app/model/user-dto';
-import { aCategory, aGroup } from 'src/testing/test-data';
-import { provideServiceTesting } from 'src/testing/test-providers';
+import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
+import { AuthService } from 'src/app/auth/auth.service';
+import { aCategory, aGroup, aLoggedInUser } from 'src/testing/test-data';
+import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { removeOverlays } from 'src/testing/overlay-cleanup';
 import { CartFilter } from '../model/cart-filter';
 import { DatePickerRef, FilterSheetComponent } from './filter-sheet.component';
@@ -62,10 +64,14 @@ describe('FilterSheetComponent (DIV-71)', () => {
       providers: [
         ...provideServiceTesting(),
         { provide: ModalController, useValue: modalCtrl },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: 1, name: 'Sven' })) },
         {
           provide: GroupService, useValue: {
             activeGroup: signal(group),
+            activeGroupId: signal(group.id),
             groupMembersWithOwner: signal([{ id: 1, userName: 'Sven' }, { id: 2, userName: 'Anna' }]),
+            groupMembers: signal<GroupMembers>({ id: group.id, name: 'WG', ownerId: 1, ownerName: 'Sven',
+              members: [{ id: 2, userName: 'Anna' }] }),
             getGroupMembers,
           },
         },
@@ -357,16 +363,39 @@ describe('FilterSheetComponent (DIV-71)', () => {
     expect(options(1)).toEqual([1, 2]);
   });
 
-  it('gleichnamige Ersteller sind zwei Optionen mit ihrer jeweiligen User-ID als Wert (DIV-124)', () => {
-    (TestBed.inject(GroupService).groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
-      .set([{ id: 1, userName: 'Anna' }, { id: 2, userName: 'Anna' }]);
+  it('gleichnamige Ersteller: zwei Optionen mit ihrer User-ID als Wert und „(#id)“ im Text (DIV-124)', () => {
+    const groupService = TestBed.inject(GroupService);
+    (groupService.groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
+      .set([{ id: 1, userName: 'Sven' }, { id: 2, userName: 'Anna' }, { id: 3, userName: 'Anna' }]);
+    (groupService.groupMembers as WritableSignal<GroupMembers>).set({ id: group.id, name: 'WG', ownerId: 1,
+      ownerName: 'Sven', members: [{ id: 2, userName: 'Anna' }, { id: 3, userName: 'Anna' }] });
     render();
 
     const ersteller = el().querySelectorAll('ion-select')[1];
-    const values = Array.from(ersteller.querySelectorAll('ion-select-option'))
-      .map(option => (option as HTMLIonSelectOptionElement).value);
+    const options = Array.from(ersteller.querySelectorAll('ion-select-option')) as HTMLIonSelectOptionElement[];
 
-    expect(values).toEqual([1, 2]);
+    expect(options.map(option => option.value)).toEqual([1, 2, 3]);
+    expect(options.map(option => option.textContent!.trim())).toEqual(['Sven', 'Anna (#2)', 'Anna (#3)']);
+  });
+
+  it('ohne Namensgleichheit: Optionstexte ohne Zusatz (DIV-124)', () => {
+    render();
+
+    const ersteller = el().querySelectorAll('ion-select')[1];
+    const texts = Array.from(ersteller.querySelectorAll('ion-select-option')).map(option => option.textContent!.trim());
+
+    expect(texts).toEqual(['Sven', 'Anna']);
+  });
+
+  it('Mitgliederliste einer anderen Gruppe zählt nicht für die Kollision (DIV-124, F-010)', () => {
+    const groupService = TestBed.inject(GroupService);
+    (groupService.groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
+      .set([{ id: 1, userName: 'Sven' }, { id: 4, userName: 'Sven' }]);
+    (groupService.groupMembers as WritableSignal<GroupMembers>).set({ id: 99, name: 'Andere', ownerId: 4,
+      ownerName: 'Sven', members: [] });
+    render();
+
+    expect(component.memberLabel({ id: 4, userName: 'Sven' })).toBe('Sven');
   });
 
   // Gerätetest 200 %: das schwebende Label von ion-select wurde abgeschnitten → Platzhalter + aria-label

@@ -7,7 +7,8 @@ import { User } from 'src/app/auth/user';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import { environment } from 'src/environments/environment';
-import { aLoggedInUser, REFERENCE_DATE } from 'src/testing/test-data';
+import { aGroup, aLoggedInUser, REFERENCE_DATE } from 'src/testing/test-data';
+import { Init } from 'src/app/constants/default-values';
 import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { UserprofileService } from './userprofile.service';
 
@@ -98,6 +99,50 @@ describe('UserprofileService', () => {
       req.flush({ id: 5, userName: 'Annika', userEmail: 'anna@example.com' });
 
       expect(auth.updateUserName).toHaveBeenCalledOnceWith('Annika');
+    });
+
+    describe('Mitglieder der aktiven Gruppe still nachladen (DIV-124, Labels gleichnamiger Personen)', () => {
+      const membersUrl = `${environment.apiBaseUrl}/api/groups/members/3`;
+      const alt = { id: 3, name: 'WG', ownerId: 5, ownerName: 'Anna', members: [{ id: 6, userName: 'Ben' }] };
+      const neu = { ...alt, ownerName: 'Annika' };
+
+      beforeEach(() => {
+        groups.activeGroup.set(aGroup({ id: 3, name: 'WG' }));
+        groups.groupMembers.set(alt);
+      });
+
+      it('lädt nach Erfolg die Mitgliederliste der aktiven Gruppe und übernimmt sie', () => {
+        service.changeUserName({ id: 5, userName: 'Annika' });
+        http.expectOne(`${api}/update-username`).flush({ id: 5, userName: 'Annika', userEmail: 'anna@example.com' });
+        http.expectOne(membersUrl).flush(neu);
+
+        expect(groups.groupMembers()).toEqual(neu);
+      });
+
+      it('ein Fehler beim Nachladen lässt die bisherige Mitgliederliste und zeigt keinen Hinweis', () => {
+        spyOn(console, 'warn');
+        service.changeUserName({ id: 5, userName: 'Annika' });
+        http.expectOne(`${api}/update-username`).flush({ id: 5, userName: 'Annika', userEmail: 'anna@example.com' });
+        http.expectOne(membersUrl).flush('Server error', serverError);
+
+        expect(groups.groupMembers()).toEqual(alt);
+        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      });
+
+      it('ohne aktive Gruppe (Platzhalter) kein Nachladen', () => {
+        groups.activeGroup.set(Init.DEFAULT_GROUP);
+        service.changeUserName({ id: 5, userName: 'Annika' });
+        http.expectOne(`${api}/update-username`).flush({ id: 5, userName: 'Annika', userEmail: 'anna@example.com' });
+
+        http.expectNone(req => req.url.includes('/api/groups/members/'));
+      });
+
+      it('bei einem Fehler der Namensänderung kein Nachladen', () => {
+        service.changeUserName({ id: 5, userName: 'Annika' });
+        http.expectOne(`${api}/update-username`).flush('Server error', serverError);
+
+        http.expectNone(membersUrl);
+      });
     });
 
     it('stößt nach dem Ändern das Neuladen von Übersicht und Ausgaben an', () => {

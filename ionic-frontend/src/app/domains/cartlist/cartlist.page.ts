@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, ElementRef, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
 import { CartService } from './service/cart.service';
 import { GroupService } from 'src/app/service/group.service';
 import { User } from 'src/app/auth/user';
@@ -20,6 +20,8 @@ import { settlementSheetModalOptions } from './settlement-sheet/settlement-sheet
 import { SettlementEditData, settlementEditData } from './settlement-sheet/settlement-form';
 import { AlertService } from 'src/app/service/alert.service';
 import { categoryLabel } from 'src/app/service/category-label';
+import { memberLabels, membersOfGroup, NamedUser } from 'src/app/service/member-label';
+import { userDisplayName } from '../overview/overview-display';
 import { Group } from 'src/app/model/group';
 import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
 import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
@@ -42,6 +44,27 @@ export class CartlistPage implements OnInit {
   /** Währung aller Beträge der Liste (DIV-77) */
   public currency = this.groupService.activeCurrency;
   public filterTerm = signal<string>('');
+  /** Ersteller des aktiven Schnellfilters (DIV-124), sonst `null`; liefert den Zusatz „(#id)“ im Chip. */
+  private readonly filterUserId = signal<number | null>(null);
+  /** Angemeldeter Nutzer mit dem Namen aus dem Profil (DIV-124: aktuellste Namensquelle für die Labels). */
+  private readonly me = signal<NamedUser | null>(null);
+  /**
+   * Unterscheidbare Ersteller (DIV-124): ich, die Mitgliederliste der aktiven Gruppe (nur wenn sie zu ihr gehört) und
+   * die Ersteller aller geladenen Carts (ungefiltert, damit ein Label beim Filtern gleich bleibt).
+   */
+  private readonly creatorLabels = computed(() => {
+    const me = this.me();
+    return memberLabels([
+      ...(me ? [me] : []),
+      ...membersOfGroup(this.groupService.groupMembers(), this.groupService.activeGroupId()),
+      ...this.initCartList().map(cart => cart.userDto),
+    ], name => userDisplayName(name, this.translate.instant('global.user.deleted')));
+  });
+  /** Zusatz „(#id)“ des Schnellfilters auf einen Ersteller bei Namensgleichheit, sonst leer (DIV-124). */
+  public readonly filterSuffix = computed(() => {
+    const userId = this.filterUserId();
+    return userId === null ? '' : this.creatorLabels().get(userId)?.suffix ?? '';
+  });
   public filterMode = signal<boolean>(false);
   public sum = this.cartService.sum;
   public count = this.cartService.count;
@@ -103,7 +126,10 @@ export class CartlistPage implements OnInit {
 
   ngOnInit() {
     this.authService.user.subscribe(user => {
-      if (user) this.user = user;
+      if (user) {
+        this.user = user;
+        this.me.set({ id: user.id, userName: user.name });
+      }
     })
     this.observeScrollHostSize();
   }
@@ -205,6 +231,7 @@ export class CartlistPage implements OnInit {
   resetFilterParams() {
     this.filterMode.set(false);
     this.filterTerm.set("");
+    this.filterUserId.set(null);
     this.cartFilter = {};
     this.cartVisible = false;
   }
@@ -333,7 +360,9 @@ export class CartlistPage implements OnInit {
    * nicht eindeutig), der Chip zeigt den Namen.
    */
   onFilterUser(cart: Cart) {
+    const wasActive = this.filterMode();
     this.onFilter({ userId: [cart.userDto.id] }, cart.userDto.userName);
+    if (!wasActive) this.filterUserId.set(cart.userDto.id);
   }
 
   /**
@@ -438,6 +467,7 @@ export class CartlistPage implements OnInit {
     // Zeitraum nach Kalendertag, wie die Liste ihn anzeigt (purchaseDayOf), beide Grenzen einschließlich – siehe
     // applyCartFilter. Ein Vergleich mit Uhrzeit schloss Carts am Enddatum aus („bis“ war lokale Mitternacht).
     this.filterTerm.set('');
+    this.filterUserId.set(null);
     // Merken, damit der Filter nach jeder erfolgreichen Änderung neu angewendet werden kann (DIV-74)
     this.cartFilter = cartFilter;
     this.cartList.set(applyCartFilter(this.initCartList(), cartFilter));

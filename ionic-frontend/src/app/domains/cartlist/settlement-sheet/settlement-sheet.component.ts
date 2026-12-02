@@ -15,6 +15,8 @@ import { TranslateService } from '@ngx-translate/core';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
 import { SpendingsOverviewUserDto } from 'src/app/domains/overview/model/spendings-overview-user-dto';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
+import { userDisplayName } from 'src/app/domains/overview/overview-display';
+import { labelTextFor, memberLabels, membersOfGroup } from 'src/app/service/member-label';
 import {
   AMOUNT_VALIDATORS, displayParty, editRecipients, formerSettlementParties, isDaySelectable, SettlementDirection,
   SettlementEditData, SettlementFormValue, SettlementParty, settlementRecipients, toSettlementPaymentDto,
@@ -94,9 +96,23 @@ export class SettlementSheetComponent implements OnInit {
   readonly selectableRecipients = computed(() => this.settlement
     ? editRecipients(this.recipients(), this.settlement.receiver, this.deletedLabel())
     : this.recipients());
-  /** Fester Zahlertext im Edit-Modus des Empfängers: gelöschter Zahler als Label, nicht `DELETED` (DIV-109). */
+  /**
+   * Unterscheidbare Namen (DIV-124): gleichnamige Personen mit „(#id)“. Personen in der Reihenfolge der Aktualität –
+   * ich (Profilname), Mitgliederliste dieser Gruppe, wählbare Gegenparteien (inkl. ehemalige und im Edit-Modus der
+   * bisherige Empfänger), beide Parteien der bearbeiteten Zahlung (auch ein ehemaliger Zahler).
+   */
+  readonly labels = computed(() => {
+    const userId = this.userId();
+    return memberLabels([
+      ...(userId !== undefined ? [{ id: userId, userName: this.userName() }] : []),
+      ...membersOfGroup(this.groupService.groupMembers(), this.group.id),
+      ...this.selectableRecipients(),
+      ...(this.settlement ? [this.settlement.payer, this.settlement.receiver] : []),
+    ], name => userDisplayName(name, this.deletedLabel()));
+  });
+  /** Fester Zahlertext im Edit-Modus des Empfängers: gelöschter Zahler als Label, nicht `DELETED` (DIV-109, DIV-124). */
   readonly payerDisplayName = computed(() =>
-    this.settlement ? displayParty(this.settlement.payer, this.deletedLabel()).userName : '');
+    this.settlement ? labelTextFor(this.labels(), displayParty(this.settlement.payer, this.deletedLabel())) : '');
   private destroyed = false;
   private readonly currencyPipe = new ScientificCurrencyPipe();
   /** Antwort noch gültig? Im Edit-Modus beim Öffnen festgehalten (aktive Gruppe und Anmelde-Sitzung). */
@@ -179,15 +195,16 @@ export class SettlementSheetComponent implements OnInit {
 
   /**
    * Text einer Option: aktuelle Mitglieder nur mit Namen; ehemalige mit „(ehemalig)“ (gelöschte heißen schon so) und
-   * offenem Saldo in der Gruppenwährung (DIV-109).
+   * offenem Saldo in der Gruppenwährung (DIV-109). Gleichnamige Personen mit „(#id)“ direkt hinter dem Namen (DIV-124).
    */
   partyLabel(party: SettlementParty): string {
-    if (!party.former) return party.userName;
+    const name = labelTextFor(this.labels(), party);
+    if (!party.former) return name;
     const marker = party.deleted ? '' : ` (${this.translate.instant('domains.spendings.overlay.settlementpayment.former_member')})`;
     const balance = party.balance === undefined
       ? ''
       : ` · ${this.currencyPipe.transform(party.balance, this.currencyCode())}`;
-    return `${party.userName}${marker}${balance}`;
+    return `${name}${marker}${balance}`;
   }
 
   get amount() { return this.form.controls.amount; }

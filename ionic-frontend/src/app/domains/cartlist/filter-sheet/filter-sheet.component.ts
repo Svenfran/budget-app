@@ -1,12 +1,17 @@
-import { Component, Input, OnInit, signal } from '@angular/core';
+import { Component, computed, Input, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup } from '@angular/forms';
 import { IonDatetime, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { take } from 'rxjs';
+import { AuthService } from 'src/app/auth/auth.service';
+import { userDisplayName } from 'src/app/domains/overview/overview-display';
+import { UserDto } from 'src/app/model/user-dto';
 import { CategoryDto } from 'src/app/model/category-dto';
 import { categoryLabel } from 'src/app/service/category-label';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { LanguageService } from 'src/app/service/language.service';
+import { labelTextFor, memberLabels, membersOfGroup } from 'src/app/service/member-label';
 import { CartFilter } from '../model/cart-filter';
 import { formatDisplayDate, isoDayOf, toIsoDay } from '../iso-day';
 import { CartFilterFormValue, dateRangeValidator, toCartFilter, toFormValue } from './cart-filter-form';
@@ -48,6 +53,19 @@ export class FilterSheetComponent implements OnInit {
 
   categoryList = this.categoryService.categories;
   members = this.groupService.groupMembersWithOwner;
+  /** Angemeldeter Nutzer mit dem Namen aus dem Profil (nach eigener Namensänderung sofort aktuell, DIV-124). */
+  private readonly me = signal<UserDto | null>(null);
+  /**
+   * Unterscheidbare Ersteller (DIV-124): gleichnamige Personen mit „(#id)“. Ich zuerst, dann die Mitgliederliste – nur
+   * wenn sie zur aktiven Gruppe gehört.
+   */
+  private readonly memberLabels = computed(() => {
+    const me = this.me();
+    return memberLabels([
+      ...(me ? [me] : []),
+      ...membersOfGroup(this.groupService.groupMembers(), this.groupService.activeGroupId()),
+    ], name => userDisplayName(name, this.translate.instant('global.user.deleted')));
+  });
   currentLang = this.langService.currentLang;
   openPicker = signal<DateField | null>(null);
 
@@ -65,8 +83,14 @@ export class FilterSheetComponent implements OnInit {
     private categoryService: CategoryService,
     private groupService: GroupService,
     private langService: LanguageService,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private authService: AuthService
   ) {}
+
+  /** Text einer Ersteller-Option; der Wert bleibt die User-ID (DIV-124). */
+  memberLabel(member: UserDto): string {
+    return labelTextFor(this.memberLabels(), member);
+  }
 
   /** Anzeigename in der Kategorie-Auswahl: die Settlement-Kategorie in der App-Sprache (DIV-74); Wert bleibt der Name. */
   label(category: CategoryDto): string {
@@ -74,6 +98,7 @@ export class FilterSheetComponent implements OnInit {
   }
 
   ngOnInit() {
+    this.authService.user.pipe(take(1)).subscribe(user => this.me.set(user ? { id: user.id, userName: user.name } : null));
     this.form.setValue(toFormValue(this.cartFilter));
     // Auswahllisten aktuell halten (Kategorien sind nicht live synchronisiert), wie bisher beim Öffnen
     const group = this.groupService.activeGroup();

@@ -191,6 +191,12 @@
     white-space: nowrap;
 }
 
+/* Zusatz „(#id)“ gleichnamiger Ersteller (DIV-124): nie gekürzt, nur der Name davor */
+.spendings-filter__chip-suffix {
+    flex: none;
+    white-space: pre;
+}
+
 .spendings-filter__chip-remove {
     @extend %touch-target-44;
     display: flex;
