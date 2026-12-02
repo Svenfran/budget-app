@@ -134,14 +134,14 @@
                   <p *ngIf="isDescriptionVisible(i)" class="ion-text-wrap description">{{cart.description}}</p>
                   <div class="cart-details">
                     <div class="cart-repeat">
-                      <ion-text *ngIf="cart.userDto.userName !== user?.name && cart.deleted === false" (click)="onFilter('user', cart.userDto.userName)" color="medium" class="cart-user">
+                      <ion-text *ngIf="cart.userDto.id !== user?.id && cart.deleted === false" (click)="onFilterUser(cart)" color="medium" class="cart-user">
                         {{ cart.userDto.userName }}
                       </ion-text>
-                      <ion-text *ngIf="cart.userDto.userName === user?.name && cart.deleted === false" (click)="onFilter('user', cart.userDto.userName)" color="primary" class="cart-user">
+                      <ion-text *ngIf="cart.userDto.id === user?.id && cart.deleted === false" (click)="onFilterUser(cart)" color="primary" class="cart-user">
                         <strong>{{ cart.userDto.userName }}</strong>
                       </ion-text>
                       <ion-icon *ngIf="cart.recurrenceType !== 'NONE' && cart.hasActiveTemplate === true && cart.deleted === false" name="repeat" slot="icon-only" color="medium" title="wiederkehrend"></ion-icon>
-                      <ion-text *ngIf="cart.deleted === true" (click)="onFilter('user', cart.userDto.userName)" color="medium" class="cart-user">
+                      <ion-text *ngIf="cart.deleted === true" (click)="onFilterUser(cart)" color="medium" class="cart-user">
                         <em>{{ cart.userDto.userName.includes('DELETED') ? ('global.user.deleted' | translate) : cart.userDto.userName + getTranslationKey() }}</em>
                       </ion-text>
                     </div>
@@ -151,7 +151,7 @@
                   </div>
                 </ion-label>
               </ion-item>
-              <ion-item-options *ngIf="cart.userDto.userName === user?.name">
+              <ion-item-options *ngIf="cart.userDto.id === user?.id">
                 <ion-item-option *ngIf="!cart.settlementId" (click)="duplicateCart(cart, slidingItem)"
                     color="secondary" [attr.aria-label]="'domains.spendings.duplicate' | translate">
                   <ion-icon name="copy-outline" slot="icon-only"></ion-icon>

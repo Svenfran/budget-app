@@ -1,10 +1,11 @@
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { IonicModule, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
+import { UserDto } from 'src/app/model/user-dto';
 import { aCategory, aGroup } from 'src/testing/test-data';
 import { provideServiceTesting } from 'src/testing/test-providers';
 import { removeOverlays } from 'src/testing/overlay-cleanup';
@@ -21,7 +22,7 @@ describe('FilterSheetComponent (DIV-71)', () => {
   const MODAL_ID = 'filter-sheet-42';
   const group = aGroup({ id: 7, name: 'WG' });
   const noCriteria: CartFilter = {
-    title: null, description: null, category: null, startDate: null, endDate: null, userName: null,
+    title: null, description: null, category: null, startDate: null, endDate: null, userId: null,
   };
   const key = (suffix: string) => `domains.spendings.overlay.filter.${suffix}`;
 
@@ -84,12 +85,12 @@ describe('FilterSheetComponent (DIV-71)', () => {
 
   it('belegt das Formular mit dem angewendeten Filter vor und zeigt die Datumswerte (AC 3)', () => {
     render({
-      title: 'Edeka', description: 'Woche', category: ['Drogerie'], userName: ['Anna'],
+      title: 'Edeka', description: 'Woche', category: ['Drogerie'], userId: [2],
       startDate: new Date(2025, 5, 1), endDate: new Date(2025, 5, 30),
     });
 
     expect(component.form.getRawValue()).toEqual({
-      title: 'Edeka', description: 'Woche', categories: ['Drogerie'], members: ['Anna'],
+      title: 'Edeka', description: 'Woche', categories: ['Drogerie'], members: [2],
       startDate: '2025-06-01', endDate: '2025-06-30',
     });
     expect(dateItem('startDate').textContent).toContain('01.06.2025');
@@ -163,15 +164,15 @@ describe('FilterSheetComponent (DIV-71)', () => {
   });
 
   it('verändert den übergebenen (angewendeten) Filter nicht', () => {
-    const applied: CartFilter = { title: 'Edeka', category: ['Drogerie'], userName: ['Anna'], startDate: new Date(2025, 5, 1) };
+    const applied: CartFilter = { title: 'Edeka', category: ['Drogerie'], userId: [2], startDate: new Date(2025, 5, 1) };
     render(applied);
 
     component.form.controls.categories.value!.push('Lebensmittel');
-    component.form.patchValue({ title: 'Rossmann', members: ['Sven'] });
+    component.form.patchValue({ title: 'Rossmann', members: [1] });
     click(button('btn-reset'));
     click(button('btn-apply'));
 
-    expect(applied).toEqual({ title: 'Edeka', category: ['Drogerie'], userName: ['Anna'], startDate: new Date(2025, 5, 1) });
+    expect(applied).toEqual({ title: 'Edeka', category: ['Drogerie'], userId: [2], startDate: new Date(2025, 5, 1) });
   });
 
   describe('ungültiger Datumsbereich (AC 9)', () => {
@@ -353,7 +354,19 @@ describe('FilterSheetComponent (DIV-71)', () => {
     expect((selects[0] as HTMLIonSelectElement).multiple).toBeTrue();
     expect(options(0)).toEqual(['Lebensmittel', 'Drogerie']);
     expect((selects[1] as HTMLIonSelectElement).multiple).toBeTrue();
-    expect(options(1)).toEqual(['Sven', 'Anna']);
+    expect(options(1)).toEqual([1, 2]);
+  });
+
+  it('gleichnamige Ersteller sind zwei Optionen mit ihrer jeweiligen User-ID als Wert (DIV-124)', () => {
+    (TestBed.inject(GroupService).groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
+      .set([{ id: 1, userName: 'Anna' }, { id: 2, userName: 'Anna' }]);
+    render();
+
+    const ersteller = el().querySelectorAll('ion-select')[1];
+    const values = Array.from(ersteller.querySelectorAll('ion-select-option'))
+      .map(option => (option as HTMLIonSelectOptionElement).value);
+
+    expect(values).toEqual([1, 2]);
   });
 
   // Gerätetest 200 %: das schwebende Label von ion-select wurde abgeschnitten → Platzhalter + aria-label

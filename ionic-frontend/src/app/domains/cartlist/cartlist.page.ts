@@ -325,21 +325,27 @@ export class CartlistPage implements OnInit {
 
   /** Schnellfilter per Tipp auf die Kategorie eines Einkaufs: Chip mit dem Anzeigenamen der Kategorie (DIV-74). */
   onFilterCategory(cart: Cart) {
-    this.onFilter('category', cart.categoryDto.name, categoryLabel(cart.categoryDto, key => this.translate.instant(key)));
+    this.onFilter({ category: [cart.categoryDto.name] }, categoryLabel(cart.categoryDto, key => this.translate.instant(key)));
   }
 
   /**
-   * Schnellfilter per Tipp auf Ersteller oder Kategorie. Gefiltert wird über den gespeicherten Wert; `label` ist nur die
-   * Anzeige im Chip (DIV-74: die Settlement-Kategorie in der App-Sprache).
+   * Schnellfilter per Tipp auf den Ersteller eines Einkaufs: gefiltert wird über die User-ID (DIV-124: Anzeigenamen sind
+   * nicht eindeutig), der Chip zeigt den Namen.
    */
-  onFilter(action: string, filterTerm: string, label: string = filterTerm) {
+  onFilterUser(cart: Cart) {
+    this.onFilter({ userId: [cart.userDto.id] }, cart.userDto.userName);
+  }
+
+  /**
+   * Schnellfilter mit genau einem Kriterium (Ersteller oder Kategorie); erneuter Tipp hebt ihn auf. Gefiltert wird über
+   * den gespeicherten Wert; `label` ist nur die Anzeige im Chip (DIV-74: die Settlement-Kategorie in der App-Sprache).
+   */
+  onFilter(filter: CartFilter, label: string) {
     this.cartFilter = {};
     if (!this.filterMode()) {
       this.filterMode.set(true);
-      this.cartList.update(carts => carts.filter(cart =>
-        action === "user" ? cart.userDto.userName === filterTerm : cart.categoryDto.name === filterTerm)
-      );
-      action === "user" ? this.cartFilter.userName = [filterTerm] : this.cartFilter.category = [filterTerm];
+      this.cartList.update(carts => applyCartFilter(carts, filter));
+      this.cartFilter = filter;
       this.filterTerm.set(label);
     } else {
       // this.cartService.getCartListByGroupId(this.activeGroup);
@@ -408,7 +414,7 @@ export class CartlistPage implements OnInit {
     const draft: CartFilter = {
       ...this.cartFilter,
       category: this.cartFilter.category?.slice(),
-      userName: this.cartFilter.userName?.slice(),
+      userId: this.cartFilter.userId?.slice(),
     };
     const modal = await this.modalCtrl.create(filterSheetModalOptions(draft));
 

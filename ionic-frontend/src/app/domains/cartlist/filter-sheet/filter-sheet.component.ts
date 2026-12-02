@@ -55,7 +55,7 @@ export class FilterSheetComponent implements OnInit {
     title: new FormControl<string | null>(null),
     description: new FormControl<string | null>(null),
     categories: new FormControl<string[] | null>(null),
-    members: new FormControl<string[] | null>(null),
+    members: new FormControl<number[] | null>(null),
     startDate: new FormControl<string | null>(null),
     endDate: new FormControl<string | null>(null),
   }, { validators: dateRangeValidator });

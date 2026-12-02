@@ -11,7 +11,8 @@ export interface CartFilterFormValue {
   title: string | null;
   description: string | null;
   categories: string[] | null;
-  members: string[] | null;
+  /** User-IDs der gewählten Ersteller (DIV-124: Namen sind nicht eindeutig). */
+  members: number[] | null;
   startDate: string | null;
   endDate: string | null;
 }
@@ -22,7 +23,7 @@ export function toFormValue(filter: CartFilter): CartFilterFormValue {
     title: filter.title ?? null,
     description: filter.description ?? null,
     categories: filter.category ? [...filter.category] : null,
-    members: filter.userName ? [...filter.userName] : null,
+    members: filter.userId ? [...filter.userId] : null,
     startDate: filter.startDate ? toIsoDay(filter.startDate) : null,
     endDate: filter.endDate ? toIsoDay(filter.endDate) : null,
   };
@@ -40,7 +41,7 @@ export function toCartFilter(value: CartFilterFormValue): CartFilter {
     category: nonEmptyOrNull(value.categories),
     startDate: value.startDate ? fromIsoDay(value.startDate) : null,
     endDate: value.endDate ? fromIsoDay(value.endDate) : null,
-    userName: nonEmptyOrNull(value.members),
+    userId: nonEmptyOrNull(value.members),
   };
 }
 
@@ -73,13 +74,14 @@ function trimmedOrNull(text: string | null): string | null {
   return trimmed ? trimmed : null;
 }
 
-function nonEmptyOrNull(values: string[] | null): string[] | null {
+function nonEmptyOrNull<T>(values: T[] | null): T[] | null {
   return values && values.length > 0 ? [...values] : null;
 }
 
 /**
  * Wendet einen Ausgabenfilter auf die vollständige Liste an (DIV-71; seit DIV-74 auch nach jeder erfolgreichen Änderung):
- * Titel und Beschreibung als Teilstring ohne Groß-/Kleinschreibung, Kategorien und Ersteller exakt nach Name, Zeitraum
+ * Titel und Beschreibung als Teilstring ohne Groß-/Kleinschreibung, Kategorien exakt nach Name, Ersteller nach User-ID
+ * (DIV-124: Anzeigenamen sind nicht eindeutig), Zeitraum
  * nach Kalendertag wie in der Liste (beide Grenzen einschließlich). Leere Kriterien filtern nicht.
  */
 export function applyCartFilter(carts: Cart[], cartFilter: CartFilter): Cart[] {
@@ -89,7 +91,7 @@ export function applyCartFilter(carts: Cart[], cartFilter: CartFilter): Cart[] {
     (cartFilter.title ? cart.title?.toLowerCase().includes(cartFilter.title.toLowerCase()) : true) &&
     (cartFilter.description ? cart.description?.toLowerCase().includes(cartFilter.description.toLowerCase()) : true) &&
     (cartFilter.category && cartFilter.category.length > 0 ? cartFilter.category.includes(cart.categoryDto.name) : true) &&
-    (cartFilter.userName && cartFilter.userName.length > 0 ? cartFilter.userName.includes(cart.userDto.userName) : true) &&
+    (cartFilter.userId && cartFilter.userId.length > 0 ? cartFilter.userId.includes(cart.userDto.id) : true) &&
     (startDay ? purchaseDayOf(cart.datePurchased) >= startDay : true) &&
     (endDay ? purchaseDayOf(cart.datePurchased) <= endDay : true)
   );

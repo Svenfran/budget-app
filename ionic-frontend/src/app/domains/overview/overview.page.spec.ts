@@ -315,6 +315,21 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     expect(page.viewState).toBe('content');
   });
 
+  it('Eigen-Hervorhebung über die User-ID: gleichnamiges anderes Mitglied wird nicht hervorgehoben (DIV-124)', () => {
+    const users = [
+      { userId: 7, userName: 'Anna', sum: 30, diff: 10 },
+      { userId: 8, userName: 'Anna', sum: 10, diff: -10 },
+    ];
+    const withUsers = { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 40, spendingsTotalUser: users } };
+    answer(1, withUsers, monthly([6], [2025]));
+
+    const rows = Array.from(root().querySelectorAll('.member-row:not(.column-header)'));
+    const own = rows.map(row => row.classList.contains('own'));
+
+    expect(rows.length).toBe(2);
+    expect(own).toEqual([true, false]);
+  });
+
   it('Teilfehler: nur das Segment der fehlgeschlagenen Anfrage zeigt den Fehler', () => {
     http.expectOne(yearlyUrl(1)).flush(yearly([2025]));
     http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);

@@ -181,7 +181,7 @@
 <ng-template #memberRow let-userSpendings>
   <div class="member-row"
        [class.inactive]="isDeletedUser(userSpendings.userName)"
-       [class.own]="!isDeletedUser(userSpendings.userName) && userSpendings.userName === user?.name"
+       [class.own]="!isDeletedUser(userSpendings.userName) && userSpendings.userId === user?.id"
        [class.single]="isSingleMember">
     <span class="avatar" aria-hidden="true">
       <ion-icon *ngIf="isDeletedMarker(userSpendings.userName); else initials" name="person-outline"></ion-icon>
