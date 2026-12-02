@@ -28,6 +28,7 @@ class Fixtures {
     @Autowired ShoppingListRepository shoppingListRepository
     @Autowired ShoppingItemRepository shoppingItemRepository
     @Autowired ShoppingPurchaseRepository shoppingPurchaseRepository
+    @Autowired GroupInvitationRepository groupInvitationRepository
 
     User user(Map overrides = [:]) {
         userRepository.save(TestData.user(overrides))
@@ -67,6 +68,15 @@ class Fixtures {
      */
     GroupMembershipHistory membership(Map overrides = [:], GroupScenario scenario, User user) {
         membershipRepository.save(TestData.membership([userId: user.id, groupId: scenario.group.id] + overrides))
+    }
+
+    /**
+     * Gruppeneinladung (DIV-125) mit Platzhalter-Hash und -Ciphertext (siehe TestData.groupInvitation), Ersteller ist
+     * der Owner. Für Einladungen mit echtem Code den GroupInvitationService verwenden.
+     */
+    GroupInvitation groupInvitation(Map overrides = [:], GroupScenario scenario) {
+        groupInvitationRepository.save(TestData.groupInvitation(
+                [groupId: scenario.group.id, createdByUserId: scenario.owner.id] + overrides))
     }
 
     Category category(Map overrides = [:], GroupScenario scenario) {

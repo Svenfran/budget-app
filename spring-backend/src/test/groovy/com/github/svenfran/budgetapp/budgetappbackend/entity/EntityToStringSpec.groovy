@@ -1,5 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.entity
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SessionRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import spock.lang.Specification
@@ -138,6 +139,21 @@ class EntityToStringSpec extends Specification {
         categoryText == "Category{id=20, name='Lebensmittel', settlement=false, groupId=10}"
         listText == "ShoppingList{id=40, name='Wocheneinkauf', dateCreated=null, lastUpdate=null, sortOrder=0, itemOrderRevision=0, groupId=10}"
         itemText == "ShoppingItem{id=50, name='Milch', isCompleted=true, dateCreated=null, lastUpdate=null, sortOrder=0, shoppingListId=40}"
+    }
+
+    def "toString einer Gruppeneinladung enthält weder Hash noch verschlüsselten Code"() {
+        given: "DIV-125"
+        def einladung = TestData.groupInvitation(id: 70L, groupId: 10L, createdByUserId: 1L, codeHash: 'cd' * 32,
+                codeEncrypted: 'geheim-verschluesselt', revokeReason: InvitationRevokeReason.REVOKED)
+
+        when:
+        def text = einladung.toString()
+
+        then:
+        text.startsWith('GroupInvitation{id=70, groupId=10, createdByUserId=1, ')
+        text.endsWith(', revokeReason=REVOKED}')
+        !text.contains('cdcd')
+        !text.contains('geheim-verschluesselt')
     }
 
     def "toString von Session und Refresh Token enthält weder Hash noch Geräte-ID, Beziehungen nur als ID"() {

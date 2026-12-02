@@ -1,0 +1,53 @@
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!-- DIV-125: Einladungscodes für Gruppen. Zeilen werden nicht überschrieben, sondern beendet (revoked_at +
+         revoke_reason); höchstens eine nicht beendete Einladung je Gruppe (partieller Unique-Index). Der Code steht nur
+         als HMAC-SHA256-Hex in code_hash (Lookup) und AES-256-GCM-verschlüsselt in code_encrypted (Wiederanzeige für den
+         Admin). created_by_user_id hat bewusst keinen Fremdschlüssel: Eine FK-Prüfung beim Erstellen würde unter der
+         Gruppensperre FOR KEY SHARE auf den Owner nehmen und mit der Kontolöschung (Nutzer → Gruppe) einen Sperrzyklus
+         bilden; Nutzer werden nur anonymisiert, nie gelöscht. Gruppenlöschungen löschen die Zeilen explizit, die
+         Cascade ist nur Absicherung. Zeiten in UTC. Rein additiv. -->
+    <changeSet author="sven" id="20261202120000-1">
+        <createTable tableName="group_invitation">
+            <column autoIncrement="true" name="id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="group_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_group_invitation_group"
+                             referencedTableName="group_details" referencedColumnNames="id"
+                             deleteCascade="true"/>
+            </column>
+            <column name="code_hash" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_group_invitation_code_hash"/>
+            </column>
+            <column name="code_encrypted" type="VARCHAR(128)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by_user_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="revoked_at" type="TIMESTAMP"/>
+            <column name="revoke_reason" type="VARCHAR(20)"/>
+        </createTable>
+        <createIndex tableName="group_invitation" indexName="idx_group_invitation_expires_at">
+            <column name="expires_at"/>
+        </createIndex>
+        <!-- Liquibase 4.9 kennt bei createIndex keine WHERE-Klausel -->
+        <sql>CREATE UNIQUE INDEX uq_group_invitation_open_per_group ON group_invitation (group_id) WHERE revoked_at IS NULL</sql>
+        <rollback>
+            <sql>DROP INDEX IF EXISTS uq_group_invitation_open_per_group</sql>
+            <dropTable tableName="group_invitation"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
