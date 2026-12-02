@@ -1,7 +1,9 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.helper.GroupInvitationCodes
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupInvitationRepository
@@ -282,6 +284,69 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         kaputt.revokeReason == InvitationRevokeReason.REPLACED
         offen.id != kaputtId
         codes.decrypt(groupId, offen.codeEncrypted) == neu.invitation().code.replace('-', '')
+    }
+
+    // ----- Vorschau (Phase 4) -----
+
+    def "Vorschau liefert Name, Owner-Name, Währung, Mitgliederzahl und Ablauf; alreadyMember für #rolle: #erwartet"() {
+        given:
+        def anna = fixtures.user(name: 'Montse')
+        def ben = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(owner: anna, members: [ben])
+        wg.group.name = 'Urlaub Norwegen'
+        flushAndClear()
+        loginAs(anna)
+        def code = groupInvitationService.createInvitation(wg.group.id).invitation().code.replace('-', '')
+        flushAndClear()
+        def nutzer = [Owner: anna, Mitglied: ben, Fremder: fremd][rolle]
+        LOG.info('Szenario: Gruppe {} "Urlaub Norwegen" (EUR), Owner {} "Montse", Mitglied {}, Fremder {}; Vorschau als {}',
+                wg.group.id, anna.id, ben.id, fremd.id, rolle)
+
+        when:
+        def vorschau = groupInvitationService.preview(code, nutzer.id)
+        LOG.info('preview als {} -> Gruppe {}, Owner {}, {}, {} Mitglieder, läuft ab {}, alreadyMember {}', rolle,
+                vorschau.groupName, vorschau.ownerName, vorschau.currencyCode, vorschau.memberCount, vorschau.expiresAt,
+                vorschau.alreadyMember)
+
+        then:
+        vorschau.groupName == 'Urlaub Norwegen'
+        vorschau.ownerName == 'Montse'
+        vorschau.currencyCode == 'EUR'
+        vorschau.memberCount == 2
+        vorschau.expiresAt == START.plusDays(7).toInstant(ZoneOffset.UTC)
+        vorschau.alreadyMember == erwartet
+
+        where:
+        rolle      || erwartet
+        'Owner'    || true
+        'Mitglied' || true
+        'Fremder'  || false
+    }
+
+    def "Vorschau mit #fall ergibt #exception.simpleName"() {
+        given:
+        def wg = fixtures.group()
+        def fremd = fixtures.user()
+        loginAs(wg.owner)
+        def code = groupInvitationService.createInvitation(wg.group.id).invitation().code.replace('-', '')
+        flushAndClear()
+        vorbereitung(groupInvitationService, testClock, wg.group.id)
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {} mit Einladung, Fall: {}', wg.group.id, fall)
+
+        when:
+        LOG.info('preview als Fremder {}, erwartet {}', fremd.id, exception.simpleName)
+        groupInvitationService.preview(fall == 'unbekanntem Code' ? 'ZZZZZZZZ' : code, fremd.id)
+
+        then:
+        thrown(exception)
+
+        where:
+        fall                      | vorbereitung                                                            || exception
+        'unbekanntem Code'        | { s, c, id -> }                                                         || InvalidGroupInvitationException
+        'abgelaufener Einladung'  | { s, c, id -> c.advance(Duration.ofDays(7)) }                           || GroupInvitationExpiredException
+        'widerrufener Einladung'  | { s, c, id -> s.revokeInvitation(id) }                                  || GroupInvitationExpiredException
     }
 
     /** Macht den Ciphertext der offenen Einladung unbrauchbar (wie nach einer Secret-Rotation) und liefert ihre ID. */

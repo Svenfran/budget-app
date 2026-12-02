@@ -5,6 +5,8 @@ import spock.lang.Specification
 
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.ACCOUNT
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.ACCOUNT_IP
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.INVITE_ACCOUNT
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.INVITE_IP
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.IP
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_CONF_ACCOUNT
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope.RESET_CONF_IP
@@ -39,8 +41,42 @@ class LoginAttemptKeysSpec extends Specification {
         def hashes = LoginAttemptScope.values().collect { keys.keyHash(it, EMAIL, IPV4) }
 
         then:
-        LoginAttemptScope.values().length == 7
-        hashes.toSet().size() == 7
+        LoginAttemptScope.values().length == 9
+        hashes.toSet().size() == 9
+    }
+
+    // ----- Einladungs-Rate-Limit (DIV-125): Account = User-ID -----
+
+    def "Einladungs-Schlüssel: INVITE_ACCOUNT hängt nur von der User-ID ab, INVITE_IP nur von der IP"() {
+        expect:
+        keys.inviteKeyHash(INVITE_ACCOUNT, 42L, IPV4) == keys.inviteKeyHash(INVITE_ACCOUNT, 42L, '198.51.100.9')
+        keys.inviteKeyHash(INVITE_ACCOUNT, 42L, IPV4) != keys.inviteKeyHash(INVITE_ACCOUNT, 43L, IPV4)
+        keys.inviteKeyHash(INVITE_IP, 42L, IPV4) == keys.inviteKeyHash(INVITE_IP, 43L, IPV4)
+        keys.inviteKeyHash(INVITE_IP, 42L, IPV4) != keys.inviteKeyHash(INVITE_IP, 42L, '198.51.100.9')
+        keys.inviteKeyHash(INVITE_IP, 42L, '2001:db8:1:2::1') == keys.inviteKeyHash(INVITE_IP, 42L, '2001:db8:1:2::2')
+        keys.inviteKeyHash(INVITE_ACCOUNT, 42L, IPV4) ==~ /[0-9a-f]{64}/
+    }
+
+    def "Einladungs-Schlüssel unterscheiden sich von allen Schlüsseln der übrigen Scopes (Domänentrennung)"() {
+        when: 'auch gegen den Fall, dass ein Account-Wert zufällig wie "uid:42" aussieht'
+        def invite = [keys.inviteKeyHash(INVITE_ACCOUNT, 42L, IPV4), keys.inviteKeyHash(INVITE_IP, 42L, IPV4)]
+        def andere = LoginAttemptScope.values().findAll { !(it in [INVITE_ACCOUNT, INVITE_IP]) }
+                .collectMany { [keys.keyHash(it, EMAIL, IPV4), keys.keyHash(it, 'uid:42', IPV4)] }
+
+        then:
+        invite.toSet().size() == 2
+        invite.every { !andere.contains(it) }
+    }
+
+    def "inviteKeyHash lehnt andere Scopes ab (#scope)"() {
+        when:
+        keys.inviteKeyHash(scope, 42L, IPV4)
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        scope << LoginAttemptScope.values().findAll { !(it in [INVITE_ACCOUNT, INVITE_IP]) }
     }
 
     def "Reset-Scopes nutzen die Werte von ACCOUNT bzw. IP (Schreibweise der E-Mail egal, IP-Wert ohne E-Mail)"() {

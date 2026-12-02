@@ -2,10 +2,13 @@ package com.github.svenfran.budgetapp.budgetappbackend.service;
 
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.Group;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.GroupInvitation;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationDecryptionException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.GroupInvitationCodes;
@@ -21,10 +24,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.Optional;
 
 /**
- * Einladungen einer Gruppe verwalten (DIV-125): Status lesen, erstellen, widerrufen – nur der aktuelle Owner (Admin).
+ * Einladungen einer Gruppe verwalten (DIV-125): Status lesen, erstellen, widerrufen – nur der aktuelle Owner (Admin);
+ * außerdem die Vorschau per Code für jeden angemeldeten Nutzer (aufgerufen über die Fassade {@link GroupJoinService},
+ * die das Rate-Limit zählt und den Code normalisiert).
  * <p>
  * Ablauf jeder Methode: angemeldeten Nutzer laden → Gruppe sperren ({@code loadGroupForUpdate}, erster Gruppenzugriff
  * der Transaktion) → Owner prüfen → Arbeit. Die Gruppensperre serialisiert alle Einladungsänderungen einer Gruppe; der
@@ -134,6 +140,34 @@ public class GroupInvitationService {
         if (revoked > 0) {
             LOG.info("event=group_invitation_revoked groupId={} reason=REVOKED", group.getId());
         }
+    }
+
+    /**
+     * Vorschau der Gruppe zu einem normalisierten Code (DIV-125, AK4): nur Name, Owner-Name, Währung, Mitgliederzahl,
+     * Ablauf und ob der Nutzer schon dazugehört. Momentaufnahme ohne Sperre; die verbindliche Prüfung macht der Beitritt.
+     * Den Nutzer lädt diese Transaktion selbst (die Fassade übergibt nur die ID).
+     */
+    @Transactional(readOnly = true, rollbackFor = Exception.class)
+    public GroupInvitationPreviewDto preview(String normalizedCode, Long userId)
+            throws UserNotFoundException, InvalidGroupInvitationException, GroupInvitationExpiredException {
+        var user = dataLoaderService.loadUser(userId);
+        var invitation = invitationRepository.findByCodeHash(codes.hash(normalizedCode))
+                .orElseThrow(InvalidGroupInvitationException::new);
+        if (!invitation.isActiveAt(now())) {
+            throw new GroupInvitationExpiredException();
+        }
+        Group group;
+        try {
+            group = dataLoaderService.loadGroup(invitation.getGroupId());
+        } catch (GroupNotFoundException e) {
+            throw new InvalidGroupInvitationException();
+        }
+        var ownerId = group.getOwner().getId();
+        var memberIds = new HashSet<Long>();
+        memberIds.add(ownerId);
+        group.getMembers().forEach(member -> memberIds.add(member.getId()));
+        return new GroupInvitationPreviewDto(group.getName(), group.getOwner().getName(), group.getCurrencyCode().name(),
+                memberIds.size(), invitation.getExpiresAt().toInstant(ZoneOffset.UTC), memberIds.contains(user.getId()));
     }
 
     private Group loadOwnedGroupForUpdate(Long groupId)

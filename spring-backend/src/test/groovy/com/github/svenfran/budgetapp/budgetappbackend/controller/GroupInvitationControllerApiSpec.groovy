@@ -192,6 +192,142 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
         'Widerrufen' | { Long id -> delete('/api/groups/{groupId}/invitation', id) }
     }
 
+    // ----- Vorschau POST /api/invitations/preview (Phase 4) -----
+
+    def "Vorschau mit beliebiger Schreibweise des Codes: 200 mit genau den vorgesehenen Feldern"() {
+        given:
+        def anna = fixtures.user(name: 'Montse')
+        def ben = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(owner: anna, members: [ben])
+        def code = json(erstellen(wg.group.id, anna)).code as String
+        def eingabe = ' ' + code.toLowerCase().replace('-', ' ') + ' '
+        LOG.info('Szenario: Gruppe {}, Owner {} "Montse", Mitglied {}; Fremder {} prüft den Code in Kleinschreibung mit Leerzeichen',
+                wg.group.id, anna.id, ben.id, fremd.id)
+
+        when:
+        def response = vorschau(fremd, eingabe)
+        def body = json(response)
+        LOG.info('Antwort: {} Felder {}, Owner {}, {} Mitglieder, alreadyMember {}', response.status, body.keySet().sort(),
+                body.ownerName, body.memberCount, body.alreadyMember)
+
+        then:
+        response.status == 200
+        body.keySet() == ['groupName', 'ownerName', 'currencyCode', 'memberCount', 'expiresAt', 'alreadyMember'] as Set
+        body.groupName == wg.group.name
+        body.ownerName == 'Montse'
+        body.currencyCode == 'EUR'
+        body.memberCount == 2
+        body.expiresAt == '2025-06-22T00:00:00Z'
+        body.alreadyMember == false
+    }
+
+    def "Vorschau mit #fall und X-Error-Format json: #status mit Code #fehlercode"() {
+        given:
+        def wg = fixtures.group()
+        def fremd = fixtures.user()
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        vorbereitung.call(this, wg.group.id, wg.owner)
+        LOG.info('Szenario: Gruppe {} mit Einladung; Fall {}', wg.group.id, fall)
+
+        when:
+        def response = send(post('/api/invitations/preview').header('X-Error-Format', 'json'), user: fremd,
+                body: [code: fall == 'unbekanntem Code' ? 'ZZZZ-ZZZZ' : code])
+        def body = json(response)
+        LOG.info('Antwort: {} {}', response.status, body.code)
+
+        then:
+        response.status == status
+        body.code == fehlercode
+
+        where:
+        fall                     | vorbereitung                                                                        || status | fehlercode
+        'unbekanntem Code'       | { spec, id, owner -> }                                                              || 404    | 'INVITATION_INVALID'
+        'abgelaufener Einladung' | { spec, id, owner -> spec.testClock.advance(Duration.ofDays(7)) }                   || 410    | 'INVITATION_EXPIRED'
+        // flushAndClear: Alle Requests eines Features teilen die Test-Transaktion und damit den Persistence Context; der
+        // Widerruf per Update-Query ändert die beim Erstellen geladene Entity dort nicht. In Produktion hat jeder
+        // Request einen eigenen Persistence Context.
+        'widerrufener Einladung' | { spec, id, owner -> spec.widerrufen(id, owner); spec.flushAndClear() }            || 410    | 'INVITATION_EXPIRED'
+    }
+
+    def "Vorschau ohne X-Error-Format: #status mit dem Legacy-Text '#text'"() {
+        given:
+        def wg = fixtures.group()
+        def fremd = fixtures.user()
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        if (abgelaufen) {
+            testClock.advance(Duration.ofDays(7))
+        }
+        LOG.info('Szenario: Gruppe {} mit Einladung, abgelaufen {}', wg.group.id, abgelaufen)
+
+        when:
+        def response = vorschau(fremd, abgelaufen ? code : 'ZZZZ-ZZZZ')
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == status
+        response.contentAsString == text
+
+        where:
+        abgelaufen || status | text
+        false      || 404    | 'Invalid invitation code'
+        true       || 410    | 'Invitation expired or revoked'
+    }
+
+    def "Vorschau ohne Body oder mit formal ungültigem Code: 404 INVITATION_INVALID (#fall)"() {
+        given:
+        def fremd = fixtures.user()
+        LOG.info('Szenario: Nutzer {}, Fall {}', fremd.id, fall)
+
+        when:
+        def request = post('/api/invitations/preview').header('X-Error-Format', 'json')
+        def response = mitBody ? send(request, user: fremd, body: [code: 'O0IL-1234']) : send(request, user: fremd)
+        def body = json(response)
+        LOG.info('Antwort: {} {}', response.status, body.code)
+
+        then:
+        response.status == 404
+        body.code == 'INVITATION_INVALID'
+
+        where:
+        fall                  | mitBody
+        'ohne Body'           | false
+        'formal ungültig'     | true
+    }
+
+    def "Nach 20 Versuchen: 429 mit Retry-After, ohne Header als Legacy-Text, mit Header als Code"() {
+        given:
+        def fremd = fixtures.user()
+        20.times { vorschau(fremd, 'ZZZZ-ZZZZ') }
+        LOG.info('Szenario: Nutzer {} hat 20 Vorschau-Versuche verbraucht', fremd.id)
+
+        when:
+        def legacy = vorschau(fremd, 'ZZZZ-ZZZZ')
+        def mitCode = send(post('/api/invitations/preview').header('X-Error-Format', 'json'), user: fremd, body: [code: 'ZZZZ-ZZZZ'])
+        def code = json(mitCode).code
+        LOG.info('Antwort: {} "{}" Retry-After {}; mit Header {} {}', legacy.status, legacy.contentAsString,
+                legacy.getHeader('Retry-After'), mitCode.status, code)
+
+        then:
+        legacy.status == 429
+        legacy.contentAsString == 'Too many invitation attempts'
+        legacy.getHeader('Retry-After') == '3600'
+        mitCode.status == 429
+        code == 'TOO_MANY_INVITATION_ATTEMPTS'
+    }
+
+    def "Vorschau ohne Anmeldung: 401"() {
+        given:
+        LOG.info('Szenario: Vorschau ohne Anmeldung')
+
+        expect:
+        send(post('/api/invitations/preview'), body: [code: 'ZZZZ-ZZZZ']).status == 401
+    }
+
+    private MockHttpServletResponse vorschau(User user, String code) {
+        send(post('/api/invitations/preview'), user: user, body: [code: code])
+    }
+
     private MockHttpServletResponse erstellen(Long groupId, User user) {
         send(post('/api/groups/{groupId}/invitation', groupId), user: user)
     }

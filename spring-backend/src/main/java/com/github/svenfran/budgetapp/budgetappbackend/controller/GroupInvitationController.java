@@ -1,17 +1,21 @@
 package com.github.svenfran.budgetapp.budgetappbackend.controller;
 
+import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIpResolver;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
-import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException;
-import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException;
-import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.*;
 import com.github.svenfran.budgetapp.budgetappbackend.service.GroupInvitationService;
+import com.github.svenfran.budgetapp.budgetappbackend.service.GroupJoinService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
+
 /**
  * Gruppeneinladungen per Code (DIV-125). Die Admin-Endpunkte unter {@code /api/groups/{groupId}/invitation} stehen nur
- * dem Owner der Gruppe offen.
+ * dem Owner der Gruppe offen; die Vorschau unter {@code /api/invitations/preview} jedem angemeldeten Nutzer.
  */
 @RestController
 @RequestMapping("/api")
@@ -19,8 +23,28 @@ public class GroupInvitationController {
 
     private final GroupInvitationService groupInvitationService;
 
-    public GroupInvitationController(GroupInvitationService groupInvitationService) {
+    private final GroupJoinService groupJoinService;
+
+    private final ClientIpResolver clientIpResolver;
+
+    public GroupInvitationController(GroupInvitationService groupInvitationService, GroupJoinService groupJoinService,
+                                     ClientIpResolver clientIpResolver) {
         this.groupInvitationService = groupInvitationService;
+        this.groupJoinService = groupJoinService;
+        this.clientIpResolver = clientIpResolver;
+    }
+
+    /**
+     * Vorschau der Gruppe zu einem Code (jeder angemeldete Nutzer). Der Code steht im Body, nie in der URL. 404 bei
+     * unbekanntem, ungültigem oder fehlendem Code, 410 bei abgelaufener/widerrufener Einladung, 429 bei zu vielen
+     * Versuchen.
+     */
+    @PostMapping("/invitations/preview")
+    public ResponseEntity<GroupInvitationPreviewDto> preview(@RequestBody(required = false) GroupInvitationCodeDto dto,
+                                                             HttpServletRequest httpRequest)
+            throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
+            GroupInvitationExpiredException {
+        return ResponseEntity.ok(groupJoinService.preview(dto, clientIpResolver.resolve(httpRequest)));
     }
 
     /** 200 mit der aktiven Einladung, 204 ohne aktive Einladung. */

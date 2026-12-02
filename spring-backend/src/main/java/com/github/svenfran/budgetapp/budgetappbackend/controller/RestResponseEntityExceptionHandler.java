@@ -23,7 +23,7 @@ import static java.util.Map.entry;
 
 
 /**
- * Übersetzt die fachlichen Exceptions zentral in HTTP-Antworten. Status über die fünf Handler-Listen, Fehlercode über
+ * Übersetzt die fachlichen Exceptions zentral in HTTP-Antworten. Status über die sechs Handler-Listen, Fehlercode über
  * {@link #ERROR_CODES} (DIV-108).
  *
  * Fehlerformat: Mit dem Request-Header {@code X-Error-Format: json} (neue App-Versionen) ist der Body
@@ -40,7 +40,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     static final String ERROR_FORMAT_JSON = "json";
 
     /**
-     * Fehlercode je Exception-Klasse; muss jede Klasse der fünf Statushandler enthalten (RestResponseEntityExceptionHandlerSpec).
+     * Fehlercode je Exception-Klasse; muss jede Klasse der sechs Statushandler enthalten (RestResponseEntityExceptionHandlerSpec).
      * Exceptions mit {@link ApiErrorInfo} liefern Code und Details selbst.
      */
     static final Map<Class<? extends Exception>, ApiErrorCode> ERROR_CODES = Map.ofEntries(
@@ -56,6 +56,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(CategoryBelongsNotToGroupException.class, ApiErrorCode.CATEGORY_NOT_IN_GROUP),
             entry(CategoryIsUsedByCartException.class, ApiErrorCode.CATEGORY_IN_USE),
             entry(SettlementNotFoundException.class, ApiErrorCode.SETTLEMENT_NOT_FOUND),
+            entry(InvalidGroupInvitationException.class, ApiErrorCode.INVITATION_INVALID),
             entry(AddCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
             entry(UpdateCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
             entry(UserAlreadyExistException.class, ApiErrorCode.EMAIL_ALREADY_EXISTS),
@@ -83,7 +84,8 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(NotPartyOfSettlementException.class, ApiErrorCode.NOT_SETTLEMENT_PARTY),
             entry(ReceiverChangeNotAllowedException.class, ApiErrorCode.RECEIVER_CHANGE_NOT_ALLOWED),
             entry(SettlementCartNotEditableException.class, ApiErrorCode.SETTLEMENT_CART_NOT_EDITABLE),
-            entry(CurrencyChangeConfirmationRequiredException.class, ApiErrorCode.CURRENCY_CHANGE_CONFIRMATION_REQUIRED)
+            entry(CurrencyChangeConfirmationRequiredException.class, ApiErrorCode.CURRENCY_CHANGE_CONFIRMATION_REQUIRED),
+            entry(GroupInvitationExpiredException.class, ApiErrorCode.INVITATION_EXPIRED)
     );
 
     @ExceptionHandler(value = {
@@ -98,7 +100,8 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             ShoppingItemDoesNotBelongToShoppingListException.class,
             CategoryBelongsNotToGroupException.class,
             CategoryIsUsedByCartException.class,
-            SettlementNotFoundException.class
+            SettlementNotFoundException.class,
+            InvalidGroupInvitationException.class
     })
     protected ResponseEntity<Object> handleNotFound(Exception ex, WebRequest request) {
         return buildResponse(ex, HttpStatus.NOT_FOUND, request);
@@ -182,6 +185,15 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
         return tooManyRequests(ex, ex.getRetryAfterSeconds(), request);
     }
 
+    /**
+     * Vorschau/Beitritt per Einladungscode (DIV-125): Rate-Limit überschritten – 429 mit Retry-After
+     * ({@code TOO_MANY_INVITATION_ATTEMPTS} bzw. fester Text).
+     */
+    @ExceptionHandler(TooManyGroupInvitationAttemptsException.class)
+    protected ResponseEntity<Object> handleTooManyGroupInvitationAttempts(TooManyGroupInvitationAttemptsException ex, WebRequest request) {
+        return tooManyRequests(ex, ex.getRetryAfterSeconds(), request);
+    }
+
     private ResponseEntity<Object> tooManyRequests(Exception ex, long retryAfterSeconds, WebRequest request) {
         var response = buildResponse(ex, HttpStatus.TOO_MANY_REQUESTS, request);
         return ResponseEntity.status(response.getStatusCode())
@@ -197,6 +209,14 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     })
     protected ResponseEntity<Object> handleConflict(Exception ex, WebRequest request) {
         return buildResponse(ex, HttpStatus.CONFLICT, request);
+    }
+
+    /** Ressource gab es, sie ist aber nicht mehr nutzbar (DIV-125: abgelaufene oder widerrufene Einladung). */
+    @ExceptionHandler(value = {
+            GroupInvitationExpiredException.class
+    })
+    protected ResponseEntity<Object> handleGone(Exception ex, WebRequest request) {
+        return buildResponse(ex, HttpStatus.GONE, request);
     }
 
     /** Name of the unique constraint on user_details.email (Liquibase changeset 20261015120000-1). */
