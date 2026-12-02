@@ -238,6 +238,54 @@ class ExportServiceIntegrationSpec extends IntegrationSpec {
         amount == 12.345d
     }
 
+    def "DIV-124: Gleichnamige Mitglieder einer Gruppe erhalten in Carts und Mitgliedschaften den Zusatz (#id)"() {
+        given:
+        def anna = fixtures.user(name: 'Anna')
+        def ben1 = fixtures.user(name: 'Ben')
+        def ben2 = fixtures.user(name: 'Ben')
+        def wg = fixtures.group(owner: anna, members: [ben1, ben2], memberSince: SEIT)
+        einkauf(wg, ben1, 'Pizza', 30d, of(2025, 3, 1))
+        einkauf(wg, ben2, 'Kino', 12d, of(2025, 3, 2))
+        einkauf(wg, anna, 'Brot', 3d, of(2025, 3, 3))
+        flushAndClear()
+        loginAs(anna)
+        def (gid, annaId, ben1Id, ben2Id) = [wg.group.id, anna.id, ben1.id, ben2.id]
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}, Mitglieder Ben {} und Ben {}; je ein Cart', gid, annaId, ben1Id, ben2Id)
+
+        when:
+        def export = exportService.loadExportData(gid)[0]
+        def cartNamen = export.carts().collectEntries { [it.title(), it.userName()] }
+        def mitgliedschaften = export.memberships()*.userName() as Set
+        LOG.info('exportService.loadExportData({}) -> Carts {}, Mitgliedschaften {}', gid, cartNamen, mitgliedschaften)
+
+        then:
+        cartNamen == [Brot: 'Anna', Kino: "Ben (#${ben2Id})".toString(), Pizza: "Ben (#${ben1Id})".toString()]
+        mitgliedschaften == ['Anna', "Ben (#${ben1Id})".toString(), "Ben (#${ben2Id})".toString()] as Set
+    }
+
+    def "DIV-124: Gleicher Name in zwei Gruppen ohne Kollision innerhalb der Gruppe bleibt im Alle-Gruppen-Export ohne Zusatz"() {
+        given:
+        def anna = fixtures.user(name: 'Anna')
+        def benA = fixtures.user(name: 'Ben')
+        def benB = fixtures.user(name: 'Ben')
+        def haushalt = fixtures.group(owner: anna, members: [benA], memberSince: SEIT)
+        def urlaub = fixtures.group(owner: anna, members: [benB], memberSince: SEIT)
+        einkauf(haushalt, benA, 'Pizza', 30d, of(2025, 3, 1))
+        einkauf(urlaub, benB, 'Hotel', 300d, of(2025, 8, 1))
+        flushAndClear()
+        loginAs(anna)
+        def (haushaltId, urlaubId) = [haushalt.group.id, urlaub.group.id]
+        LOG.info('Szenario: Anna {}; Haushalt {} mit Ben {}, Urlaub {} mit Ben {}', anna.id, haushaltId, benA.id, urlaubId, benB.id)
+
+        when:
+        def result = exportService.loadExportData(null)
+        def namen = result.collectEntries { [it.groupId(), (it.carts()*.userName() + it.memberships()*.userName()) as Set] }
+        LOG.info('exportService.loadExportData(null) -> Namen je Gruppe {}', namen)
+
+        then:
+        namen == [(haushaltId): ['Ben', 'Anna'] as Set, (urlaubId): ['Ben', 'Anna'] as Set]
+    }
+
     private void einkauf(GroupScenario scenario, user, String title, double amount, LocalDate date) {
         fixtures.cart(scenario, user: user, title: title, amount: amount,
                 datePurchased: DateUtils.toDate(date))
