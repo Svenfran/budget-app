@@ -181,14 +181,15 @@
 <ng-template #memberRow let-userSpendings>
   <div class="member-row"
        [class.inactive]="isDeletedUser(userSpendings.userName)"
-       [class.own]="!isDeletedUser(userSpendings.userName) && userSpendings.userName === user?.name"
+       [class.own]="!isDeletedUser(userSpendings.userName) && userSpendings.userId === user?.id"
        [class.single]="isSingleMember">
     <span class="avatar" aria-hidden="true">
       <ion-icon *ngIf="isDeletedMarker(userSpendings.userName); else initials" name="person-outline"></ion-icon>
-      <ng-template #initials>{{ getInitials(userSpendings.userName) }}</ng-template>
+      <ng-template #initials>{{ memberInitials(userSpendings) }}</ng-template>
     </span>
+    <!-- Zusatz „(#id)“ gleichnamiger Personen (DIV-124) als eigenes Element; Name und Zusatz aus demselben Label; Namen brechen hier um, nichts wird gekürzt -->
     <span class="name">
-      {{ getUserDisplayName(userSpendings.userName) }}
+      {{ memberName(userSpendings) }}<span *ngIf="nameSuffix(userSpendings) as suffix" class="name-suffix">{{ suffix }}</span>
     </span>
     <div class="amounts">
       <span class="amount money">{{ userSpendings.sum | scientificCurrency: currency() }}</span>

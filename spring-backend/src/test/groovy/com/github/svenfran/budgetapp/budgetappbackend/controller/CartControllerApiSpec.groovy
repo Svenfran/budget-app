@@ -40,10 +40,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * M3  group.service.ts addMemberErrorKey            403  MEMBER_EQUALS_OWNER                   'New member equals group owner'            GroupControllerApiSpec
  * M4  group.service.ts addMemberErrorKey            403  MEMBER_ALREADY_EXISTS                 'Member already exists'                    GroupControllerApiSpec
  * M5  auth-error-message.ts (nur Registrierung)     400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  AuthenticationControllerApiSpec
- * M6  auth-error-message.ts (nur Registrierung)     400  USER_NAME_ALREADY_EXISTS              'User with name <Name> already exists'     AuthenticationControllerApiSpec
- * M7  userprofile.service.ts changeUserName         400  USER_NAME_ALREADY_EXISTS              'User with name <Name> already exists'     UserProfileControllerApiSpec
  * M8  userprofile.service.ts changeUserName         400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 UserProfileControllerApiSpec
  * M9  userprofile.service.ts changeUserEmail        400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  UserProfileControllerApiSpec
+ * M11 auth-error-message.ts (nur Registrierung)     400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 AuthenticationControllerApiSpec
  * X1  userprofile.service.ts changeUserEmail, requestPasswordReset/confirmPasswordReset (DIV-121)
  *                                                   400  INVALID_EMAIL                         'Invalid Email'                            UserProfile-/Authentication-/PasswordResetControllerApiSpec
  * X2  userprofile.service.ts changePassword         400  INCORRECT_PASSWORD                    'Incorrect password'                       UserProfileControllerApiSpec
@@ -62,6 +61,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * R1/P2: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header
  * Retry-After (per CORS freigegeben). Code und Text sind trotzdem gepinnt. P2 gilt für das Stundenlimit und für einen
  * Reset-Code, der nach 5 Fehlversuchen gesperrt ist (Retry-After = Restlaufzeit des Codes).
+ * DIV-124: Anzeigenamen sind nicht mehr eindeutig. M6/M7 (USER_NAME_ALREADY_EXISTS, 'User with name <Name> already
+ * exists' bei Registrierung bzw. Namensänderung) sind entfallen; der Code existiert nicht mehr, ältere App-Versionen
+ * erhalten den Fall nie. Neu ist M11: die Registrierung prüft reservierte („DELETED“/„REMOVED“) und leere Namen wie
+ * die Namensänderung (M8).
  * DIV-121: Der alte Reset (PUT /api/userprofile/password-reset, ehemals M10) ist stillgelegt und antwortet 410 ohne
  * Body; ältere App-Versionen können keinen Reset mehr auslösen. INVALID_PASSWORD (neues Passwort verletzt die
  * Passwortregel) wertet das Frontend nicht aus.

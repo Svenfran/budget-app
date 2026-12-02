@@ -190,6 +190,66 @@ describe('OverviewPage – Header (DIV-79)', () => {
   });
 });
 
+// DIV-124 (Plan Phase 6, Review Testlücke): lange gleichnamige Namen auf schmalem Screen – Namen brechen um, der Zusatz
+// bleibt sichtbar in der Zeile, die Beträge werden nicht verdrängt
+describe('OverviewPage – lange gleichnamige Namen (DIV-124)', () => {
+  const longName = 'Annabelle-Sophie Maximiliane Mustermann-Lüdenscheid';
+  let fixture: ComponentFixture<OverviewPage>;
+  const root = () => fixture.nativeElement as HTMLElement;
+
+  beforeEach(() => {
+    const users = [
+      { userId: 21, userName: longName, sum: 1234.56, diff: 617.28 },
+      { userId: 22, userName: longName, sum: 0, diff: -617.28 },
+    ];
+    const overviewService = {
+      spendingsOverview: signal(null), spendingsPerMonth: signal([]),
+      spendingsTotalYearMonthly: signal({ sumTotalYear: 0, spendingsTotalUser: [] }),
+      year: signal(null), spendingsOverviewYearly: signal(null), spendingsPerYear: signal([]),
+      spendingsTotalYearYearly: signal({ sumTotalYear: 1234.56, spendingsTotalUser: users }), availableYears: signal([2025]),
+      getSpendingsOverviewYearly: jasmine.createSpy('getSpendingsOverviewYearly')
+        .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
+      getSpendingsOverview: jasmine.createSpy('getSpendingsOverview')
+        .and.callFake((_year: number, _group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
+    };
+    TestBed.configureTestingModule({
+      declarations: [OverviewPage],
+      imports: [IonicModule.forRoot(), FormsModule, TranslateModule, RouterModule, ScientificCurrencyPipe, MonthNamePipe],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: OverviewService, useValue: overviewService },
+        { provide: CartService, useValue: { cartUpdated: signal(0) } },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: 7 })) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    TestBed.inject(GroupService).setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+    fixture = TestBed.createComponent(OverviewPage);
+    fixture.detectChanges();
+  });
+
+  it('schmaler Screen: Zusatz vollständig sichtbar in der Zeile, Namen nicht gekürzt, Beträge im Bild', async () => {
+    await renderPageAt(fixture, 320, 568);
+
+    const rows = Array.from(root().querySelectorAll<HTMLElement>('.person-card .member-row:not(.column-header)'));
+    expect(rows.length).toBe(2);
+    rows.forEach((row, i) => {
+      const name = row.querySelector('.name') as HTMLElement;
+      const suffix = row.querySelector('.name-suffix') as HTMLElement;
+      const amounts = row.querySelector('.amounts') as HTMLElement;
+      const rowBox = row.getBoundingClientRect();
+
+      expect(name.textContent!.replace(/\s+/g, ' ').trim()).toBe(`${longName} (#${21 + i})`);
+      expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+      expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(rowBox.right + 0.5);
+      expect(amounts.getBoundingClientRect().right).toBeLessThanOrEqual(rowBox.right + 0.5);
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    });
+  });
+});
+
 // DIV-115: Empty State, Ladefehler und veraltete Antworten der Übersicht mit echtem Template und echtem OverviewService
 // (HTTP gemockt). „Heute“ ist der 15.06.2025 (REFERENCE_NOON), das Monatssegment lädt also 2025.
 describe('OverviewPage – Empty States (DIV-115)', () => {
@@ -313,6 +373,83 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
 
     expect(errorState()).toBeNull();
     expect(page.viewState).toBe('content');
+  });
+
+  it('Eigen-Hervorhebung über die User-ID: gleichnamiges anderes Mitglied wird nicht hervorgehoben (DIV-124)', () => {
+    const users = [
+      { userId: 7, userName: 'Anna', sum: 30, diff: 10 },
+      { userId: 8, userName: 'Anna', sum: 10, diff: -10 },
+    ];
+    const withUsers = { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 40, spendingsTotalUser: users } };
+    answer(1, withUsers, monthly([6], [2025]));
+
+    const rows = Array.from(root().querySelectorAll('.member-row:not(.column-header)'));
+    const own = rows.map(row => row.classList.contains('own'));
+
+    expect(rows.length).toBe(2);
+    expect(own).toEqual([true, false]);
+  });
+
+  it('gleichnamige Personen: Name mit „(#id)“, Initialen ohne Zusatz; andere unverändert (DIV-124)', () => {
+    const users = [
+      { userId: 21, userName: 'Anna', sum: 30, diff: 10 },
+      { userId: 22, userName: 'Anna', sum: 10, diff: -5 },
+      { userId: 23, userName: 'Ben', sum: 5, diff: -5 },
+    ];
+    answer(1, { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 45, spendingsTotalUser: users } }, monthly([6], [2025]));
+
+    const rows = Array.from(root().querySelectorAll('.member-row:not(.column-header)'));
+    const names = rows.map(row => row.querySelector('.name')!.textContent!.replace(/\s+/g, ' ').trim());
+    const avatars = rows.map(row => row.querySelector('.avatar')!.textContent!.trim());
+
+    expect(names).toEqual(['Anna (#21)', 'Anna (#22)', 'Ben']);
+    expect(avatars).toEqual(['AN', 'AN', 'BE']);
+  });
+
+  it('aktuellere Mitgliederliste als die Salden: Name, Zusatz und Initialen aus demselben Label (DIV-124, Review F-001)', () => {
+    // 21 hat sich in „Clara“ umbenannt; die Mitgliederliste ist neu geladen, die Salden noch nicht
+    const users = [
+      { userId: 21, userName: 'Anna', sum: 30, diff: 10 },
+      { userId: 22, userName: 'Anna', sum: 10, diff: -5 },
+      { userId: 23, userName: 'Ben', sum: 5, diff: -5 },
+    ];
+    groupService.groupMembers.set({ id: 1, name: 'WG', ownerId: 7, ownerName: 'Ich',
+      members: [{ id: 21, userName: 'Clara' }, { id: 22, userName: 'Anna' }, { id: 23, userName: 'Ben' }] });
+    answer(1, { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 45, spendingsTotalUser: users } }, monthly([6], [2025]));
+
+    const rows = Array.from(root().querySelectorAll('.member-row:not(.column-header)'));
+    const names = rows.map(row => row.querySelector('.name')!.textContent!.replace(/\s+/g, ' ').trim());
+    const avatars = rows.map(row => row.querySelector('.avatar')!.textContent!.trim());
+
+    expect(names).toEqual(['Clara', 'Anna', 'Ben']);
+    expect(avatars).toEqual(['CL', 'AN', 'BE']);
+  });
+
+  it('Monatsansicht mit ehemaligem gleichnamigem Mitglied: Zusatz nach dem Segmentwechsel (DIV-124)', () => {
+    const total = [{ userId: 21, userName: 'Anna', sum: 30, diff: 0 }];
+    const monat = (): SpendingsOverviewDto => ({
+      year: 2025, availableYears: [2025],
+      spendingsTotalYear: { sumTotalYear: 40, spendingsTotalUser: total },
+      spendingsPerMonth: [{ month: 6, monthName: '', sumTotalMonth: 40, spendingsMonthlyUser: [
+        { userId: 21, userName: 'Anna', sum: 30, diff: 0 },
+        { userId: 32, userName: 'Anna REMOVED', sum: 10, diff: 0 },
+      ] }],
+    });
+    answer(1, { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 30, spendingsTotalUser: total } }, monat());
+    const names = () => Array.from(root().querySelectorAll('.member-row:not(.column-header) .name'))
+      .map(name => name.textContent!.replace(/\s+/g, ' ').trim());
+    expect(names()).toEqual(['Anna']);
+
+    page.segment = 'month';
+    render();
+
+    // Gesamtzeile der Monatsansicht; die Monatsabschnitte sind zugeklappt und nicht im DOM
+    expect(names()).toEqual(['Anna (#21)']);
+    expect(page.nameSuffix({ userId: 32, userName: 'Anna REMOVED', sum: 10, diff: 0 })).toBe(' (#32)');
+
+    page.segment = 'year';
+    render();
+    expect(names()).toEqual(['Anna']);
   });
 
   it('Teilfehler: nur das Segment der fehlgeschlagenen Anfrage zeigt den Fehler', () => {

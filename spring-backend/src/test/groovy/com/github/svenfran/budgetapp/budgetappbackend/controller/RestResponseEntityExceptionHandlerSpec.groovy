@@ -41,7 +41,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 41
+        gemappt.size() == 40
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -69,7 +69,6 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         InvalidEmailException                            || INVALID_EMAIL
         MissingDeviceIdException                         || DEVICE_ID_REQUIRED
         InvalidRefreshTokenException                     || REFRESH_TOKEN_INVALID
-        UserNameAlreadyExistsException                   || USER_NAME_ALREADY_EXISTS
         UserIsNotAuthenticatedUser                       || NOT_AUTHENTICATED_USER
         WrongPasswordException                           || INCORRECT_PASSWORD
         DatePurchasedNotWithinMembershipPeriodException  || DATE_NOT_WITHIN_MEMBERSHIP

@@ -567,7 +567,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
   });
 
   it('mehrere Ersteller: Cart passt zu einem davon', () => {
-    page.filterCarts({ userName: ['Sven', 'Ben'] });
+    page.filterCarts({ userId: [sven.id, ben.id] });
 
     expect(titles()).toEqual(['Edeka', 'Kino']);
     expect(count()).toBe(2);
@@ -596,7 +596,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
   });
 
   it('aktiver Schnellfilter Kategorie: Filter und Chip bleiben, die Liste folgt der Änderung (DIV-74)', () => {
-    page.onFilter('category', 'Lebensmittel');
+    page.onFilter({ category: ['Lebensmittel'] }, 'Lebensmittel');
     expect(titles()).toEqual(['Edeka', 'EDEKA Markt']);
 
     erfolgreichGeaendert({ ...edeka, categoryDto: drogerie });
@@ -660,7 +660,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
 
   it('kombiniert mehrere Kriterien mit UND (AC 4)', () => {
     page.filterCarts({
-      title: 'edeka', category: ['Lebensmittel'], userName: ['Anna'],
+      title: 'edeka', category: ['Lebensmittel'], userId: [anna.id],
       startDate: new Date(2025, 5, 15), endDate: new Date(2025, 5, 21),
     });
 
@@ -670,14 +670,14 @@ describe('CartlistPage – Filter (Bestand)', () => {
   });
 
   it('filtert immer von der vollständigen Liste aus, nicht von der zuvor gefilterten', () => {
-    page.filterCarts({ userName: ['Sven'] });
-    page.filterCarts({ userName: ['Anna'] });
+    page.filterCarts({ userId: [sven.id] });
+    page.filterCarts({ userId: [anna.id] });
 
     expect(titles()).toEqual(['Rossmann', 'EDEKA Markt']);
   });
 
   it('setzt filterMode (Filter-Chip) und leert das Schnellfilter-Label', () => {
-    page.onFilter('category', 'Drogerie');
+    page.onFilter({ category: ['Drogerie'] }, 'Drogerie');
     page.filterCarts({ title: 'Kino' });
 
     expect(page.filterMode()).toBeTrue();
@@ -687,7 +687,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
   it('alle Felder null → Filter aufgehoben, volle Liste', () => {
     page.filterCarts({ title: 'Kino' });
 
-    page.filterCarts({ title: null, description: null, category: null, startDate: null, endDate: null, userName: null });
+    page.filterCarts({ title: null, description: null, category: null, startDate: null, endDate: null, userId: null });
 
     expect(page.filterMode()).toBeFalse();
     expect(page.cartFilter).toEqual({});
@@ -697,8 +697,8 @@ describe('CartlistPage – Filter (Bestand)', () => {
   });
 
   it('deleteFilter (X am Chip) → volle Liste, Filter leer', () => {
-    page.filterCarts({ userName: ['Sven'] });
-    page.cartFilter = { userName: ['Sven'] };
+    page.filterCarts({ userId: [sven.id] });
+    page.cartFilter = { userId: [sven.id] };
 
     page.deleteFilter();
 
@@ -709,7 +709,7 @@ describe('CartlistPage – Filter (Bestand)', () => {
   });
 
   it('Schnellfilter Kategorie: belegt cartFilter.category vor (für das erneute Öffnen des Filters, AC 3)', () => {
-    page.onFilter('category', 'Lebensmittel');
+    page.onFilter({ category: ['Lebensmittel'] }, 'Lebensmittel');
 
     expect(page.cartFilter).toEqual({ category: ['Lebensmittel'] });
     expect(page.filterTerm()).toBe('Lebensmittel');
@@ -740,17 +740,33 @@ describe('CartlistPage – Filter (Bestand)', () => {
     expect(titles()).toEqual(['Ausgleichszahlung an Ben']);
   });
 
-  it('Schnellfilter Ersteller: belegt cartFilter.userName vor; erneuter Tipp hebt ihn auf', () => {
-    page.onFilter('user', 'Anna');
+  it('Schnellfilter Ersteller: belegt cartFilter.userId vor, Chip mit Namen; erneuter Tipp hebt ihn auf', () => {
+    page.onFilterUser(rossmann);
 
-    expect(page.cartFilter).toEqual({ userName: ['Anna'] });
+    expect(page.cartFilter).toEqual({ userId: [anna.id] });
+    expect(page.filterTerm()).toBe('Anna');
     expect(count()).toBe(2);
 
-    page.onFilter('user', 'Anna');
+    page.onFilterUser(rossmann);
 
     expect(page.filterMode()).toBeFalse();
     expect(page.cartFilter).toEqual({});
     expect(count()).toBe(4);
+  });
+
+  it('Ersteller-Filter trennt gleichnamige Mitglieder nach ID (DIV-124)', () => {
+    const andereAnna = aUser({ userName: 'Anna' });
+    const fremderEinkauf = aCart({ title: 'Bäcker', amount: 3, userDto: andereAnna, categoryDto: lebensmittel,
+      datePurchased: '2025-06-05' });
+    initCartList.set([...alle, fremderEinkauf]);
+    cartList.set(initCartList());
+
+    page.onFilterUser(rossmann);
+    expect(titles()).toEqual(['Rossmann', 'EDEKA Markt']);
+
+    page.onFilterUser(rossmann);
+    page.filterCarts({ userId: [andereAnna.id] });
+    expect(titles()).toEqual(['Bäcker']);
   });
 });
 
@@ -769,13 +785,14 @@ describe('CartlistPage – Filter-Sheet', () => {
 
   const lebensmittel = aCategory({ name: 'Lebensmittel' });
   const drogerie = aCategory({ name: 'Drogerie' });
+  const anna = aUser({ userName: 'Anna' });
   const alle = [
     aCart({ title: 'Edeka', amount: 40, categoryDto: lebensmittel, userDto: aUser({ userName: 'Sven' }) }),
-    aCart({ title: 'Rossmann', amount: 10.5, categoryDto: drogerie, userDto: aUser({ userName: 'Anna' }) }),
-    aCart({ title: 'Rewe', amount: 20, categoryDto: lebensmittel, userDto: aUser({ userName: 'Anna' }) }),
+    aCart({ title: 'Rossmann', amount: 10.5, categoryDto: drogerie, userDto: anna }),
+    aCart({ title: 'Rewe', amount: 20, categoryDto: lebensmittel, userDto: anna }),
   ];
   const noCriteria: CartFilter = {
-    title: null, description: null, category: null, startDate: null, endDate: null, userName: null,
+    title: null, description: null, category: null, startDate: null, endDate: null, userId: null,
   };
 
   /** Öffnet das Sheet und schließt es mit dem gegebenen Ergebnis; wartet, bis die Seite reagiert hat. */
@@ -828,7 +845,7 @@ describe('CartlistPage – Filter-Sheet', () => {
   });
 
   it('öffnet genau ein Filter-Sheet mit einer Kopie des angewendeten Filters (AC 1, AC 3)', async () => {
-    page.onFilter('category', 'Drogerie');
+    page.onFilter({ category: ['Drogerie'] }, 'Drogerie');
 
     await page.openFilterSheet();
 
@@ -845,7 +862,7 @@ describe('CartlistPage – Filter-Sheet', () => {
 
   it('„Filter anwenden“: übernimmt den Filter, Liste, Chip, Anzahl und Summe passen (AC 5, AC 8)', async () => {
     await page.openFilterSheet();
-    const applied: CartFilter = { ...noCriteria, category: ['Lebensmittel'], userName: ['Anna'] };
+    const applied: CartFilter = { ...noCriteria, category: ['Lebensmittel'], userId: [anna.id] };
 
     await dismissWith({ data: applied, role: 'apply' });
 
@@ -925,12 +942,16 @@ describe('CartlistPage – Filter-Sheet', () => {
 describe('CartlistPage – Sliding-Aktionen (DIV-73)', () => {
   const anna = aUser({ userName: 'Anna' });
   const ben = aUser({ userName: 'Ben' });
-  const eigener = aCart({ id: 11, title: 'Eigener Einkauf', userDto: anna, categoryDto: aCategory({ name: 'Lebensmittel' }) });
+  const eigener = aCart({ id: 11, title: 'Eigener Einkauf', userDto: anna, deleted: false,
+    categoryDto: aCategory({ name: 'Lebensmittel' }) });
   const ausgleich = aCart({ id: 12, title: 'Ausgleich an Ben', userDto: anna, settlementId: 70,
     categoryDto: aCategory({ name: 'Rückzahlungen' }) });
   const namensgleich = aCart({ id: 14, title: 'Unverknüpft', userDto: anna,
     categoryDto: aCategory({ name: 'Ausgleichszahlung' }) });
   const fremder = aCart({ id: 13, title: 'Bens Einkauf', userDto: ben, categoryDto: aCategory({ name: 'Lebensmittel' }) });
+  // DIV-124: anderes Mitglied mit demselben Anzeigenamen wie die angemeldete Anna
+  const namensvetterin = aCart({ id: 15, title: 'Einkauf der anderen Anna', userDto: aUser({ userName: 'Anna' }), deleted: false,
+    categoryDto: aCategory({ name: 'Lebensmittel' }) });
 
   let cartList: WritableSignal<Cart[]>;
   let fixture: ComponentFixture<CartlistPage>;
@@ -953,7 +974,7 @@ describe('CartlistPage – Sliding-Aktionen (DIV-73)', () => {
         },
         { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
         { provide: StorageService, useValue: storageServiceFake() },
-        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: AlertService, useValue: alertServiceSpy() },
       ],
     });
@@ -1008,7 +1029,7 @@ describe('CartlistPage – Sliding-Aktionen (DIV-73)', () => {
 
     beforeEach(async () => {
       setup(true);
-      cartList.set([eigener, ausgleich, namensgleich, fremder]);
+      cartList.set([eigener, ausgleich, namensgleich, fremder, namensvetterin]);
       fixture.detectChanges();
       // Virtual Scroll rendert die Zeilen erst nach dem nächsten Animation Frame
       await new Promise(resolve => requestAnimationFrame(resolve));
@@ -1037,6 +1058,16 @@ describe('CartlistPage – Sliding-Aktionen (DIV-73)', () => {
 
     it('fremde Ausgabe: keine Aktionen (Z2)', () => {
       expect(optionsByTitle()['Bens Einkauf']).toEqual([]);
+    });
+
+    it('Ausgabe eines anderen Mitglieds mit gleichem Namen: keine Aktionen, keine Eigen-Hervorhebung (DIV-124)', () => {
+      const sliding = (title: string) => Array.from(fixture.nativeElement.querySelectorAll('ion-item-sliding') as NodeListOf<HTMLElement>)
+        .find(s => s.querySelector('h2.titlestyle')!.textContent!.trim() === title)!;
+
+      expect(optionsByTitle()['Einkauf der anderen Anna']).toEqual([]);
+      expect(sliding('Einkauf der anderen Anna').querySelector('.cart-user')!.getAttribute('color')).toBe('medium');
+      expect(sliding('Eigener Einkauf').querySelector('.cart-user')!.getAttribute('color')).toBe('primary');
+      expect(optionsByTitle()['Eigener Einkauf']).toEqual(['Duplizieren', 'Bearbeiten', 'Löschen']);
     });
   });
 });
@@ -1295,7 +1326,7 @@ describe('CartlistPage – Header (DIV-79)', () => {
         const chip = groupButton().querySelector('.page-title__group')!;
         expect(getComputedStyle(chip).backgroundColor).toBe(`rgba(${primaryRgb}, 0.14)`);
         expect(getComputedStyle(chip).borderTopLeftRadius).not.toBe('0px');
-        expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${mediumRgb})`);
+        expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${primaryRgb})`);
         expect(getComputedStyle(chip.querySelector('ion-icon')!).color).toBe(`rgb(${primaryRgb})`);
       });
     }
@@ -1329,7 +1360,7 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
   const rossmann = aCart({ title: 'Rossmann', amount: 10.5, userDto: anna, categoryDto: drogerie });
   const markt = aCart({ title: 'Markt', amount: 12, userDto: anna, categoryDto: lebensmittel });
   const alle = [edeka, rossmann, markt];
-  const noFilter = { title: null, description: null, category: null, startDate: null, endDate: null, userName: null };
+  const noFilter = { title: null, description: null, category: null, startDate: null, endDate: null, userId: null };
 
   const root = () => fixture.nativeElement as HTMLElement;
   /** Text eines Elements, geschützte Leerzeichen (Intl-Währungsformat) als normale Leerzeichen. */
@@ -1365,7 +1396,7 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
         },
         { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
         { provide: StorageService, useValue: storageServiceFake() },
-        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: AlertService, useValue: alertServiceSpy() },
       ],
     });
@@ -1414,13 +1445,62 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
     initCartList.set([...alle, baumarkt]);
     cartList.set([...alle, baumarkt]);
 
-    page.onFilter('user', longName);
+    page.onFilterUser(baumarkt);
     render();
 
     expect(label()).toBe(longName);
     expect(text('.spendings-filter__chip-label')).toBe(longName);
     expect(count()).toBe('1 Ausgabe');
     expect(sum()).toBe('7,25 €');
+  });
+
+  it('Schnellfilter auf gleichnamigen Ersteller: Chip mit „(#id)“, Zusatz bleibt bei langem Namen sichtbar (DIV-124)', () => {
+    const longName = 'Maximiliane Mustermann-Lüdenscheid von Hohenstein';
+    const maxi1 = aUser({ userName: longName });
+    const maxi2 = aUser({ userName: longName });
+    const baumarkt = aCart({ title: 'Baumarkt', amount: 7.25, userDto: maxi1, categoryDto: drogerie });
+    const kiosk = aCart({ title: 'Kiosk', amount: 2, userDto: maxi2, categoryDto: drogerie });
+    initCartList.set([...alle, baumarkt, kiosk]);
+    cartList.set(initCartList());
+
+    page.onFilterUser(kiosk);
+    render();
+
+    const chipEl = chip() as HTMLElement;
+    const name = chipEl.querySelector('.spendings-filter__chip-label') as HTMLElement;
+    const suffix = chipEl.querySelector('.spendings-filter__chip-suffix') as HTMLElement;
+    expect(name.textContent!.trim()).toBe(longName);
+    expect(suffix.textContent).toBe(` (#${maxi2.id})`);
+    expect(count()).toBe('1 Ausgabe');
+    // nur der Name wird gekürzt, der Zusatz liegt vollständig in der sichtbaren Chip-Fläche
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().left).toBeGreaterThanOrEqual(chipEl.getBoundingClientRect().left);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(chipEl.getBoundingClientRect().right);
+  });
+
+  it('Gruppenwechsel mit noch alter Mitgliederliste: keine Zusätze durch Mitglieder der alten Gruppe (DIV-124, F-010)', () => {
+    const groupService = TestBed.inject(GroupService);
+    const andereAnna = aUser({ userName: 'Anna' });
+    groupService.groupMembers.set({ id: 99, name: 'Alte Gruppe', ownerId: andereAnna.id, ownerName: 'Anna', members: [] });
+
+    page.onFilterUser(rossmann);
+    render();
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
+
+    // die Mitgliederliste der aktiven Gruppe trifft ein: jetzt gibt es dort eine zweite Anna
+    groupService.groupMembers.set({ id: 3, name: 'WG', ownerId: anna.id, ownerName: 'Anna', members: [andereAnna] });
+    render();
+    expect(text('.spendings-filter__chip-suffix')).toBe(`(#${anna.id})`);
+  });
+
+  it('Schnellfilter auf Ersteller ohne Namensgleichheit: Chip ohne Zusatz (DIV-124)', () => {
+    page.onFilterUser(rossmann);
+    render();
+
+    expect(text('.spendings-filter__chip-label')).toBe('Anna');
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
   });
 
   it('Sheet-Filter mit einem Kriterium: „Gesamt“, Chip „Filter aktiv“, Singular bei einer Ausgabe (AC 7, 9)', () => {
@@ -1435,7 +1515,7 @@ describe('CartlistPage – Zusammenfassung und Filterzeile (DIV-79)', () => {
   });
 
   it('kombinierter Sheet-Filter (Kategorie und Mitglied): „Gesamt“ und gefilterte Werte (AC 8, 9)', () => {
-    page.filterCarts({ ...noFilter, category: ['Lebensmittel'], userName: ['Anna'] });
+    page.filterCarts({ ...noFilter, category: ['Lebensmittel'], userId: [anna.id] });
     render();
 
     expect(label()).toBe('Gesamt');
@@ -1586,7 +1666,8 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
   const ownName = 'Annabelle-Sophie Maximiliane Mustermann-Lüdenscheid';
   const otherName = 'Bartholomäus Friedrich Beispielmann-Oberhausen';
   const recurring = { recurrenceType: RECURRENCE_TYPE.MONTHLY, hasActiveTemplate: true, deleted: false };
-  const own = aCart({ title: 'Miete', userDto: aUser({ userName: ownName }), categoryDto: aCategory({ name: 'Wohnen' }),
+  const ownUser = aUser({ userName: ownName });
+  const own = aCart({ title: 'Miete', userDto: ownUser, categoryDto: aCategory({ name: 'Wohnen' }),
     datePurchased: '2026-11-15', ...recurring });
   const other = aCart({ title: 'Strom', userDto: aUser({ userName: otherName }), categoryDto: aCategory({ name: 'Wohnen' }),
     ...recurring });
@@ -1620,7 +1701,7 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
         },
         { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
         { provide: StorageService, useValue: storageServiceFake() },
-        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: ownName })) },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: ownUser.id, name: ownName })) },
         { provide: AlertService, useValue: alertServiceSpy() },
       ],
     });
@@ -1650,7 +1731,7 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
     expect(row('Miete').querySelector('.cart-name-date')!.textContent!.trim()).toBe('15.11.2026');
   });
 
-  for (const [kind, title, name] of [['eigener', 'Miete', ownName], ['fremder', 'Strom', otherName]]) {
+  for (const [kind, title, name, cart] of [['eigener', 'Miete', ownName, own], ['fremder', 'Strom', otherName, other]] as const) {
     it(`${kind} langer Name: ungekürzt im DOM, per CSS gekürzt, Wiederholungs-Icon und Datum bleiben sichtbar`, () => {
       const user = row(title).querySelector('.cart-user') as HTMLElement;
       const icon = row(title).querySelector('.cart-repeat ion-icon[name="repeat"]') as HTMLElement;
@@ -1658,8 +1739,10 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
 
       expect(user.textContent!.trim()).toBe(name);
       expect(user.textContent).not.toContain('...');
-      // gekürzt wird nur die Darstellung (Ellipsis): Inhalt breiter als die sichtbare Box
-      expect(user.scrollWidth).toBeGreaterThan(user.clientWidth);
+      // gekürzt wird nur die Darstellung (Ellipsis) des Namens: Inhalt breiter als die sichtbare Box (DIV-124: Name
+      // eigenes Element, damit ein Zusatz „(#id)“ daneben sichtbar bleibt)
+      const userName = user.querySelector('.cart-user__name') as HTMLElement;
+      expect(userName.scrollWidth).toBeGreaterThan(userName.clientWidth);
       // Icon und Datum nicht verdrängt: Icon vollständig links vom Datum, Datum mit voller Breite
       expect(icon.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(icon.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
@@ -1671,7 +1754,8 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
 
       (row(title).querySelector('.cart-user') as HTMLElement).click();
 
-      expect(filter).toHaveBeenCalledOnceWith('user', name);
+      // DIV-124: gefiltert wird über die User-ID, der Chip zeigt den Namen
+      expect(filter).toHaveBeenCalledOnceWith({ userId: [cart.userDto.id] }, name);
     });
   }
   it('entfernte Person mit langem Namen: einzeilig per Ellipsis gekürzt wie aktive Mitglieder, Datum sichtbar (Phase 5)', () => {
@@ -1680,7 +1764,8 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
     const activeUser = row('Strom').querySelector('.cart-user') as HTMLElement;
 
     expect(user.querySelector('em')!.textContent!.trim()).toBe(`${removedName} (entfernt)`);
-    expect(user.scrollWidth).toBeGreaterThan(user.clientWidth);
+    const userName = user.querySelector('.cart-user__name') as HTMLElement;
+    expect(userName.scrollWidth).toBeGreaterThan(userName.clientWidth);
     // eine Zeile wie bei aktiven Mitgliedern statt Umbruch
     expect(user.getBoundingClientRect().height).toBe(activeUser.getBoundingClientRect().height);
     expect(user.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
@@ -1690,6 +1775,174 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
 
 // DIV-115: Empty State, Ladefehler und „keine Filtertreffer“ mit echtem Template und echtem CartService (HTTP gemockt).
 // Texte werden per Key geprüft (TranslateService ohne Loader liefert den Key).
+// DIV-124: gleichnamige Ersteller tragen in der Liste den Zusatz „(#id)“; nur der Name wird gekürzt.
+describe('CartlistPage – Ersteller mit Zusatz bei Namensgleichheit (DIV-124)', () => {
+  const longName = 'Annabelle-Sophie Maximiliane Mustermann-Lüdenscheid';
+  const me = aUser({ userName: 'Ich' });
+  const anna1 = aUser({ userName: longName });
+  const anna2 = aUser({ userName: longName });
+  const ben = aUser({ userName: 'Ben' });
+  const kategorie = aCategory({ name: 'Wohnen' });
+  const miete = aCart({ title: 'Miete', userDto: anna1, categoryDto: kategorie, deleted: false });
+  const strom = aCart({ title: 'Strom', userDto: anna2, categoryDto: kategorie, deleted: false });
+  const brot = aCart({ title: 'Brot', userDto: ben, categoryDto: kategorie, deleted: false });
+  const geloescht1 = aCart({ title: 'Kino', userDto: aUser({ userName: 'DELETED' }), categoryDto: kategorie, deleted: true });
+  const geloescht2 = aCart({ title: 'Bar', userDto: aUser({ userName: 'DELETED' }), categoryDto: kategorie, deleted: true });
+
+  let fixture: ComponentFixture<CartlistPage>;
+  let page: CartlistPage;
+  let cartList: WritableSignal<Cart[]>;
+  let initCartList: WritableSignal<Cart[]>;
+  const root = () => fixture.nativeElement as HTMLElement;
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const row = (title: string) => Array.from(root().querySelectorAll('ion-item-sliding'))
+    .find(sliding => sliding.querySelector('h2.titlestyle')!.textContent!.trim() === title) as HTMLElement;
+  const userText = (title: string) => (row(title).querySelector('.cart-user') as HTMLElement).textContent!.replace(/\s+/g, ' ').trim();
+  const render = async () => {
+    fixture.detectChanges();
+    await nextFrame();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    cartList = signal<Cart[]>([]);
+    initCartList = signal<Cart[]>([]);
+    TestBed.configureTestingModule({
+      declarations: [CartlistPage],
+      imports: [IonicModule.forRoot(), ScrollingModule, TranslateModule, RouterModule, ScientificCurrencyPipe],
+      providers: [
+        ...provideServiceTesting(),
+        {
+          provide: CartService, useValue: {
+            cartList, initCartList, cartUpdated: signal(0), cartListConfirmed: signal(true),
+            sum: computed(() => 0), count: computed(() => cartList().length),
+            getCartListByGroupId: jasmine.createSpy('load')
+              .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
+          },
+        },
+        { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: me.id, name: 'Ich' })) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', { global: { user: { removed: 'Nutzer entfernt', deleted: 'Nutzer gelöscht' } } });
+    translate.use('de');
+    TestBed.inject(GroupService).setActiveGroup(aGroup({ id: 3, name: 'WG' }));
+    fixture = TestBed.createComponent(CartlistPage);
+    page = fixture.componentInstance;
+    root().classList.add('ion-page');
+    root().style.cssText = 'position: fixed; top: 0; left: 0; width: 320px; height: 640px;';
+    fixture.detectChanges();
+    const alle = [miete, strom, brot, geloescht1, geloescht2];
+    initCartList.set(alle);
+    cartList.set(alle);
+    await render();
+    await ionicReady(root());
+    await nextFrame();
+  });
+
+  it('gleichnamige Ersteller: Zeilen mit „(#id)“, andere unverändert', () => {
+    expect(userText('Miete')).toBe(`${longName} (#${anna1.id})`);
+    expect(userText('Strom')).toBe(`${longName} (#${anna2.id})`);
+    expect(userText('Brot')).toBe('Ben');
+  });
+
+  it('zwei gelöschte Ersteller: weiter mit Label „Nutzer gelöscht“, unterscheidbar per „(#id)“', () => {
+    expect(userText('Kino')).toBe(`Nutzer gelöscht (#${geloescht1.userDto.id})`);
+    expect(userText('Bar')).toBe(`Nutzer gelöscht (#${geloescht2.userDto.id})`);
+  });
+
+  it('aktiver Filter: das Label bleibt (Kollision aus der ungefilterten Liste)', async () => {
+    page.onFilterUser(miete);
+    await render();
+
+    expect(cartList().map(cart => cart.title)).toEqual(['Miete']);
+    expect(userText('Miete')).toBe(`${longName} (#${anna1.id})`);
+  });
+
+  it('langer Name: nur der Name wird gekürzt, der Zusatz bleibt vollständig sichtbar; Datum nicht verdrängt', () => {
+    const user = row('Miete').querySelector('.cart-user') as HTMLElement;
+    const name = user.querySelector('.cart-user__name') as HTMLElement;
+    const suffix = user.querySelector('.cart-user__suffix') as HTMLElement;
+    const date = row('Miete').querySelector('.cart-name-date') as HTMLElement;
+
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(user.getBoundingClientRect().right + 0.5);
+    expect(user.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
+    expect(date.scrollWidth).toBeLessThanOrEqual(date.clientWidth);
+  });
+
+  it('Zusammenfassungszeile beim Schnellfilter: Bezeichnung mit „(#id)“, Zusatz sichtbar (Nutzerwunsch Phase 6)', async () => {
+    page.onFilterUser(strom);
+    await render();
+
+    const labelRow = root().querySelector('.spendings-summary__label-row') as HTMLElement;
+    const label = labelRow.querySelector('.spendings-summary__label') as HTMLElement;
+    const suffix = labelRow.querySelector('.spendings-summary__label-suffix') as HTMLElement;
+    expect(label.textContent!.trim()).toBe(longName);
+    expect(suffix.textContent).toBe(` (#${anna2.id})`);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(labelRow.getBoundingClientRect().right + 0.5);
+  });
+
+  it('Zusammenfassungszeile ohne Schnellfilter oder ohne Namensgleichheit: kein Zusatz', async () => {
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+
+    page.onFilterUser(brot);
+    await render();
+
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+  });
+
+  it('aktuellere Mitgliederliste als die Carts: Name und Zusatz aus demselben Label, auch in Chip und Zusammenfassung (Review F-001)', async () => {
+    // anna1 hat sich in „Clara“ umbenannt; die Mitgliederliste ist neu geladen, die Carts noch nicht
+    TestBed.inject(GroupService).groupMembers.set({ id: 3, name: 'WG', ownerId: me.id, ownerName: 'Ich',
+      members: [{ id: anna1.id, userName: 'Clara' }, anna2, ben] });
+    await render();
+
+    expect(userText('Miete')).toBe('Clara');
+    expect(userText('Strom')).toBe(longName);
+
+    page.onFilterUser(miete);
+    await render();
+
+    expect(root().querySelector('.spendings-summary__label')!.textContent!.trim()).toBe('Clara');
+    expect(root().querySelector('.spendings-filter__chip-label')!.textContent!.trim()).toBe('Clara');
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
+  });
+
+  it('Sprachwechsel ohne Datenänderung: Kollision mit dem Label gelöschter Nutzer entsteht und verschwindet (Review F-002)', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', { global: { user: { removed: 'User removed', deleted: 'User deleted' } } });
+    const namensgleich = aUser({ userName: 'User deleted' });
+    const kaffee = aCart({ title: 'Kaffee', userDto: namensgleich, categoryDto: kategorie, deleted: false });
+    const alle = [miete, strom, brot, geloescht1, geloescht2, kaffee];
+    initCartList.set(alle);
+    cartList.set(alle);
+    await render();
+    expect(userText('Kaffee')).toBe('User deleted');
+
+    translate.use('en');
+    await render();
+
+    expect(userText('Kaffee')).toBe(`User deleted (#${namensgleich.id})`);
+    expect(userText('Kino')).toBe(`User deleted (#${geloescht1.userDto.id})`);
+
+    translate.use('de');
+    await render();
+
+    expect(userText('Kaffee')).toBe('User deleted');
+    expect(userText('Kino')).toBe(`Nutzer gelöscht (#${geloescht1.userDto.id})`);
+  });
+});
+
 describe('CartlistPage – Empty States (DIV-115)', () => {
   let fixture: ComponentFixture<CartlistPage>;
   let page: CartlistPage;
@@ -1790,7 +2043,7 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     http.expectOne(url(1)).flush([cart(1, 'Ben')]);
     render();
 
-    page.filterCarts({ userName: ['Clara'] });
+    page.filterCarts({ userId: [aUser({ userName: 'Clara' }).id] });
     render();
 
     expect(text(root(), '.spendings-no-results')).toBe('domains.spendings.no_filter_results');

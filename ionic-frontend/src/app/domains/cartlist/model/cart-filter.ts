@@ -8,5 +8,6 @@ export interface CartFilter {
     category?: string[] | null;
     startDate?: Date | null;
     endDate?: Date | null;
-    userName?: string[] | null;
+    /** Ersteller per User-ID – Anzeigenamen sind nicht eindeutig (DIV-124). */
+    userId?: number[] | null;
 }

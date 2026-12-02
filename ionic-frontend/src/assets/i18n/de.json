@@ -398,23 +398,19 @@
         },
         "user_profile": {
             "change_username": {
-                "header": "Benutzername ändern:",
+                "header": "Anzeigename ändern:",
                 "cancel": "Abbrechen",
                 "ok": "OK",
-                "loading": "Ändere Benutzername...",
-                "placeholder": "Benutzername",
+                "loading": "Ändere Anzeigename...",
+                "placeholder": "Anzeigename",
                 "error_message_page": {
-                    "header": "Unzulässiger Benutzername!",
-                    "message": "Der Benutzername darf nicht leer sein."
+                    "header": "Unzulässiger Anzeigename!",
+                    "message": "Der Anzeigename darf nicht leer sein."
                 },
                 "error_message_service": {
-                    "exists": {
-                        "header": "Benutzername bereits vergeben!",
-                        "message": "Der Benutzername \"{{userName}}\" ist bereits vergeben. Bitte wähle einen anderen Namen."
-                    },
                     "not_allowed": {
-                        "header": "Benutzername nicht erlaubt!",
-                        "message": "Der Benutzername \"{{userName}}\" ist nicht erlaubt. Bitte wähle einen anderen Namen."
+                        "header": "Anzeigename nicht erlaubt!",
+                        "message": "Der Anzeigename \"{{userName}}\" ist nicht erlaubt. Bitte wähle einen anderen Namen."
                     }
                 }
             },
@@ -461,7 +457,7 @@
                 "message": "Passwort oder E-Mail falsch.",
                 "message_invalid_credentials": "Passwort oder E-Mail falsch. Nach mehreren Fehlversuchen wird die Anmeldung vorübergehend gesperrt – nutze bei Bedarf „Passwort vergessen?“.",
                 "message_email_exists": "Die E-Mail Adresse ist bereits vergeben.",
-                "message_username_exists": "Der Benutzername ist bereits vergeben.",
+                "message_username_not_allowed": "Dieser Anzeigename ist nicht erlaubt. Bitte wähle einen anderen Namen.",
                 "message_device_id_missing": "Dein Gerät konnte nicht erkannt werden. Bitte versuche es erneut.",
                 "message_too_many_attempts": "Zu viele fehlgeschlagene Anmeldeversuche. Bitte warte einige Minuten und versuche es dann erneut.",
                 "message_too_many_attempts_wait": "Zu viele fehlgeschlagene Anmeldeversuche. Bitte versuche es in spätestens {{minutes}} Min. erneut."
@@ -482,7 +478,7 @@
         "text_login": "Anmelden",
         "text_register": "Registrieren",
         "form": {
-            "username": "Benutzername",
+            "username": "Anzeigename",
             "email": "E-Mail",
             "password": "Passwort",
             "error_messages": {

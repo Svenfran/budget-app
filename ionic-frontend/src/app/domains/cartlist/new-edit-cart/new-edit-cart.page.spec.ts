@@ -32,6 +32,8 @@ describe('NewEditCartPage', () => {
     datePurchased: '2025-05-01',
   });
   const fremde = aCart({ id: 2, groupId: GROUP_ID, userDto: aUser({ userName: 'Ben' }), categoryDto: lebensmittel });
+  // DIV-124: anderes Mitglied mit demselben Anzeigenamen wie die angemeldete Anna
+  const namensvetterin = aCart({ id: 3, groupId: GROUP_ID, userDto: aUser({ userName: 'Anna' }), categoryDto: lebensmittel });
 
   let fixture: ComponentFixture<NewEditCartPage>;
   let page: NewEditCartPage;
@@ -74,7 +76,7 @@ describe('NewEditCartPage', () => {
           groupMembershipHistory: signal([]),
           getGroupMembershipHistoryForGroupAndUser: jasmine.createSpy('getGroupMembershipHistoryForGroupAndUser'),
         } },
-        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: 9, name: 'Anna' })) },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: LoadingController, useValue: { create: loadingCreate } },
         { provide: MenuController, useValue: { enable: jasmine.createSpy('enable').and.resolveTo(true) } },
         { provide: LanguageService, useValue: { currentLang: signal('de') } },
@@ -177,6 +179,15 @@ describe('NewEditCartPage', () => {
 
       expect(loadingCreate).toHaveBeenCalledTimes(1);
       expect(cartService.addCart).toHaveBeenCalledTimes(1);
+    });
+
+    it('Ausgabe eines gleichnamigen anderen Mitglieds als Vorlage: leere Neuanlage ohne Hinweis (DIV-124)', () => {
+      createPage({ duplicateOf: '3' }, [vorlage, fremde, namensvetterin]);
+      answerCategories([lebensmittel, drogerie]);
+
+      expect(page.isDuplicate).toBeFalse();
+      expect(page.form.value.title).toBe('');
+      expect(fixture.nativeElement.querySelector('.duplicate-hint')).toBeNull();
     });
 
     it('fremde Ausgabe als Vorlage: leere Neuanlage ohne Hinweis', () => {

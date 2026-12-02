@@ -7,6 +7,7 @@ import { UserDto } from 'src/app/model/user-dto';
 import { AlertService } from 'src/app/service/alert.service';
 import { API_ERROR_CODES, apiErrorCode } from 'src/app/service/api-error';
 import { GroupService } from 'src/app/service/group.service';
+import { INIT_VALUES } from 'src/app/constants/default-values';
 import { environment } from 'src/environments/environment';
 import { PasswordChangeDto } from '../model/password-change-dto';
 import { ResetPasswordDto } from '../model/reset-password-dto';
@@ -68,15 +69,18 @@ export class UserprofileService {
           // Übersicht und Ausgaben zeigen Namen aus Server-Daten: neu laden, damit der neue Name ohne
           // manuelles Aktualisieren erscheint
           this.groupService.triggerUpdate();
+          // Mitgliederliste der aktiven Gruppe still nachladen (DIV-124): Labels gleichnamiger Personen nutzen sie;
+          // Fehler lassen den alten Stand, eine inzwischen geöffnete andere Liste bleibt (LoadOptions.silent)
+          const activeGroup = this.groupService.activeGroup();
+          if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
+            this.groupService.getGroupMembers(activeGroup.id, { silent: true });
+          }
         },
         error: (err) => {
           console.error("Error changing user name:", err);
           const code = apiErrorCode(err);
-          if (code === API_ERROR_CODES.USER_NAME_ALREADY_EXISTS) {
-            let header = this.translate.instant("alerts.user_profile.change_username.error_message_service.exists.header");
-            let message = this.translate.instant("alerts.user_profile.change_username.error_message_service.exists.message", {userName: userDto.userName.trim()});
-            this.alertService.showErrorAlert(header, message);
-          } else if (code === API_ERROR_CODES.USER_NAME_NOT_ALLOWED) {
+          // Namen sind nicht eindeutig (DIV-124): nur reservierte und leere Namen werden abgelehnt (M8)
+          if (code === API_ERROR_CODES.USER_NAME_NOT_ALLOWED) {
             let header = this.translate.instant("alerts.user_profile.change_username.error_message_service.not_allowed.header");
             let message = this.translate.instant("alerts.user_profile.change_username.error_message_service.not_allowed.message", {userName: userDto.userName.trim()});
             this.alertService.showErrorAlert(header, message);

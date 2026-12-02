@@ -280,7 +280,7 @@ export class NewEditCartPage implements OnInit {
   private findDuplicateSource(): Cart | undefined {
     const duplicateOf = this.route.snapshot.queryParamMap.get('duplicateOf');
     if (!duplicateOf) return undefined;
-    return duplicateSource(this.cartList(), +duplicateOf, this.activeGroup.id, this.user?.name);
+    return duplicateSource(this.cartList(), +duplicateOf, this.activeGroup.id, this.user?.id);
   }
 
   /** Nach dem Laden: eine vorbelegte, in der Gruppe nicht (mehr) vorhandene Kategorie leeren, Pflichtmeldung zeigen. */

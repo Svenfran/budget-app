@@ -25,17 +25,17 @@ export function duplicateFormValues(cart: Cart): DuplicateFormValues {
 /**
  * Vorlage für „Duplizieren“: nur ein eigener, regulärer Cart der aktiven Gruppe aus der geladenen Liste. Sonst
  * `undefined` – das Formular öffnet dann als leere Neuanlage (veraltete Liste, manipulierte URL). Eigentum wird wie bei
- * den Sliding-Aktionen über den Nutzernamen bestimmt.
+ * den Sliding-Aktionen über die User-ID bestimmt (DIV-124: Anzeigenamen sind nicht eindeutig).
  */
 export function duplicateSource(
   cartList: Cart[],
   cartId: number,
   groupId: number,
-  userName: string | undefined,
+  userId: number | undefined,
 ): Cart | undefined {
   const cart = cartList.find(c => c.id === cartId);
-  if (!cart || !userName) return undefined;
-  if (cart.groupId !== groupId || cart.userDto?.userName !== userName || cart.deleted) return undefined;
+  if (!cart || userId == null) return undefined;
+  if (cart.groupId !== groupId || cart.userDto?.id !== userId || cart.deleted) return undefined;
   // Ausgleichszahlungen (DIV-74: an der Verknüpfung erkannt) werden nur über das Settlement-Sheet angelegt
   if (cart.settlementId) return undefined;
   return cart;

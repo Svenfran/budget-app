@@ -53,7 +53,7 @@
                     [placeholder]="'domains.spendings.overlay.filter.placeholder_cart_owner' | translate"
                     [attr.aria-label]="'domains.spendings.overlay.filter.placeholder_cart_owner' | translate"
                     [interfaceOptions]="{ header: ('domains.spendings.overlay.filter.placeholder_cart_owner' | translate) }">
-          <ion-select-option *ngFor="let member of members()" [value]="member.userName">{{ member.userName }}</ion-select-option>
+          <ion-select-option *ngFor="let member of members()" [value]="member.id">{{ memberLabel(member) }}</ion-select-option>
         </ion-select>
       </ion-item>
 

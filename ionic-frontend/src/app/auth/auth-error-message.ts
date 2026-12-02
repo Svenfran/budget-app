@@ -4,8 +4,8 @@ const ERROR_MESSAGES = 'alerts.authenticate.error_messages';
 
 /**
  * i18n-Key der Fehlermeldung nach fehlgeschlagenem Login bzw. fehlgeschlagener Registrierung (Status 0 behandelt die
- * Auth-Seite selbst). Ausgewertet wird nur der Fehlercode des Backends (DIV-108), nie der Text; „E-Mail bzw. Name
- * vergeben“ gilt nur für die Registrierung. Ohne bekannten Code: allgemeine Meldung.
+ * Auth-Seite selbst). Ausgewertet wird nur der Fehlercode des Backends (DIV-108), nie der Text; „E-Mail vergeben“ und
+ * „Name nicht erlaubt“ gelten nur für die Registrierung. Ohne bekannten Code: allgemeine Meldung.
  * Login-Rate-Limit (DIV-64): 429 und falsche Zugangsdaten (403 ohne Code) werden am Status erkannt.
  */
 export function authErrorMessageKey(err: unknown, isRegistration: boolean): string {
@@ -26,8 +26,9 @@ export function authErrorMessageKey(err: unknown, isRegistration: boolean): stri
   if (isRegistration && code === API_ERROR_CODES.EMAIL_ALREADY_EXISTS) {
     return `${ERROR_MESSAGES}.message_email_exists`;
   }
-  if (isRegistration && code === API_ERROR_CODES.USER_NAME_ALREADY_EXISTS) {
-    return `${ERROR_MESSAGES}.message_username_exists`;
+  // Namen sind nicht eindeutig (DIV-124); abgelehnt werden nur reservierte und leere Namen (M11)
+  if (isRegistration && code === API_ERROR_CODES.USER_NAME_NOT_ALLOWED) {
+    return `${ERROR_MESSAGES}.message_username_not_allowed`;
   }
   return `${ERROR_MESSAGES}.message`;
 }

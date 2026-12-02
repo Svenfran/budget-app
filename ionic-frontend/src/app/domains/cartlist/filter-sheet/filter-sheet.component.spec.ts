@@ -1,12 +1,15 @@
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { IonicModule, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
-import { aCategory, aGroup } from 'src/testing/test-data';
-import { provideServiceTesting } from 'src/testing/test-providers';
+import { UserDto } from 'src/app/model/user-dto';
+import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
+import { AuthService } from 'src/app/auth/auth.service';
+import { aCategory, aGroup, aLoggedInUser } from 'src/testing/test-data';
+import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { removeOverlays } from 'src/testing/overlay-cleanup';
 import { CartFilter } from '../model/cart-filter';
 import { DatePickerRef, FilterSheetComponent } from './filter-sheet.component';
@@ -21,7 +24,7 @@ describe('FilterSheetComponent (DIV-71)', () => {
   const MODAL_ID = 'filter-sheet-42';
   const group = aGroup({ id: 7, name: 'WG' });
   const noCriteria: CartFilter = {
-    title: null, description: null, category: null, startDate: null, endDate: null, userName: null,
+    title: null, description: null, category: null, startDate: null, endDate: null, userId: null,
   };
   const key = (suffix: string) => `domains.spendings.overlay.filter.${suffix}`;
 
@@ -61,10 +64,14 @@ describe('FilterSheetComponent (DIV-71)', () => {
       providers: [
         ...provideServiceTesting(),
         { provide: ModalController, useValue: modalCtrl },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: 1, name: 'Sven' })) },
         {
           provide: GroupService, useValue: {
             activeGroup: signal(group),
+            activeGroupId: signal(group.id),
             groupMembersWithOwner: signal([{ id: 1, userName: 'Sven' }, { id: 2, userName: 'Anna' }]),
+            groupMembers: signal<GroupMembers>({ id: group.id, name: 'WG', ownerId: 1, ownerName: 'Sven',
+              members: [{ id: 2, userName: 'Anna' }] }),
             getGroupMembers,
           },
         },
@@ -84,12 +91,12 @@ describe('FilterSheetComponent (DIV-71)', () => {
 
   it('belegt das Formular mit dem angewendeten Filter vor und zeigt die Datumswerte (AC 3)', () => {
     render({
-      title: 'Edeka', description: 'Woche', category: ['Drogerie'], userName: ['Anna'],
+      title: 'Edeka', description: 'Woche', category: ['Drogerie'], userId: [2],
       startDate: new Date(2025, 5, 1), endDate: new Date(2025, 5, 30),
     });
 
     expect(component.form.getRawValue()).toEqual({
-      title: 'Edeka', description: 'Woche', categories: ['Drogerie'], members: ['Anna'],
+      title: 'Edeka', description: 'Woche', categories: ['Drogerie'], members: [2],
       startDate: '2025-06-01', endDate: '2025-06-30',
     });
     expect(dateItem('startDate').textContent).toContain('01.06.2025');
@@ -163,15 +170,15 @@ describe('FilterSheetComponent (DIV-71)', () => {
   });
 
   it('verändert den übergebenen (angewendeten) Filter nicht', () => {
-    const applied: CartFilter = { title: 'Edeka', category: ['Drogerie'], userName: ['Anna'], startDate: new Date(2025, 5, 1) };
+    const applied: CartFilter = { title: 'Edeka', category: ['Drogerie'], userId: [2], startDate: new Date(2025, 5, 1) };
     render(applied);
 
     component.form.controls.categories.value!.push('Lebensmittel');
-    component.form.patchValue({ title: 'Rossmann', members: ['Sven'] });
+    component.form.patchValue({ title: 'Rossmann', members: [1] });
     click(button('btn-reset'));
     click(button('btn-apply'));
 
-    expect(applied).toEqual({ title: 'Edeka', category: ['Drogerie'], userName: ['Anna'], startDate: new Date(2025, 5, 1) });
+    expect(applied).toEqual({ title: 'Edeka', category: ['Drogerie'], userId: [2], startDate: new Date(2025, 5, 1) });
   });
 
   describe('ungültiger Datumsbereich (AC 9)', () => {
@@ -353,7 +360,42 @@ describe('FilterSheetComponent (DIV-71)', () => {
     expect((selects[0] as HTMLIonSelectElement).multiple).toBeTrue();
     expect(options(0)).toEqual(['Lebensmittel', 'Drogerie']);
     expect((selects[1] as HTMLIonSelectElement).multiple).toBeTrue();
-    expect(options(1)).toEqual(['Sven', 'Anna']);
+    expect(options(1)).toEqual([1, 2]);
+  });
+
+  it('gleichnamige Ersteller: zwei Optionen mit ihrer User-ID als Wert und „(#id)“ im Text (DIV-124)', () => {
+    const groupService = TestBed.inject(GroupService);
+    (groupService.groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
+      .set([{ id: 1, userName: 'Sven' }, { id: 2, userName: 'Anna' }, { id: 3, userName: 'Anna' }]);
+    (groupService.groupMembers as WritableSignal<GroupMembers>).set({ id: group.id, name: 'WG', ownerId: 1,
+      ownerName: 'Sven', members: [{ id: 2, userName: 'Anna' }, { id: 3, userName: 'Anna' }] });
+    render();
+
+    const ersteller = el().querySelectorAll('ion-select')[1];
+    const options = Array.from(ersteller.querySelectorAll('ion-select-option')) as HTMLIonSelectOptionElement[];
+
+    expect(options.map(option => option.value)).toEqual([1, 2, 3]);
+    expect(options.map(option => option.textContent!.trim())).toEqual(['Sven', 'Anna (#2)', 'Anna (#3)']);
+  });
+
+  it('ohne Namensgleichheit: Optionstexte ohne Zusatz (DIV-124)', () => {
+    render();
+
+    const ersteller = el().querySelectorAll('ion-select')[1];
+    const texts = Array.from(ersteller.querySelectorAll('ion-select-option')).map(option => option.textContent!.trim());
+
+    expect(texts).toEqual(['Sven', 'Anna']);
+  });
+
+  it('Mitgliederliste einer anderen Gruppe zählt nicht für die Kollision (DIV-124, F-010)', () => {
+    const groupService = TestBed.inject(GroupService);
+    (groupService.groupMembersWithOwner as unknown as WritableSignal<UserDto[]>)
+      .set([{ id: 1, userName: 'Sven' }, { id: 4, userName: 'Sven' }]);
+    (groupService.groupMembers as WritableSignal<GroupMembers>).set({ id: 99, name: 'Andere', ownerId: 4,
+      ownerName: 'Sven', members: [] });
+    render();
+
+    expect(component.memberLabel({ id: 4, userName: 'Sven' })).toBe('Sven');
   });
 
   // Gerätetest 200 %: das schwebende Label von ion-select wurde abgeschnitten → Platzhalter + aria-label

@@ -178,14 +178,14 @@ public class UserProfileService {
         userRepository.save(user);
     }
 
-    public UserDto changeUserName(UserDto userDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, UserNameAlreadyExistsException, UserNameNotAllowedException {
+    public UserDto changeUserName(UserDto userDto) throws UserNotFoundException, UserIsNotAuthenticatedUser, UserNameNotAllowedException {
         var userAuth = dataLoaderService.getAuthenticatedUser();
         var userChange = dataLoaderService.loadUser(userDto.getId());
         verificationService.verifyIsAuthenticatedUser(userChange, userAuth);
         // Umgebende Leerzeichen (z. B. von der Tastatur-Autovervollständigung) nicht mitspeichern
         var userName = userDto.getUserName() == null ? null : userDto.getUserName().trim();
+        // Namen sind nicht eindeutig (DIV-124)
         verificationService.verifyUserNameIsAllowed(userName);
-        verificationService.verifyUserNameNotExists(userName);
         userChange.setName(userName);
         return new UserDto(userRepository.save(userChange), userChange.getEmail());
     }

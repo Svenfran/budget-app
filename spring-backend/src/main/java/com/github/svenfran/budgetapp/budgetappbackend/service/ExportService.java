@@ -13,6 +13,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.ExcelWriter;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.Translator;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.export.CartExportRow;
+import com.github.svenfran.budgetapp.budgetappbackend.helper.export.ExportUserNames;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.export.GroupExport;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.export.MembershipExportRow;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -99,10 +101,25 @@ public class ExportService {
         return result;
     }
 
+    /**
+     * Personennamen erhalten bei Namensgleichheit innerhalb der Gruppe den Zusatz „(#id)“ (DIV-124, {@link
+     * ExportUserNames}); die Kollisionsmenge sind alle Nutzer aus Carts und Mitgliedschaften dieser Gruppe – nicht des
+     * ganzen Exports, denn jede Gruppe hat eigene Blätter bzw. Dateien.
+     */
     private GroupExport toGroupExport(Group group, Map<Long, String> userNames) throws UserNotFoundException {
-        var carts = dataLoaderService.loadCartListForGroup(group.getId()).stream()
+        var cartList = dataLoaderService.loadCartListForGroup(group.getId());
+        var histories = dataLoaderService.loadMembershipHistoryForGroup(group.getId());
+
+        Map<Long, String> displayNames = new LinkedHashMap<>();
+        for (GroupMembershipHistory history : histories) {
+            displayNames.put(history.getUserId(), userName(history.getUserId(), userNames));
+        }
+        cartList.forEach(cart -> displayNames.putIfAbsent(cart.getUser().getId(), displayName(cart.getUser().getName())));
+        var labels = ExportUserNames.labels(displayNames);
+
+        var carts = cartList.stream()
                 .map(cart -> new CartExportRow(
-                        displayName(cart.getUser().getName()),
+                        labels.get(cart.getUser().getId()),
                         cart.getTitle(),
                         cart.getDescription(),
                         DateUtils.toLocalDate(cart.getDatePurchased()),
@@ -113,9 +130,9 @@ public class ExportService {
                 .toList();
 
         List<MembershipExportRow> memberships = new ArrayList<>();
-        for (GroupMembershipHistory history : dataLoaderService.loadMembershipHistoryForGroup(group.getId())) {
+        for (GroupMembershipHistory history : histories) {
             memberships.add(new MembershipExportRow(
-                    userName(history.getUserId(), userNames),
+                    labels.get(history.getUserId()),
                     DateUtils.toLocalDate(history.getMembershipStart()),
                     history.getMembershipEnd() != null ? DateUtils.toLocalDate(history.getMembershipEnd()) : null,
                     history.getType().toString()));

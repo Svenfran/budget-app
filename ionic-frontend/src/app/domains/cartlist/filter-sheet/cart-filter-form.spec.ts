@@ -1,7 +1,8 @@
 import { FormControl, FormGroup } from '@angular/forms';
 import { CartFilter } from '../model/cart-filter';
+import { aCart, aUser } from 'src/testing/test-data';
 import {
-  CartFilterFormValue, dateRangeValidator, purchaseDayOf, toCartFilter, toFormValue,
+  applyCartFilter, CartFilterFormValue, dateRangeValidator, purchaseDayOf, toCartFilter, toFormValue,
 } from './cart-filter-form';
 
 // DIV-71: Abbildung zwischen angewendetem Filter und Formular des Filter-Sheets. Feste lokale Daten, nie das aktuelle.
@@ -10,7 +11,7 @@ describe('cart-filter-form (DIV-71)', () => {
     title: null, description: null, categories: null, members: null, startDate: null, endDate: null,
   };
   const noCriteria: CartFilter = {
-    title: null, description: null, category: null, startDate: null, endDate: null, userName: null,
+    title: null, description: null, category: null, startDate: null, endDate: null, userId: null,
   };
 
   describe('toFormValue', () => {
@@ -20,25 +21,25 @@ describe('cart-filter-form (DIV-71)', () => {
 
     it('übernimmt alle Felder, Datum als lokaler ISO-Tag (auch über Monats- und Jahresgrenzen)', () => {
       const value = toFormValue({
-        title: 'Edeka', description: 'Woche', category: ['Lebensmittel'], userName: ['Sven'],
+        title: 'Edeka', description: 'Woche', category: ['Lebensmittel'], userId: [1],
         startDate: new Date(2024, 11, 31), endDate: new Date(2025, 0, 1),
       });
 
       expect(value).toEqual({
-        title: 'Edeka', description: 'Woche', categories: ['Lebensmittel'], members: ['Sven'],
+        title: 'Edeka', description: 'Woche', categories: ['Lebensmittel'], members: [1],
         startDate: '2024-12-31', endDate: '2025-01-01',
       });
     });
 
     it('kopiert die Auswahl-Arrays, statt sie mit dem angewendeten Filter zu teilen', () => {
-      const filter: CartFilter = { category: ['Lebensmittel'], userName: ['Sven'] };
+      const filter: CartFilter = { category: ['Lebensmittel'], userId: [1] };
 
       const value = toFormValue(filter);
       value.categories!.push('Drogerie');
-      value.members!.push('Anna');
+      value.members!.push(2);
 
       expect(filter.category).toEqual(['Lebensmittel']);
-      expect(filter.userName).toEqual(['Sven']);
+      expect(filter.userId).toEqual([1]);
     });
   });
 
@@ -74,14 +75,14 @@ describe('cart-filter-form (DIV-71)', () => {
     });
 
     it('kopiert die Auswahl-Arrays aus dem Formular', () => {
-      const value: CartFilterFormValue = { ...emptyForm, categories: ['Lebensmittel'], members: ['Sven'] };
+      const value: CartFilterFormValue = { ...emptyForm, categories: ['Lebensmittel'], members: [1] };
 
       const filter = toCartFilter(value);
       value.categories!.push('Drogerie');
-      value.members!.push('Anna');
+      value.members!.push(2);
 
       expect(filter.category).toEqual(['Lebensmittel']);
-      expect(filter.userName).toEqual(['Sven']);
+      expect(filter.userId).toEqual([1]);
     });
   });
 
@@ -90,7 +91,7 @@ describe('cart-filter-form (DIV-71)', () => {
     it('vollständig normalisierter Filter bleibt gleich', () => {
       const filter: CartFilter = {
         title: 'Edeka', description: 'Woche', category: ['Lebensmittel', 'Drogerie'],
-        startDate: new Date(2025, 5, 1), endDate: new Date(2025, 5, 30), userName: ['Sven'],
+        startDate: new Date(2025, 5, 1), endDate: new Date(2025, 5, 30), userId: [1],
       };
 
       expect(toCartFilter(toFormValue(filter))).toEqual(filter);
@@ -106,7 +107,7 @@ describe('cart-filter-form (DIV-71)', () => {
     });
 
     it('Whitespace-Titel und leere Auswahl → null', () => {
-      expect(toCartFilter(toFormValue({ title: '  ', category: [], userName: [] }))).toEqual(noCriteria);
+      expect(toCartFilter(toFormValue({ title: '  ', category: [], userId: [] }))).toEqual(noCriteria);
     });
 
     it('Datum mit Uhrzeit → lokale Mitternacht desselben Tages', () => {
@@ -143,6 +144,27 @@ describe('cart-filter-form (DIV-71)', () => {
     it('vergleicht über Monats- und Jahresgrenzen korrekt', () => {
       expect(form('2025-01-01', '2024-12-31').errors).toEqual({ dateRange: true });
       expect(form('2025-09-30', '2025-10-01').valid).toBeTrue();
+    });
+  });
+
+  // DIV-124: Anzeigenamen sind nicht eindeutig – der Ersteller-Filter vergleicht IDs, nie Namen
+  describe('applyCartFilter – Ersteller', () => {
+    const anna = aUser({ userName: 'Anna' });
+    const andereAnna = aUser({ userName: 'Anna' });
+    const ben = aUser({ userName: 'Ben' });
+    const carts = [
+      aCart({ title: 'Edeka', userDto: anna }),
+      aCart({ title: 'Bäcker', userDto: andereAnna }),
+      aCart({ title: 'Kino', userDto: ben }),
+    ];
+
+    it('filtert gleichnamige Ersteller getrennt nach ID', () => {
+      expect(applyCartFilter(carts, { userId: [anna.id] }).map(c => c.title)).toEqual(['Edeka']);
+      expect(applyCartFilter(carts, { userId: [andereAnna.id] }).map(c => c.title)).toEqual(['Bäcker']);
+    });
+
+    it('mehrere IDs: Cart passt zu einer davon', () => {
+      expect(applyCartFilter(carts, { userId: [andereAnna.id, ben.id] }).map(c => c.title)).toEqual(['Bäcker', 'Kino']);
     });
   });
 

@@ -28,12 +28,22 @@
 
 // Mitgliedsname einzeilig, lange Namen per Ellipsis (DIV-79, statt slice im Template); Zeilenhöhe bleibt gleich.
 // Gilt auch für gelöschte/entfernte Nutzer (kursiv mit Zusatz), damit deren Zeile nicht umbricht.
+// DIV-124: gekürzt wird nur der Name; der Zusatz „(#id)“ gleichnamiger Ersteller steht daneben und bleibt sichtbar.
 .cart-user {
-    display: block;
+    display: flex;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.cart-user__name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+}
+
+.cart-user__suffix {
+    flex: none;
+    white-space: pre;
 }
 
 .category-circle {
@@ -89,7 +99,21 @@
     min-width: 0;
 }
 
+// Bezeichnung und Zusatz „(#id)“ (DIV-124): nur die Bezeichnung wird nach zwei Zeilen gekürzt
+.spendings-summary__label-row {
+    display: flex;
+    align-items: flex-end;
+    min-width: 0;
+}
+
+.spendings-summary__label-suffix {
+    flex: none;
+    white-space: pre;
+    font-weight: 600;
+}
+
 .spendings-summary__label {
+    min-width: 0;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -189,6 +213,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Zusatz „(#id)“ gleichnamiger Ersteller (DIV-124): nie gekürzt, nur der Name davor */
+.spendings-filter__chip-suffix {
+    flex: none;
+    white-space: pre;
 }
 
 .spendings-filter__chip-remove {

@@ -398,23 +398,19 @@
         },
         "user_profile": {
             "change_username": {
-                "header": "Cambiar nombre de usuario:",
+                "header": "Cambiar nombre visible:",
                 "cancel": "Cancelar",
                 "ok": "OK",
-                "loading": "Cambiando nombre de usuario...",
-                "placeholder": "Nombre de usuario",
+                "loading": "Cambiando nombre visible...",
+                "placeholder": "Nombre visible",
                 "error_message_page": {
-                    "header": "¡Nombre de usuario no válido!",
-                    "message": "El nombre de usuario no puede estar vacío."
+                    "header": "¡Nombre visible no válido!",
+                    "message": "El nombre visible no puede estar vacío."
                 },
                 "error_message_service": {
-                    "exists": {
-                        "header": "¡Nombre de usuario ya en uso!",
-                        "message": "El nombre de usuario \"{{userName}}\" ya está en uso. Por favor elige otro."
-                    },
                     "not_allowed": {
-                        "header": "Nombre de usuario no permitido.",
-                        "message": "El nombre de usuario \"{{userName}}\" no está permitido. Por favor, elige otro."
+                        "header": "Nombre visible no permitido.",
+                        "message": "El nombre visible \"{{userName}}\" no está permitido. Por favor, elige otro."
                     }
                 }
             },
@@ -461,7 +457,7 @@
                 "message": "Contraseña o dirección de email incorrectos.",
                 "message_invalid_credentials": "Contraseña o dirección de email incorrectos. Tras varios intentos fallidos, el inicio de sesión se bloquea temporalmente; si lo necesitas, usa «¿Olvidaste tu contraseña?».",
                 "message_email_exists": "La dirección de email ya está ocupada.",
-                "message_username_exists": "El nombre de usuario ya está ocupado.",
+                "message_username_not_allowed": "Este nombre visible no está permitido. Por favor, elige otro.",
                 "message_device_id_missing": "No se pudo identificar tu dispositivo. Por favor inténtalo de nuevo.",
                 "message_too_many_attempts": "Demasiados intentos de inicio de sesión fallidos. Espera unos minutos e inténtalo de nuevo.",
                 "message_too_many_attempts_wait": "Demasiados intentos de inicio de sesión fallidos. Inténtalo de nuevo en {{minutes}} min como máximo."
@@ -482,7 +478,7 @@
         "text_login": "Acceso",
         "text_register": "Registro",
         "form": {
-            "username": "Nombre de usuario",
+            "username": "Nombre visible",
             "email": "Dirección de email",
             "password": "Contraseña",
             "error_messages": {

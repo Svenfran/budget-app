@@ -5,7 +5,7 @@ describe('authErrorMessageKey', () => {
   const err = (status: number, error: unknown) => ({ status, error });
   const coded = (status: number, code: string, message: string) => err(status, { code, message });
 
-  // Fehlercodes wie in AuthenticationControllerApiSpec (Vertrag M5, M6, X3, R1; DIV-108)
+  // Fehlercodes wie in AuthenticationControllerApiSpec (Vertrag M5, M11, X3, R1; DIV-108, DIV-124)
   const cases: [string, unknown, boolean, string][] = [
     ['Login ohne DeviceId → eigene Meldung',
       coded(400, 'DEVICE_ID_REQUIRED', 'DeviceId is required'), false, 'message_device_id_missing'],
@@ -15,8 +15,12 @@ describe('authErrorMessageKey', () => {
       coded(400, 'EMAIL_ALREADY_EXISTS', 'User with email max@example.de already exists'), true, 'message_email_exists'],
     ['Registrierung, E-Mail vergeben durch parallele Registrierung (Text ohne Adresse) → E-Mail vergeben',
       coded(400, 'EMAIL_ALREADY_EXISTS', 'User with email already exists'), true, 'message_email_exists'],
-    ['Registrierung mit vergebenem Namen → Name vergeben',
-      coded(400, 'USER_NAME_ALREADY_EXISTS', 'User with name max already exists'), true, 'message_username_exists'],
+    ['Registrierung mit reserviertem oder leerem Namen (M11) → Name nicht erlaubt',
+      coded(400, 'USER_NAME_NOT_ALLOWED', 'User name is not allowed'), true, 'message_username_not_allowed'],
+    ['Login mit USER_NAME_NOT_ALLOWED → allgemeine Meldung (nur bei Registrierung relevant)',
+      coded(400, 'USER_NAME_NOT_ALLOWED', 'User name is not allowed'), false, 'message'],
+    ['Registrierung mit altem Text ohne Code (älteres Backend, Name vergeben) → allgemeine Meldung',
+      err(400, 'User with name max already exists'), true, 'message'],
     ['Login mit EMAIL_ALREADY_EXISTS → allgemeine Meldung (nur bei Registrierung relevant)',
       coded(400, 'EMAIL_ALREADY_EXISTS', 'User with email max@example.de already exists'), false, 'message'],
     // DIV-64: falsche Zugangsdaten und Rate-Limit am Status erkannt (Texte/Codes wie in AuthenticationControllerApiSpec)

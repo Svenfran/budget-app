@@ -64,22 +64,4 @@ class UserRepositoryIntegrationSpec extends IntegrationSpec {
         e.cause instanceof ConstraintViolationException
         (e.cause as ConstraintViolationException).constraintName == 'uk_user_details_email'
     }
-
-    def "Suche per Name '#gesucht' findet den Nutzer: #gefunden"() {
-        given:
-        def alfredId = fixtures.user(name: 'alfred').id
-        LOG.info('Szenario: User {} mit Name alfred', alfredId)
-
-        when:
-        def foundId = userRepository.findByName(gesucht).map { it.id }.orElse(null)
-        LOG.info('userRepository.findByName(\'{}\') -> User {}', gesucht, foundId)
-
-        then:
-        foundId == (gefunden ? alfredId : null)
-
-        where:
-        gesucht     || gefunden
-        'alfred'    || true
-        'unbekannt' || false
-    }
 }

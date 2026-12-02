@@ -12,7 +12,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidRefreshT
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MissingDeviceIdException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.TooManyLoginAttemptsException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserAlreadyExistException;
-import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNameAlreadyExistsException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNameNotAllowedException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.service.AuthenticationService;
 import com.github.svenfran.budgetapp.budgetappbackend.service.LoginService;
@@ -47,7 +47,7 @@ public class AuthenticationController {
 
 
     @PostMapping("/register")
-    public ResponseEntity<AuthenticationResponse> register(@Valid @RequestBody RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameAlreadyExistsException, MissingDeviceIdException, InvalidPasswordException {
+    public ResponseEntity<AuthenticationResponse> register(@Valid @RequestBody RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameNotAllowedException, MissingDeviceIdException, InvalidPasswordException {
         return ResponseEntity.ok(authenticationService.register(request, bindingResult));
     }
 
