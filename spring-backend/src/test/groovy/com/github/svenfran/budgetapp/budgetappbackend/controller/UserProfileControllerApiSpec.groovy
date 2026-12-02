@@ -116,20 +116,42 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         'ohne Body'          | null
     }
 
-    def "Nutzername bereits vergeben: 400 mit dem Namen in der Meldung"() {
+    def "Nutzername eines anderen Nutzers ist erlaubt, IDs und Verknüpfungen bleiben (DIV-124)"() {
         given:
         def anna = fixtures.user()
         def ben = fixtures.user()
-        LOG.info('Szenario: User {} ändert den Namen auf den von User {} (\'{}\')', anna.id, ben.id, ben.name)
+        def wg = fixtures.group(owner: ben, members: [anna])
+        def einkauf = fixtures.cart(wg, user: anna, title: 'Einkauf')
+        def annaId = anna.id
+        def benId = ben.id
+        def benName = ben.name
+        def groupId = wg.group.id
+        def cartId = einkauf.id
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Owner {} (\'{}\'), Mitglied {} mit Cart {} ändert den Namen auf \'{}\'',
+                groupId, benId, benName, annaId, cartId, benName)
 
         when:
-        def response = changeUserName(anna, ben.name)
-        LOG.info('Antwort: {}', response.contentAsString)
+        def response = changeUserName(anna, benName)
+        flushAndClear()
+        def annaNachher = userRepository.findById(annaId).orElseThrow()
+        def benNachher = userRepository.findById(benId).orElseThrow()
+        def cartNutzerId = entityManager.createQuery('select c.user.id from Cart c where c.id = :id', Long)
+                .setParameter('id', cartId).singleResult
+        def mitgliederIds = entityManager.createQuery(
+                'select m.id from Group g join g.members m where g.id = :id', Long).setParameter('id', groupId).resultList
+        LOG.info('Antwort: {} userName \'{}\'; User {} \'{}\', User {} \'{}\', Cart {} von User {}, Mitglieder {}',
+                response.status, json(response).userName, annaNachher.id, annaNachher.name, benNachher.id,
+                benNachher.name, cartId, cartNutzerId, mitgliederIds)
 
         then:
-        response.status == 400
-        // Legacy-Text (ältere App-Versionen erkennen den Fall per Substring des gesendeten Namens)
-        response.contentAsString == "User with name ${ben.name} already exists".toString()
+        response.status == 201
+        json(response).userName == benName
+        json(response).id as Long == annaId
+        annaNachher.name == benName
+        benNachher.name == benName
+        cartNutzerId == annaId
+        mitgliederIds == [annaId]
     }
 
     def "Nutzername ändern speichert den Namen ohne umgebende Leerzeichen"() {
@@ -148,7 +170,7 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         userRepository.findById(anna.id).get().name == 'Annika'
     }
 
-    def "Nutzername ändern auf einen vergebenen Namen mit Leerzeichen am Ende wird abgelehnt"() {
+    def "Nutzername ändern auf einen vergebenen Namen mit Leerzeichen am Ende speichert ihn ohne Leerzeichen (DIV-124)"() {
         given:
         def anna = fixtures.user()
         def ben = fixtures.user()
@@ -156,11 +178,13 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
 
         when:
         def response = changeUserName(anna, ben.name + ' ')
-        LOG.info('Antwort: {}', response.contentAsString)
+        flushAndClear()
+        LOG.info('Antwort: {} userName \'{}\'', response.status, json(response).userName)
 
         then:
-        response.status == 400
-        response.contentAsString == "User with name ${ben.name} already exists".toString()
+        response.status == 201
+        json(response).userName == ben.name
+        userRepository.findById(anna.id).get().name == ben.name
     }
 
     def "Reservierter Nutzername: 400 'User name is not allowed'"() {
@@ -256,7 +280,6 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
         def anna = fixtures.user()
         def berta = fixtures.user(name: 'Berta', email: 'berta@example.de')
         def (request, body) = switch (fall) {
-            case 'Name vergeben (M7)' -> [put('/api/userprofile/update-username'), [id: anna.id, userName: 'Berta']]
             case 'Name reserviert (M8)' -> [put('/api/userprofile/update-username'), [id: anna.id, userName: 'DELETED']]
             case 'E-Mail vergeben (M9)' -> [put('/api/userprofile/update-usermail'), [id: anna.id, userName: anna.name, userEmail: 'berta@example.de']]
             case 'ungültige E-Mail (X1)' -> [put('/api/userprofile/update-usermail'), [id: anna.id, userName: anna.name, userEmail: 'keine-mail']]
@@ -279,7 +302,6 @@ class UserProfileControllerApiSpec extends IntegrationSpec implements ApiRequest
 
         where:
         fall                            || status | code                       | text
-        'Name vergeben (M7)'            || 400    | 'USER_NAME_ALREADY_EXISTS' | 'User with name Berta already exists'
         'Name reserviert (M8)'          || 400    | 'USER_NAME_NOT_ALLOWED'    | 'User name is not allowed'
         'E-Mail vergeben (M9)'          || 400    | 'EMAIL_ALREADY_EXISTS'     | 'User with email berta@example.de already exists'
         'ungültige E-Mail (X1)'         || 400    | 'INVALID_EMAIL'            | 'Invalid Email'

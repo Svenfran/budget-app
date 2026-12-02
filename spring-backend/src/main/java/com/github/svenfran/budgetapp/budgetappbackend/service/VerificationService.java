@@ -84,14 +84,14 @@ public class VerificationService {
         }
     }
 
-    public void verifyUserNameNotExists(String userName) throws UserNameAlreadyExistsException {
-        if (userNameExists(userName)) {
-            throw new UserNameAlreadyExistsException(String.format("User with name %s already exists", userName));
-        }
-    }
-
+    /**
+     * Anzeigenamen sind nicht eindeutig (DIV-124), Nutzer werden nur über ihre ID identifiziert. Abgelehnt werden
+     * leere Namen und Namen mit den Markern „DELETED“/„REMOVED“: gelöschte Nutzer werden am Namen „DELETED“ erkannt
+     * (u. a. {@code AuthSessionService}), ein so registrierter Nutzer wäre sonst sofort unbenutzbar.
+     */
     public void verifyUserNameIsAllowed(String userName) throws UserNameNotAllowedException {
-        if (userName.contains(UserEnum.USER_DELETED.getName()) || userName.contains(UserEnum.USER_REMOVED.getName())) {
+        if (userName == null || userName.isBlank()
+                || userName.contains(UserEnum.USER_DELETED.getName()) || userName.contains(UserEnum.USER_REMOVED.getName())) {
             throw new UserNameNotAllowedException("User name is not allowed");
         }
     }
@@ -343,10 +343,6 @@ public class VerificationService {
 
     private boolean emailExists(String email) {
         return userRepository.findByEmail(EmailUtils.normalize(email)).isPresent();
-    }
-
-    private boolean userNameExists(String userNAme) {
-        return userRepository.findByName(userNAme).isPresent();
     }
 
 }

@@ -11,7 +11,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidPassword
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidRefreshTokenException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MissingDeviceIdException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserAlreadyExistException;
-import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNameAlreadyExistsException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNameNotAllowedException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.EmailUtils;
 import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository;
@@ -58,7 +58,7 @@ public class AuthenticationService {
     }
 
     @Transactional
-    public AuthenticationResponse register(RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameAlreadyExistsException, MissingDeviceIdException, InvalidPasswordException {
+    public AuthenticationResponse register(RegisterRequest request, BindingResult bindingResult) throws UserAlreadyExistException, InvalidEmailException, UserNotFoundException, UserNameNotAllowedException, MissingDeviceIdException, InvalidPasswordException {
         verificationService.verifyEmailIsValid(bindingResult, "email");
         verificationService.verifyDeviceIdIsPresent(bindingResult);
         // Passwortregel wie im Formular der App, auch für direkte API-Aufrufe (DIV-121)
@@ -66,7 +66,8 @@ public class AuthenticationService {
         verificationService.verifyEmailNotExists(request.getEmail());
         // Umgebende Leerzeichen nicht mitspeichern (das Frontend trimmt auch, der Server verlässt sich nicht darauf)
         var userName = request.getName() == null ? null : request.getName().trim();
-        verificationService.verifyUserNameNotExists(userName);
+        // Namen sind nicht eindeutig (DIV-124); reservierte Marker und leere Namen bleiben verboten
+        verificationService.verifyUserNameIsAllowed(userName);
         var user = new User();
         user.setName(userName);
         user.setEmail(request.getEmail());

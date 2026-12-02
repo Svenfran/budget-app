@@ -183,17 +183,6 @@ class VerificationServiceSpec extends Specification {
         noExceptionThrown()
     }
 
-    def "Bereits vergebener Nutzername wird abgelehnt"() {
-        given:
-        userRepository.findByName("john") >> Optional.of(new User())
-
-        when:
-        service.verifyUserNameNotExists("john")
-
-        then:
-        thrown(UserNameAlreadyExistsException)
-    }
-
     def "Nutzername #userName mit reserviertem Begriff wird abgelehnt"() {
         when:
         service.verifyUserNameIsAllowed(userName)
@@ -205,6 +194,29 @@ class VerificationServiceSpec extends Specification {
         userName            | exception
         "test_REMOVED_user" | UserNameNotAllowedException
         "test_DELETED_user" | UserNameNotAllowedException
+    }
+
+    def "Leerer Nutzername (#fall) wird abgelehnt (DIV-124)"() {
+        when:
+        service.verifyUserNameIsAllowed(userName)
+
+        then:
+        thrown(UserNameNotAllowedException)
+
+        where:
+        fall              | userName
+        'null'            | null
+        'leer'            | ''
+        'nur Leerzeichen' | '   '
+    }
+
+    def "Normaler Nutzername ist erlaubt, auch wenn ihn andere schon tragen (DIV-124)"() {
+        when: 'keine Abfrage im Repository: Namen sind nicht eindeutig'
+        service.verifyUserNameIsAllowed('john')
+
+        then:
+        noExceptionThrown()
+        0 * userRepository._
     }
 
     def "Nutzer, der weder Owner noch Mitglied ist, gehört nicht zur Gruppe"() {

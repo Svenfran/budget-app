@@ -135,19 +135,56 @@ class AuthenticationControllerApiSpec extends IntegrationSpec implements ApiRequ
         response.contentAsString == 'User with email Max@EXAMPLE.de already exists'
     }
 
-    def "Registrierung mit vergebenem Nutzernamen: 400 mit dem Namen in der Meldung"() {
+    def "Registrierung mit vergebenem Nutzernamen ist erlaubt, der bestehende Nutzer bleibt unverändert (DIV-124)"() {
         given:
-        register('max', 'max@example.de')
-        LOG.info('Szenario: registriert max mit max@example.de, dann max mit moritz@example.de')
+        def ersterId = json(register('max', 'max@example.de')).id as Long
+        flushAndClear()
+        LOG.info('Szenario: User {} max mit max@example.de, dann max mit moritz@example.de', ersterId)
 
-        when: 'andere E-Mail, sonst greift zuerst die E-Mail-Prüfung'
+        when: 'andere E-Mail, gleicher Name'
         def response = register('max', 'moritz@example.de')
-        LOG.info('Antwort: {}', response.contentAsString)
+        def antwort = json(response)
+        flushAndClear()
+        def erster = userRepository.findById(ersterId).orElseThrow()
+        def zweiter = userRepository.findByEmail('moritz@example.de').orElseThrow()
+        LOG.info('Antwort: {} User {} name {}; danach User {} {} {}, User {} {} {}', response.status, antwort.id,
+                antwort.name, erster.id, erster.name, erster.email, zweiter.id, zweiter.name, zweiter.email)
 
         then:
-        // Frontend prüft status !== 403 und den Substring des gesendeten Namens (auth.page.ts)
+        response.status == 200
+        antwort.name == 'max'
+        (antwort.id as Long) != ersterId
+        zweiter.id == antwort.id as Long
+        zweiter.name == 'max'
+        erster.name == 'max'
+        erster.email == 'max@example.de'
+    }
+
+    def "Registrierung mit reserviertem oder leerem Namen (#fall), X-Error-Format #header: 400 #erwartet, kein Nutzer (DIV-124)"() {
+        given:
+        LOG.info('Szenario: Registrierung moritz@example.de mit Name \'{}\' ({})', name, fall)
+
+        when:
+        def request = post('/api/auth/register')
+        if (header) {
+            request.header('X-Error-Format', header)
+        }
+        def response = send(request, body: [name: name, email: 'moritz@example.de', password: 'geheim123', deviceId: DEVICE])
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
         response.status == 400
-        response.contentAsString == 'User with name max already exists'
+        header ? json(response) == [code: 'USER_NAME_NOT_ALLOWED', message: 'User name is not allowed']
+                : response.contentAsString == 'User name is not allowed'
+        userRepository.findByEmail('moritz@example.de').empty
+
+        where:
+        fall              | name          | header || erwartet
+        'DELETED (M11)'   | 'DELETED'     | 'json' || 'USER_NAME_NOT_ALLOWED'
+        'DELETED (M11)'   | 'DELETED'     | null   || "'User name is not allowed' (Legacy)"
+        'enthält REMOVED' | 'Ben REMOVED' | 'json' || 'USER_NAME_NOT_ALLOWED'
+        'leer'            | ''            | 'json' || 'USER_NAME_NOT_ALLOWED'
+        'nur Leerzeichen' | '   '         | 'json' || 'USER_NAME_NOT_ALLOWED'
     }
 
     def "Token mit abweichender Schreibweise der E-Mail im Subject bleibt gültig"() {
@@ -629,7 +666,6 @@ class AuthenticationControllerApiSpec extends IntegrationSpec implements ApiRequ
         where:
         fall                               | endpoint                 | name     | email               | deviceId || code                       | text
         'vergebene E-Mail (M5)'            | '/api/auth/register'     | 'moritz' | 'max@example.de'    | DEVICE   || 'EMAIL_ALREADY_EXISTS'     | 'User with email max@example.de already exists'
-        'vergebener Name (M6)'             | '/api/auth/register'     | 'max'    | 'moritz@example.de' | DEVICE   || 'USER_NAME_ALREADY_EXISTS' | 'User with name max already exists'
         'Registrierung ohne DeviceId (X3)' | '/api/auth/register'     | 'moritz' | 'moritz@example.de' | FEHLT    || 'DEVICE_ID_REQUIRED'       | 'DeviceId is required'
         'Login ohne DeviceId (X3)'         | '/api/auth/authenticate' | null     | 'max@example.de'    | FEHLT    || 'DEVICE_ID_REQUIRED'       | 'DeviceId is required'
         'ungültige E-Mail (X1)'            | '/api/auth/register'     | 'moritz' | 'keine-email'       | DEVICE   || 'INVALID_EMAIL'            | 'Invalid Email'

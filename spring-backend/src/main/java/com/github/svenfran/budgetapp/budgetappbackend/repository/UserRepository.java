@@ -15,8 +15,6 @@ public interface UserRepository extends CrudRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
-    Optional<User> findByName(String userName);
-
     /**
      * Lädt den Nutzer mit Zeilensperre (SELECT … FOR UPDATE, DIV-65): serialisiert Login/Session-Erstellung mit
      * Passwort-/E-Mail-Änderung, Passwort-Reset und Konto-Löschung. Sperrreihenfolge: Nutzer vor Sessions.
