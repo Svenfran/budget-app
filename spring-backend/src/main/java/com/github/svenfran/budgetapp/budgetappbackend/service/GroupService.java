@@ -1,5 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service;
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason;
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrency;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.*;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.*;
@@ -12,10 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -52,6 +56,8 @@ public class GroupService {
 
     private final GroupCurrencyChangeRepository groupCurrencyChangeRepository;
 
+    private final GroupInvitationRepository groupInvitationRepository;
+
     private final Translator translator;
 
     private final Clock clock;
@@ -65,7 +71,8 @@ public class GroupService {
                         GroupMembershipHistoryRepository gmhRepository, DataLoaderService dataLoaderService,
                         VerificationService verificationService, NotificationService notificationService,
                         CartTemplateRepository cartTemplateRepository,
-                        GroupCurrencyChangeRepository groupCurrencyChangeRepository, Translator translator, Clock clock) {
+                        GroupCurrencyChangeRepository groupCurrencyChangeRepository,
+                        GroupInvitationRepository groupInvitationRepository, Translator translator, Clock clock) {
         this.groupRepository = groupRepository;
         this.groupDtoMapper = groupDtoMapper;
         this.cartRepository = cartRepository;
@@ -81,6 +88,7 @@ public class GroupService {
         this.notificationService = notificationService;
         this.cartTemplateRepository = cartTemplateRepository;
         this.groupCurrencyChangeRepository = groupCurrencyChangeRepository;
+        this.groupInvitationRepository = groupInvitationRepository;
         this.translator = translator;
         this.clock = clock;
     }
@@ -142,11 +150,16 @@ public class GroupService {
      * Clients). Die Zeilensperre serialisiert gleichzeitige Änderungen, das Protokoll bleibt eine lückenlose Kette. Eine
      * Buchung, die ein Mitglied währenddessen anlegt, wird bewusst nicht gesperrt: Sie gilt wie alle bestehenden Beträge
      * in der neuen Währung (D3, akzeptiert).
+     * <p>
+     * Sperrprotokoll (DIV-125): erst den Nutzer ({@code FOR NO KEY UPDATE}), dann die Gruppe. Der Währungswechsel
+     * schreibt unter der Gruppensperre eine Zeile mit FK auf den Nutzer; ohne die vorherige Nutzersperre bildete das mit
+     * der Kontolöschung (Nutzer → Gruppen) einen Sperrzyklus.
      */
     @Transactional(rollbackFor = Exception.class)
     public GroupDto updateGroup(GroupDto groupDto) throws UserNotFoundException, GroupNotFoundException,
             NotOwnerOfGroupException, UnsupportedCurrencyException, CurrencyChangeConfirmationRequiredException {
         var user = dataLoaderService.getAuthenticatedUser();
+        dataLoaderService.lockUserNoKeyUpdate(user.getId());
         var group = dataLoaderService.loadGroupForUpdate(groupDto.getId());
         verificationService.verifyIsGroupOwner(user, group);
         var requestedCurrency = SupportedCurrency.fromCode(groupDto.getCurrencyCode());
@@ -214,10 +227,15 @@ public class GroupService {
         return groupMemberDto;
     }
 
+    /**
+     * Gruppe mit allen Daten löschen (nur Owner). Sperrt die Gruppenzeile als ersten Gruppenzugriff (DIV-125): Ein
+     * gleichzeitiger Beitritt per Code läuft danach ganz vor oder ganz nach der Löschung, die Mitglieder und Historie
+     * werden nach dem Warten aktuell geladen.
+     */
     @Transactional
     public void deleteGroup(Long id) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
-        var group = dataLoaderService.loadGroup(id);
+        var group = dataLoaderService.loadGroupForUpdate(id);
         var history = gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId());
         verificationService.verifyIsGroupOwner(user, group);
         var groupMembershipToRemove = dataLoaderService.loadMembershipHistoryForGroup(group.getId());
@@ -233,15 +251,25 @@ public class GroupService {
         }
         cartTemplateRepository.deleteAll(cartTemplateRepository.findByGroupId(group.getId()));
         shoppingPurchaseRepository.deleteByGroupId(group.getId());
+        groupInvitationRepository.deleteByGroupId(group.getId());
         groupRepository.deleteById(id);
         notificationService.sendGroupDeletedNotification(history, new GroupDto(group));
     }
 
+    /**
+     * Owner-Wechsel (nur bisheriger Owner). Sperrprotokoll (DIV-125): erst beide Nutzer in aufsteigender ID-Reihenfolge
+     * ({@code FOR NO KEY UPDATE}), dann die Gruppe – der Wechsel schreibt History- und Mitgliedszeilen mit FK auf beide.
+     * Eine offene Einladung der Gruppe wird widerrufen (E3): Der neue Owner entscheidet selbst über eine neue.
+     */
     @Transactional
     public void changeGroupOwner(ChangeGroupOwnerDto changeGroupOwnerDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
-        var group = dataLoaderService.loadGroup(changeGroupOwnerDto.getGroupId());
-        var newGroupOwner = dataLoaderService.loadUser(changeGroupOwnerDto.getNewOwner().getId());
+        var newOwnerId = changeGroupOwnerDto.getNewOwner().getId();
+        for (var userId : new TreeSet<>(List.of(user.getId(), newOwnerId))) {
+            dataLoaderService.lockUserNoKeyUpdate(userId);
+        }
+        var group = dataLoaderService.loadGroupForUpdate(changeGroupOwnerDto.getGroupId());
+        var newGroupOwner = dataLoaderService.loadUser(newOwnerId);
         verificationService.verifyIsGroupOwner(user, group);
 
         group.removeMember(newGroupOwner);
@@ -250,6 +278,8 @@ public class GroupService {
         groupMembershipHistoryService.changeGroupOwnerToMember(user, group);
         groupMembershipHistoryService.changeGroupMemberToOwner(newGroupOwner, group);
         groupRepository.save(group);
+        groupInvitationRepository.revokeOpenByGroupId(group.getId(), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                InvitationRevokeReason.OWNER_CHANGED);
         notificationService.sendGroupOwnerChangedNotification(group.getId(), newGroupOwner);
     }
 

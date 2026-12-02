@@ -53,6 +53,14 @@ public interface GroupRepository extends CrudRepository<Group, Long> {
     @Query("update Group g set g.currencyCode = :currencyCode where g.id = :groupId")
     void updateCurrencyCode(@Param("groupId") Long groupId, @Param("currencyCode") SupportedCurrency currencyCode);
 
+    /** IDs der Gruppen, deren Owner der Nutzer ist – ohne Gruppen-Entities zu laden (Kontolöschung, DIV-125). */
+    @Query("select g.id from Group g where g.owner.id = :userId")
+    List<Long> findGroupIdsByOwnerId(@Param("userId") Long userId);
+
+    /** IDs der Gruppen, in denen der Nutzer Mitglied ist – ohne Gruppen-Entities zu laden (Kontolöschung, DIV-125). */
+    @Query("select g.id from Group g join g.members m where m.id = :userId")
+    List<Long> findGroupIdsByMemberId(@Param("userId") Long userId);
+
     @Query("select g.listOrderRevision from Group g where g.id = :groupId")
     long findListOrderRevision(@Param("groupId") Long groupId);
 }

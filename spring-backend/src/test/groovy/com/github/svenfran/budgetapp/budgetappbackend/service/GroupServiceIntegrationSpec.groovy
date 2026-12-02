@@ -1,5 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrency
 import com.github.svenfran.budgetapp.budgetappbackend.dto.AddGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.ChangeGroupOwnerDto
@@ -15,6 +16,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartTemplateRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CategoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupCurrencyChangeRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupInvitationRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.SettlementRepository
@@ -29,6 +31,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.i18n.LocaleContextHolder
 
+import java.time.Duration
 import java.time.LocalDate
 
 import static com.github.svenfran.budgetapp.budgetappbackend.constants.TypeEnum.MEMBER
@@ -52,6 +55,8 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
     @Autowired SettlementService settlementService
     @Autowired SettlementRepository settlementRepository
     @Autowired GroupCurrencyChangeRepository currencyChangeRepository
+    @Autowired GroupInvitationService groupInvitationService
+    @Autowired GroupInvitationRepository groupInvitationRepository
 
     // Auslösung der Benachrichtigungen (Konzept 3.8, Ebene 1). Topic, Empfänger und Payload prüft NotificationServiceSpec.
 
@@ -911,6 +916,98 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         flushAndClear()
         groupRepository.findById(groupId).get().currencyCode == SupportedCurrency.EUR
         protokoll(groupId).isEmpty()
+    }
+
+    // ----- Einladungen im Gruppenlebenszyklus (DIV-125, Phase 3) -----
+
+    def "Ownerwechsel widerruft die aktive Einladung (OWNER_CHANGED); der neue Owner kann eine neue erstellen, der alte nicht"() {
+        given:
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def wg = fixtures.group(owner: anna, members: [ben])
+        def groupId = wg.group.id
+        def benId = ben.id
+        flushAndClear()
+        loginAs(anna)
+        groupInvitationService.createInvitation(groupId)
+        flushAndClear()
+        def einladungId = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get().id
+        testClock.advance(Duration.ofHours(1))
+        LOG.info('Szenario: Gruppe {}, Owner Anna {} mit aktiver Einladung {}, Mitglied Ben {}; Anna übergibt an Ben',
+                groupId, anna.id, einladungId, benId)
+
+        when:
+        groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: benId), groupId))
+        flushAndClear()
+        def einladung = groupInvitationRepository.findById(einladungId).get()
+        loginAs(userRepository.findById(benId).get())
+        def statusFuerBen = groupInvitationService.getActiveInvitation(groupId)
+        def neu = groupInvitationService.createInvitation(groupId)
+        flushAndClear()
+        loginAs(userRepository.findById(anna.id).get())
+        LOG.info('changeGroupOwner -> Einladung {} beendet {} ({}); Status für Ben vorhanden {}, Ben erstellt -> created {}',
+                einladungId, einladung.revokedAt, einladung.revokeReason, statusFuerBen.isPresent(), neu.created())
+        LOG.info('groupInvitationService.createInvitation(Gruppe {}) als Anna (jetzt Mitglied), erwartet NotOwnerOfGroupException', groupId)
+        groupInvitationService.createInvitation(groupId)
+
+        then:
+        thrown(NotOwnerOfGroupException)
+        einladung.revokeReason == InvitationRevokeReason.OWNER_CHANGED
+        einladung.revokedAt == REFERENCE_DATE.atStartOfDay().plusHours(1)
+        statusFuerBen.isEmpty()
+        neu.created()
+    }
+
+    def "Ownerwechsel ohne Einladung funktioniert unverändert"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def benId = ben.id
+        flushAndClear()
+        loginAs(wg.owner)
+        LOG.info('Szenario: Gruppe {} ohne Einladung, Owner {} übergibt an Ben {}', groupId, wg.owner.id, benId)
+
+        when:
+        groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: benId), groupId))
+        flushAndClear()
+        def ownerId = groupRepository.findById(groupId).get().owner.id
+        def einladungen = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId)
+        LOG.info('changeGroupOwner -> Owner {}, offene Einladung vorhanden {}', ownerId, einladungen.isPresent())
+
+        then:
+        ownerId == benId
+        einladungen.isEmpty()
+    }
+
+    def "Gruppe mit aktiver und beendeter Einladung löschen entfernt beide Einladungen; die Einladung einer anderen Gruppe bleibt"() {
+        given:
+        def wg = fixtures.group()
+        def andere = fixtures.group(owner: wg.owner)
+        def groupId = wg.group.id
+        def beendetId = fixtures.groupInvitation(wg, revokedAt: REFERENCE_DATE.atStartOfDay().minusDays(1),
+                revokeReason: InvitationRevokeReason.REVOKED).id
+        flushAndClear()
+        loginAs(wg.owner)
+        groupInvitationService.createInvitation(groupId)
+        groupInvitationService.createInvitation(andere.group.id)
+        flushAndClear()
+        def aktivId = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get().id
+        def andereId = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(andere.group.id).get().id
+        LOG.info('Szenario: Gruppe {} mit Einladungen {} (aktiv) und {} (beendet), Gruppe {} mit Einladung {}',
+                groupId, aktivId, beendetId, andere.group.id, andereId)
+
+        when:
+        groupService.deleteGroup(groupId)
+        flushAndClear()
+        def gruppeVorhanden = groupRepository.existsById(groupId)
+        def verbleibend = [aktivId, beendetId, andereId].findAll { groupInvitationRepository.existsById(it) }
+        LOG.info('groupService.deleteGroup(Gruppe {}) -> Gruppe vorhanden {}, verbleibende Einladungen {}', groupId,
+                gruppeVorhanden, verbleibend)
+
+        then:
+        !gruppeVorhanden
+        verbleibend == [andereId]
     }
 
     def "Gruppe mit protokollierten Währungswechseln löschen entfernt auch das Protokoll"() {

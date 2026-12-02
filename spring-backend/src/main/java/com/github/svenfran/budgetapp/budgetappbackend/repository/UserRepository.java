@@ -28,4 +28,18 @@ public interface UserRepository extends CrudRepository<User, Long> {
     @Query("select u from User u where u.email = :email")
     Optional<User> findByEmailForUpdate(@Param("email") String email);
 
+    /**
+     * Sperrt die Nutzerzeile mit {@code FOR NO KEY UPDATE} (DIV-125), ohne die Entity zu laden; leer, wenn es den
+     * Nutzer nicht gibt. Kollidiert mit {@link #findByIdForUpdate} ({@code FOR UPDATE}: Kontolöschung, Login,
+     * Passwort-/E-Mail-Änderung) und mit sich selbst, lässt aber {@code FOR KEY SHARE} zu – die Sperre, die PostgreSQL
+     * bei jeder Fremdschlüsselprüfung auf diesen Nutzer nimmt. So blockiert sie keine fremde Transaktion, die nur eine
+     * Zeile mit FK auf den Nutzer schreibt (z. B. Settlement-Empfängerwechsel).
+     */
+    @Query(value = "select 1 from user_details where id = :id for no key update", nativeQuery = true)
+    Optional<Integer> lockForNoKeyUpdate(@Param("id") Long id);
+
+    /** Aktuelle E-Mail des Nutzers aus der Datenbank, ohne die Entity zu laden (DIV-125). */
+    @Query("select u.email from User u where u.id = :id")
+    Optional<String> findEmailById(@Param("id") Long id);
+
 }

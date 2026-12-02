@@ -81,6 +81,17 @@ public class DataLoaderService {
                         .orElseThrow(() -> new SettlementNotFoundException(String.format("Settlement with Id %s not found", settlementId)));
     }
 
+    /**
+     * Sperrt die Nutzerzeile gegen Kontolöschung und Login ({@code FOR UPDATE}) sowie gegen sich selbst, aber nicht
+     * gegen Fremdschlüsselprüfungen ({@code FOR KEY SHARE}); lädt keine Entity (DIV-125). Vor der Gruppensperre aufrufen
+     * (Sperrprotokoll Nutzer → Gruppen → Settlements → Carts), mehrere Nutzer in aufsteigender ID-Reihenfolge.
+     */
+    public void lockUserNoKeyUpdate(Long userId) throws UserNotFoundException {
+        if (userRepository.lockForNoKeyUpdate(userId).isEmpty()) {
+            throw new UserNotFoundException(String.format("User with Id %s not found", userId));
+        }
+    }
+
     public User loadUser(Long userId) throws UserNotFoundException {
         return userRepository.findById(userId)
                         .orElseThrow(() -> new UserNotFoundException(String.format("User with Id %s not found", userId)));

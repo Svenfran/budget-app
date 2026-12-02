@@ -1,5 +1,6 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SessionRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.dto.PasswordChangeDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
@@ -9,6 +10,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.exceptions.WrongPasswordEx
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartTemplateRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupInvitationRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.SettlementRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.ShoppingPurchaseRepository
@@ -40,6 +42,7 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
     @Autowired PasswordEncoder passwordEncoder
     @Autowired UserRepository userRepository
     @Autowired PasswordResetCodeService passwordResetCodeService
+    @Autowired GroupInvitationRepository groupInvitationRepository
 
     /** Bodies gesendeter Mails (Passwort-Reset liest den Code daraus). */
     List<String> mails = []
@@ -128,6 +131,60 @@ class UserProfileServiceIntegrationSpec extends IntegrationSpec {
         then:
         !gruppeVorhanden
         verbliebeneKaeufe == [andererKaufId]
+    }
+
+    def "Konto löschen als Owner löscht seine Gruppe samt Einladungen; als Mitglied bleiben Gruppe und Einladung bestehen (DIV-125)"() {
+        given:
+        def owner = fixtures.user()
+        def eigeneWg = fixtures.group(owner: owner)
+        def andereWg = fixtures.group(members: [owner])
+        def eigeneGroupId = eigeneWg.group.id
+        def andereGroupId = andereWg.group.id
+        def ownerId = owner.id
+        def eigeneEinladungId = fixtures.groupInvitation(eigeneWg).id
+        def beendeteEinladungId = fixtures.groupInvitation(eigeneWg, revokedAt: TestData.REFERENCE_DATE.atStartOfDay().minusDays(1),
+                revokeReason: InvitationRevokeReason.REVOKED).id
+        def andereEinladungId = fixtures.groupInvitation(andereWg).id
+        flushAndClear()
+        loginAs(owner)
+        LOG.info('Szenario: Nutzer {} (angemeldet) ist Owner von Gruppe {} (Einladungen {}, {}) und Mitglied von Gruppe {} (Einladung {})',
+                ownerId, eigeneGroupId, eigeneEinladungId, beendeteEinladungId, andereGroupId, andereEinladungId)
+
+        when:
+        userProfileService.deleteUserProfile(ownerId)
+        flushAndClear()
+        def eigeneVorhanden = groupRepository.existsById(eigeneGroupId)
+        def andereMitglieder = groupRepository.findById(andereGroupId).get().members*.id
+        def verbleibend = [eigeneEinladungId, beendeteEinladungId, andereEinladungId]
+                .findAll { groupInvitationRepository.existsById(it) }
+        LOG.info('userProfileService.deleteUserProfile(Nutzer {}) -> Gruppe {} vorhanden {}, Mitglieder Gruppe {}: {}, verbleibende Einladungen {}',
+                ownerId, eigeneGroupId, eigeneVorhanden, andereGroupId, andereMitglieder, verbleibend)
+
+        then:
+        !eigeneVorhanden
+        !andereMitglieder.contains(ownerId)
+        verbleibend == [andereEinladungId]
+    }
+
+    def "Konto löschen als Owner und gleichzeitig Mitglied der eigenen Gruppe löscht die Gruppe genau einmal"() {
+        given: 'der Owner steht zusätzlich in members (kommt bei Altdaten vor, siehe GroupService.getDistinctGroupsByMemberOrOwner)'
+        def owner = fixtures.user()
+        def wg = fixtures.group(owner: owner, members: [owner])
+        def groupId = wg.group.id
+        def ownerId = owner.id
+        flushAndClear()
+        loginAs(owner)
+        LOG.info('Szenario: Nutzer {} ist Owner und Mitglied von Gruppe {}', ownerId, groupId)
+
+        when:
+        userProfileService.deleteUserProfile(ownerId)
+        flushAndClear()
+        def gruppeVorhanden = groupRepository.existsById(groupId)
+        LOG.info('userProfileService.deleteUserProfile(Nutzer {}) -> Gruppe {} vorhanden {}', ownerId, groupId, gruppeVorhanden)
+
+        then:
+        !gruppeVorhanden
+        1 * notificationService.sendGroupDeletedNotification(_, { it.id == groupId })
     }
 
     def "Konto löschen als Mitglied beendet seine aktiven Templates der Gruppe zum heutigen Tag (testClock)"() {
