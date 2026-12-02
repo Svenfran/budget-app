@@ -60,6 +60,11 @@ export class CartlistPage implements OnInit {
       ...this.initCartList().map(cart => cart.userDto),
     ], name => userDisplayName(name, this.translate.instant('global.user.deleted')));
   });
+  /** Zusatz „(#id)“ des Erstellers eines Einkaufs bei Namensgleichheit, sonst leer (DIV-124). */
+  creatorSuffix(cart: Cart): string {
+    return this.creatorLabels().get(cart.userDto.id)?.suffix ?? '';
+  }
+
   /** Zusatz „(#id)“ des Schnellfilters auf einen Ersteller bei Namensgleichheit, sonst leer (DIV-124). */
   public readonly filterSuffix = computed(() => {
     const userId = this.filterUserId();

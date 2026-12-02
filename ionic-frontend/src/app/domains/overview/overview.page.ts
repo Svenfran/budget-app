@@ -11,6 +11,7 @@ import { SpendingsOverviewUserDto } from './model/spendings-overview-user-dto';
 import { SpendingsOverviewTotalYearDto } from './model/spendings-overview-total-year-dto';
 import { TranslateService } from '@ngx-translate/core';
 import { isDeletedMarker, isInactiveMember, userDisplayName, userInitials } from './overview-display';
+import { MemberLabel, memberLabels, membersOfGroup, NamedUser } from 'src/app/service/member-label';
 import { StatisticsService } from 'src/app/statistics/service/statistics.service';
 import { statisticsFilterForOverview } from 'src/app/statistics/model/statistics-filter';
 import { Group } from 'src/app/model/group';
@@ -57,6 +58,8 @@ export class OverviewPage implements OnInit {
   public hidden: boolean = true;
   public user: User | undefined;
   public translatedRemoved!: string;
+  /** Zwischenspeicher der Namenslabels (DIV-124, siehe overviewLabels). */
+  private labelCache: { inputs: unknown[]; labels: Map<number, MemberLabel> } | null = null;
 
   constructor(
     private groupService: GroupService,
@@ -150,6 +153,40 @@ export class OverviewPage implements OnInit {
 
   getInitials(userName: string): string {
     return userInitials(this.getUserDisplayName(userName));
+  }
+
+  /**
+   * Zusatz „(#id)“ bei Namensgleichheit (DIV-124), sonst leer. Kollisionsmenge: ich (Profilname), die Mitgliederliste
+   * der aktiven Gruppe (nur wenn sie zu ihr gehört) und alle Personen der gerade angezeigten Ansicht (Gesamt- und
+   * Periodenzeilen des aktiven Segments; die Jahres-/Monatsansicht kann ehemalige Mitglieder enthalten).
+   */
+  nameSuffix(userSpendings: SpendingsOverviewUserDto): string {
+    return this.overviewLabels().get(userSpendings.userId)?.suffix ?? '';
+  }
+
+  /**
+   * Labels der angezeigten Ansicht, bei jedem Rendern aus den aktuellen Daten gebildet (Segment und Sprache sind keine
+   * Signals); zwischengespeichert, solange sich keine Eingabe geändert hat.
+   */
+  private overviewLabels(): Map<number, MemberLabel> {
+    const me: NamedUser[] = this.user ? [{ id: this.user.id, userName: this.user.name }] : [];
+    const periods = this.segment === 'year'
+      ? this.spendingsPerYear().map(year => year.spendingsYearlyUser)
+      : this.spendingsPerMonth().map(month => month.spendingsMonthlyUser as SpendingsOverviewUserDto[]);
+    const deletedLabel = this.translate.instant('global.user.deleted');
+    const inputs = [this.user, this.groupService.groupMembers(), this.activeGroup.id, this.spendingsUsers, ...periods,
+      deletedLabel];
+    if (this.labelCache && this.labelCache.inputs.length === inputs.length
+        && this.labelCache.inputs.every((input, i) => input === inputs[i])) {
+      return this.labelCache.labels;
+    }
+    const people: NamedUser[] = [...me, ...membersOfGroup(this.groupService.groupMembers(), this.activeGroup.id)];
+    for (const users of [this.spendingsUsers, ...periods]) {
+      people.push(...users.map(user => ({ id: user.userId, userName: user.userName })));
+    }
+    const labels = memberLabels(people, name => userDisplayName(name, deletedLabel));
+    this.labelCache = { inputs, labels };
+    return labels;
   }
 
   /** Jahresauswahl im Menü: Monatsansicht des Jahres (lädt Jahres- und Monatsübersicht neu). */

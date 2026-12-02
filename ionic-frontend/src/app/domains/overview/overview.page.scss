@@ -168,6 +168,11 @@ ion-segment {
         word-break: break-word;
     }
 
+    // Zusatz „(#id)“ (DIV-124): bleibt zusammen, bricht als Ganzes um
+    .name-suffix {
+        white-space: pre;
+    }
+
     // angemeldeter Nutzer: Avatar und Name in Primärfarbe
     &.own {
         .avatar {

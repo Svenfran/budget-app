@@ -233,6 +233,27 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(el.querySelector('.btn-add-member')).toBeNull();
     });
 
+    it('gleichnamige Mitglieder: Liste und Dialoge mit „(#id)“, Requests unverändert mit ID und Namen (DIV-124)', async () => {
+      const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+      const ben2 = aUser({ userName: 'Ben' });
+      const { component, el } = await loaded(wgMembers({ members: [ben, ben2, cleo] }));
+      const rowTexts = Array.from(el.querySelectorAll('.member-name-row')).map(row => row.textContent!.trim());
+
+      expect(rowTexts).toEqual(['Anna', `Ben (#${ben.id})`, `Ben (#${ben2.id})`, 'Cleo']);
+      expect(names(el)).toEqual(['Anna', 'Ben', 'Ben', 'Cleo']);
+
+      alertRole = 'confirm';
+      await component.makeAdmin(ben2);
+      await component.removeMember(ben);
+
+      expect(translate).toHaveBeenCalledWith('alerts.group.change_owner.message',
+        { memberName: `Ben (#${ben2.id})`, group: 'WG' });
+      expect(changeGroupOwner).toHaveBeenCalledOnceWith({ newOwner: { id: ben2.id, userName: 'Ben' }, groupId: WG });
+      expect(translate).toHaveBeenCalledWith('alerts.group.remove_member.message',
+        { memberName: `Ben (#${ben.id})`, group: 'WG' });
+      expect(removeMemberFromGroup).toHaveBeenCalledOnceWith({ id: WG, name: 'WG', member: ben });
+    });
+
     it('„Mitglied entfernen“ nach dem bisherigen Bestätigungs-Alert; das Sheet bleibt offen (AC 7)', async () => {
       const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
       const { component } = await loaded();
@@ -532,23 +553,46 @@ describe('MembersSheetComponent (DIV-80)', () => {
   describe('Layout', () => {
     const WIDTH = 320;
 
+    it('gleichnamige lange Namen: nur der Name wird gekürzt, der Zusatz „(#id)“ bleibt sichtbar (DIV-124)', async () => {
+      const longName = 'Maximiliane-Alexandra von Hohenzollern-Sigmaringen';
+      const maxi1 = aUser({ userName: longName });
+      const maxi2 = aUser({ userName: longName });
+      const { fixture, el } = await loaded(wgMembers({ members: [maxi1, maxi2] }));
+      Object.assign(el.style, { position: 'fixed', bottom: '0', left: '0', width: `${WIDTH}px`, display: 'block' });
+      fixture.detectChanges();
+      await ionicReady(el);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+
+      const row = el.querySelectorAll('.member-name-row')[2] as HTMLElement;
+      const name = row.querySelector('.member-name') as HTMLElement;
+      const suffix = row.querySelector('.member-name-suffix') as HTMLElement;
+      expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+      expect(name.textContent!.trim()).toBe(longName);
+      expect(suffix.textContent).toBe(` (#${maxi2.id})`);
+      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+      expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+      expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
+    });
+
     it('kein Überlauf; langer Name per Ellipsis, voller Text im DOM; ⋮ mindestens 44 px; „Mitglied hinzufügen“ über der Liste', async () => {
       // Ohne Loader zeigt die Pipe den Schlüssel; für die Breite zählen die echten (kurzen) Texte
       const translate = TestBed.inject(TranslateService);
       translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members: 'MITGLIEDER', btn_add_member: 'Mitglied hinzufügen' } } }, true);
       translate.use('de');
       const longName = 'Maximiliane-Alexandra von Hohenzollern-Sigmaringen';
-      const { fixture, el } = await loaded(wgMembers({ ownerName: longName, members: [aUser({ userName: `${longName} II` })] }));
+      // langer Name an einem Mitglied: der Owner bin ich, mein Name kommt aus dem Profil (DIV-124: aktuellste Quelle)
+      const { fixture, el } = await loaded(wgMembers({ members: [aUser({ userName: longName }), aUser({ userName: `${longName} II` })] }));
       Object.assign(el.style, { position: 'fixed', bottom: '0', left: '0', width: `${WIDTH}px`, display: 'block' });
       fixture.detectChanges();
       await ionicReady(el);
       await new Promise(resolve => requestAnimationFrame(resolve));
 
-      const ownerName = el.querySelector('.member-name') as HTMLElement;
+      const memberName = el.querySelectorAll('.member-name')[1] as HTMLElement;
       const button = el.querySelector('.member-menu-button') as HTMLElement;
       expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
-      expect(ownerName.textContent!.trim()).toBe(longName);
-      expect(ownerName.scrollWidth).toBeGreaterThan(ownerName.clientWidth);
+      expect(memberName.textContent!.trim()).toBe(longName);
+      expect(memberName.scrollWidth).toBeGreaterThan(memberName.clientWidth);
       expect(el.querySelector('.admin-badge')!.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
       expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
       expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);

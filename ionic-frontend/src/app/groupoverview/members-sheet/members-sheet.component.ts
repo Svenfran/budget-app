@@ -13,6 +13,7 @@ import { GROUP_GONE_ROLE } from '../group-sheet-roles';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { DEFAULT_CURRENCY } from 'src/app/constants/currency';
+import { labelText, MemberLabel, memberLabels } from 'src/app/service/member-label';
 
 export type MembersSheetView = 'list' | 'add';
 export type MembersLoadState = 'loading' | 'loaded' | 'error';
@@ -63,6 +64,16 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   });
   /** Admin zuerst, dann die Mitglieder (wie GroupService.groupMembersWithOwner). */
   readonly rows = computed(() => this.members() ? this.groupService.groupMembersWithOwner() : []);
+  /** Angemeldeter Nutzer mit dem Namen aus dem Profil (DIV-124: aktuellste Namensquelle). */
+  private readonly userName = signal('');
+  /**
+   * Unterscheidbare Namen (DIV-124): gleichnamige Personen mit „(#id)“. Ich zuerst (Profilname), dann Owner und
+   * Mitglieder dieser Gruppe (`rows` ist nur gefüllt, wenn die geladene Liste zu `groupId` gehört).
+   */
+  private readonly labels = computed(() => {
+    const userId = this.userId();
+    return memberLabels([...(userId !== undefined ? [{ id: userId, userName: this.userName() }] : []), ...this.rows()]);
+  });
   readonly isAdmin = computed(() => {
     const members = this.members();
     return !!members && members.ownerId === this.userId();
@@ -112,6 +123,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.authService.user.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(user => {
       if (!user) return;
       this.userId.set(user.id);
+      this.userName.set(user.name);
       this.load();
     });
   }
@@ -158,6 +170,16 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.memberMenuOpen = false;
   }
 
+  /** Label eines Mitglieds (DIV-124): Name und ggf. Zusatz „(#id)“ getrennt, für die Anzeige in der Liste. */
+  memberLabel(member: UserDto): MemberLabel {
+    return this.labels().get(member.id) ?? { name: member.userName, suffix: '' };
+  }
+
+  /** Name eines Mitglieds als ein Text, mit Zusatz bei Namensgleichheit (Dialoge, aria-label; DIV-124). */
+  memberText(member: UserDto): string {
+    return labelText(this.memberLabel(member));
+  }
+
   /** Mitglied des offenen Menüs aus der aktuellen Liste (kann per Live-Event inzwischen verschwunden sein). */
   menuMember(): UserDto | undefined {
     return this.rows().find(member => member.id === this.memberMenuId);
@@ -166,7 +188,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   /** „Zum Admin machen“ (E1): erst nach Bestätigung; der bisherige Admin verliert danach seine Admin-Rechte. */
   async makeAdmin(member: UserDto) {
     if (this.closed || this.saving()) return;
-    const confirmed = await this.confirm('alerts.group.change_owner', { memberName: member.userName, group: this.groupName });
+    const confirmed = await this.confirm('alerts.group.change_owner', { memberName: this.memberText(member), group: this.groupName });
     if (!confirmed || this.closed || this.saving()) return;
     await this.run(() => this.groupService.changeGroupOwner({ newOwner: { id: member.id, userName: member.userName }, groupId: this.groupId }));
   }
@@ -183,7 +205,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     const own = member.id === this.userId();
     const key = balance === null ? 'alerts.group.remove_member'
       : own ? 'alerts.group.leave_open_balance' : 'alerts.group.remove_member_open_balance';
-    const params: Record<string, string> = { memberName: member.userName, group: this.groupName };
+    const params: Record<string, string> = { memberName: this.memberText(member), group: this.groupName };
     if (balance !== null) params['balance'] = this.currencyPipe.transform(balance, this.currencyCode());
     const confirmed = await this.confirm(key, params);
     if (!confirmed || this.closed || this.saving()) return;

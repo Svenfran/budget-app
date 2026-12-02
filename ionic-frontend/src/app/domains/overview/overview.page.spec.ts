@@ -330,6 +330,49 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     expect(own).toEqual([true, false]);
   });
 
+  it('gleichnamige Personen: Name mit „(#id)“, Initialen ohne Zusatz; andere unverändert (DIV-124)', () => {
+    const users = [
+      { userId: 21, userName: 'Anna', sum: 30, diff: 10 },
+      { userId: 22, userName: 'Anna', sum: 10, diff: -5 },
+      { userId: 23, userName: 'Ben', sum: 5, diff: -5 },
+    ];
+    answer(1, { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 45, spendingsTotalUser: users } }, monthly([6], [2025]));
+
+    const rows = Array.from(root().querySelectorAll('.member-row:not(.column-header)'));
+    const names = rows.map(row => row.querySelector('.name')!.textContent!.replace(/\s+/g, ' ').trim());
+    const avatars = rows.map(row => row.querySelector('.avatar')!.textContent!.trim());
+
+    expect(names).toEqual(['Anna (#21)', 'Anna (#22)', 'Ben']);
+    expect(avatars).toEqual(['AN', 'AN', 'BE']);
+  });
+
+  it('Monatsansicht mit ehemaligem gleichnamigem Mitglied: Zusatz nach dem Segmentwechsel (DIV-124)', () => {
+    const total = [{ userId: 21, userName: 'Anna', sum: 30, diff: 0 }];
+    const monat = (): SpendingsOverviewDto => ({
+      year: 2025, availableYears: [2025],
+      spendingsTotalYear: { sumTotalYear: 40, spendingsTotalUser: total },
+      spendingsPerMonth: [{ month: 6, monthName: '', sumTotalMonth: 40, spendingsMonthlyUser: [
+        { userId: 21, userName: 'Anna', sum: 30, diff: 0 },
+        { userId: 32, userName: 'Anna REMOVED', sum: 10, diff: 0 },
+      ] }],
+    });
+    answer(1, { ...yearly([2025]), spendingsTotalYear: { sumTotalYear: 30, spendingsTotalUser: total } }, monat());
+    const names = () => Array.from(root().querySelectorAll('.member-row:not(.column-header) .name'))
+      .map(name => name.textContent!.replace(/\s+/g, ' ').trim());
+    expect(names()).toEqual(['Anna']);
+
+    page.segment = 'month';
+    render();
+
+    // Gesamtzeile der Monatsansicht; die Monatsabschnitte sind zugeklappt und nicht im DOM
+    expect(names()).toEqual(['Anna (#21)']);
+    expect(page.nameSuffix({ userId: 32, userName: 'Anna REMOVED', sum: 10, diff: 0 })).toBe(' (#32)');
+
+    page.segment = 'year';
+    render();
+    expect(names()).toEqual(['Anna']);
+  });
+
   it('Teilfehler: nur das Segment der fehlgeschlagenen Anfrage zeigt den Fehler', () => {
     http.expectOne(yearlyUrl(1)).flush(yearly([2025]));
     http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);

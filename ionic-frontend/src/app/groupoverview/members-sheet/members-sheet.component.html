@@ -45,13 +45,14 @@
             <ion-icon name="person-outline" slot="start" aria-hidden="true"></ion-icon>
             <ion-label>
               <!-- Namen nur per CSS gekürzt, der volle Text bleibt im DOM (DIV-79-Konvention) -->
-              <span class="member-name">{{ member.userName }}</span>
+              <!-- DIV-124: Zusatz „(#id)“ gleichnamiger Mitglieder als eigenes, nie gekürztes Element -->
+              <span class="member-name-row"><span class="member-name">{{ memberLabel(member).name }}</span><span *ngIf="memberLabel(member).suffix as suffix" class="member-name-suffix">{{ suffix }}</span></span>
             </ion-label>
             <!-- Admin-Kennzeichnung: kleines, getöntes Label (Text, nicht nur Farbe) statt kräftigem ion-badge -->
             <span *ngIf="isOwner(member)" slot="end" class="admin-badge">{{ 'groups.members_sheet.admin_badge' | translate }}</span>
             <ion-button *ngIf="hasActions(member)" slot="end" fill="clear" color="medium" class="member-menu-button"
                         (click)="openMemberMenu($event, member)" [disabled]="saving()"
-                        [attr.aria-label]="'groups.members_sheet.member_actions' | translate: { memberName: member.userName }">
+                        [attr.aria-label]="'groups.members_sheet.member_actions' | translate: { memberName: memberText(member) }">
               <ion-icon name="ellipsis-vertical" slot="icon-only"></ion-icon>
             </ion-button>
           </ion-item>

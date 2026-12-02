@@ -1739,8 +1739,10 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
 
       expect(user.textContent!.trim()).toBe(name);
       expect(user.textContent).not.toContain('...');
-      // gekürzt wird nur die Darstellung (Ellipsis): Inhalt breiter als die sichtbare Box
-      expect(user.scrollWidth).toBeGreaterThan(user.clientWidth);
+      // gekürzt wird nur die Darstellung (Ellipsis) des Namens: Inhalt breiter als die sichtbare Box (DIV-124: Name
+      // eigenes Element, damit ein Zusatz „(#id)“ daneben sichtbar bleibt)
+      const userName = user.querySelector('.cart-user__name') as HTMLElement;
+      expect(userName.scrollWidth).toBeGreaterThan(userName.clientWidth);
       // Icon und Datum nicht verdrängt: Icon vollständig links vom Datum, Datum mit voller Breite
       expect(icon.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(icon.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
@@ -1762,7 +1764,8 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
     const activeUser = row('Strom').querySelector('.cart-user') as HTMLElement;
 
     expect(user.querySelector('em')!.textContent!.trim()).toBe(`${removedName} (entfernt)`);
-    expect(user.scrollWidth).toBeGreaterThan(user.clientWidth);
+    const userName = user.querySelector('.cart-user__name') as HTMLElement;
+    expect(userName.scrollWidth).toBeGreaterThan(userName.clientWidth);
     // eine Zeile wie bei aktiven Mitgliedern statt Umbruch
     expect(user.getBoundingClientRect().height).toBe(activeUser.getBoundingClientRect().height);
     expect(user.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
@@ -1772,6 +1775,132 @@ describe('CartlistPage – Mitgliedsname in der Liste (DIV-79)', () => {
 
 // DIV-115: Empty State, Ladefehler und „keine Filtertreffer“ mit echtem Template und echtem CartService (HTTP gemockt).
 // Texte werden per Key geprüft (TranslateService ohne Loader liefert den Key).
+// DIV-124: gleichnamige Ersteller tragen in der Liste den Zusatz „(#id)“; nur der Name wird gekürzt.
+describe('CartlistPage – Ersteller mit Zusatz bei Namensgleichheit (DIV-124)', () => {
+  const longName = 'Annabelle-Sophie Maximiliane Mustermann-Lüdenscheid';
+  const me = aUser({ userName: 'Ich' });
+  const anna1 = aUser({ userName: longName });
+  const anna2 = aUser({ userName: longName });
+  const ben = aUser({ userName: 'Ben' });
+  const kategorie = aCategory({ name: 'Wohnen' });
+  const miete = aCart({ title: 'Miete', userDto: anna1, categoryDto: kategorie, deleted: false });
+  const strom = aCart({ title: 'Strom', userDto: anna2, categoryDto: kategorie, deleted: false });
+  const brot = aCart({ title: 'Brot', userDto: ben, categoryDto: kategorie, deleted: false });
+  const geloescht1 = aCart({ title: 'Kino', userDto: aUser({ userName: 'DELETED' }), categoryDto: kategorie, deleted: true });
+  const geloescht2 = aCart({ title: 'Bar', userDto: aUser({ userName: 'DELETED' }), categoryDto: kategorie, deleted: true });
+
+  let fixture: ComponentFixture<CartlistPage>;
+  let page: CartlistPage;
+  let cartList: WritableSignal<Cart[]>;
+  let initCartList: WritableSignal<Cart[]>;
+  const root = () => fixture.nativeElement as HTMLElement;
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const row = (title: string) => Array.from(root().querySelectorAll('ion-item-sliding'))
+    .find(sliding => sliding.querySelector('h2.titlestyle')!.textContent!.trim() === title) as HTMLElement;
+  const userText = (title: string) => (row(title).querySelector('.cart-user') as HTMLElement).textContent!.replace(/\s+/g, ' ').trim();
+  const render = async () => {
+    fixture.detectChanges();
+    await nextFrame();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    cartList = signal<Cart[]>([]);
+    initCartList = signal<Cart[]>([]);
+    TestBed.configureTestingModule({
+      declarations: [CartlistPage],
+      imports: [IonicModule.forRoot(), ScrollingModule, TranslateModule, RouterModule, ScientificCurrencyPipe],
+      providers: [
+        ...provideServiceTesting(),
+        {
+          provide: CartService, useValue: {
+            cartList, initCartList, cartUpdated: signal(0), cartListConfirmed: signal(true),
+            sum: computed(() => 0), count: computed(() => cartList().length),
+            getCartListByGroupId: jasmine.createSpy('load')
+              .and.callFake((_group: unknown, _refresh: boolean, onComplete?: () => void) => onComplete?.()),
+          },
+        },
+        { provide: OverviewService, useValue: { overviewRefresh: signal(0) } },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: me.id, name: 'Ich' })) },
+        { provide: AlertService, useValue: alertServiceSpy() },
+      ],
+    });
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', { global: { user: { removed: 'Nutzer entfernt', deleted: 'Nutzer gelöscht' } } });
+    translate.use('de');
+    TestBed.inject(GroupService).setActiveGroup(aGroup({ id: 3, name: 'WG' }));
+    fixture = TestBed.createComponent(CartlistPage);
+    page = fixture.componentInstance;
+    root().classList.add('ion-page');
+    root().style.cssText = 'position: fixed; top: 0; left: 0; width: 320px; height: 640px;';
+    fixture.detectChanges();
+    const alle = [miete, strom, brot, geloescht1, geloescht2];
+    initCartList.set(alle);
+    cartList.set(alle);
+    await render();
+    await ionicReady(root());
+    await nextFrame();
+  });
+
+  it('gleichnamige Ersteller: Zeilen mit „(#id)“, andere unverändert', () => {
+    expect(userText('Miete')).toBe(`${longName} (#${anna1.id})`);
+    expect(userText('Strom')).toBe(`${longName} (#${anna2.id})`);
+    expect(userText('Brot')).toBe('Ben');
+  });
+
+  it('zwei gelöschte Ersteller: weiter mit Label „Nutzer gelöscht“, unterscheidbar per „(#id)“', () => {
+    expect(userText('Kino')).toBe(`Nutzer gelöscht (#${geloescht1.userDto.id})`);
+    expect(userText('Bar')).toBe(`Nutzer gelöscht (#${geloescht2.userDto.id})`);
+  });
+
+  it('aktiver Filter: das Label bleibt (Kollision aus der ungefilterten Liste)', async () => {
+    page.onFilterUser(miete);
+    await render();
+
+    expect(cartList().map(cart => cart.title)).toEqual(['Miete']);
+    expect(userText('Miete')).toBe(`${longName} (#${anna1.id})`);
+  });
+
+  it('langer Name: nur der Name wird gekürzt, der Zusatz bleibt vollständig sichtbar; Datum nicht verdrängt', () => {
+    const user = row('Miete').querySelector('.cart-user') as HTMLElement;
+    const name = user.querySelector('.cart-user__name') as HTMLElement;
+    const suffix = user.querySelector('.cart-user__suffix') as HTMLElement;
+    const date = row('Miete').querySelector('.cart-name-date') as HTMLElement;
+
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(user.getBoundingClientRect().right + 0.5);
+    expect(user.getBoundingClientRect().right).toBeLessThanOrEqual(date.getBoundingClientRect().left);
+    expect(date.scrollWidth).toBeLessThanOrEqual(date.clientWidth);
+  });
+
+  it('Zusammenfassungszeile beim Schnellfilter: Bezeichnung mit „(#id)“, Zusatz sichtbar (Nutzerwunsch Phase 6)', async () => {
+    page.onFilterUser(strom);
+    await render();
+
+    const labelRow = root().querySelector('.spendings-summary__label-row') as HTMLElement;
+    const label = labelRow.querySelector('.spendings-summary__label') as HTMLElement;
+    const suffix = labelRow.querySelector('.spendings-summary__label-suffix') as HTMLElement;
+    expect(label.textContent!.trim()).toBe(longName);
+    expect(suffix.textContent).toBe(` (#${anna2.id})`);
+    expect(suffix.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(labelRow.getBoundingClientRect().right + 0.5);
+  });
+
+  it('Zusammenfassungszeile ohne Schnellfilter oder ohne Namensgleichheit: kein Zusatz', async () => {
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+
+    page.onFilterUser(brot);
+    await render();
+
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+  });
+});
+
 describe('CartlistPage – Empty States (DIV-115)', () => {
   let fixture: ComponentFixture<CartlistPage>;
   let page: CartlistPage;

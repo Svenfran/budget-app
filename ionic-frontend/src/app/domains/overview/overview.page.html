@@ -187,8 +187,9 @@
       <ion-icon *ngIf="isDeletedMarker(userSpendings.userName); else initials" name="person-outline"></ion-icon>
       <ng-template #initials>{{ getInitials(userSpendings.userName) }}</ng-template>
     </span>
+    <!-- Zusatz „(#id)“ gleichnamiger Personen (DIV-124) als eigenes Element; Namen brechen hier um, nichts wird gekürzt -->
     <span class="name">
-      {{ getUserDisplayName(userSpendings.userName) }}
+      {{ getUserDisplayName(userSpendings.userName) }}<span *ngIf="nameSuffix(userSpendings) as suffix" class="name-suffix">{{ suffix }}</span>
     </span>
     <div class="amounts">
       <span class="amount money">{{ userSpendings.sum | scientificCurrency: currency() }}</span>

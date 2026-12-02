@@ -97,11 +97,24 @@
     min-width: 0;
   }
 
+  // DIV-124: gekürzt wird nur der Name, der Zusatz „(#id)“ gleichnamiger Mitglieder bleibt daneben sichtbar
+  .member-name-row {
+    display: flex;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
   .member-name {
     display: block;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .member-name-suffix {
+    flex: none;
+    white-space: pre;
   }
 
   // Dezente Kennzeichnung: kleiner Text in Primärfarbe auf leicht getöntem Grund (Dark/Light über die Theme-Variable)
