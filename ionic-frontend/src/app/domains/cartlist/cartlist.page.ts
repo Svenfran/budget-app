@@ -6,6 +6,7 @@ import { AuthService } from 'src/app/auth/auth.service';
 import { AlertController, IonItemSliding, LoadingController, ModalController } from '@ionic/angular';
 import { Cart } from './model/cart';
 import { Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { OverviewService } from '../overview/service/overview.service';
 import { CategoryService } from 'src/app/service/category.service';
 import { INIT_VALUES } from 'src/app/constants/default-values';
@@ -49,22 +50,42 @@ export class CartlistPage implements OnInit {
   /** Angemeldeter Nutzer mit dem Namen aus dem Profil (DIV-124: aktuellste Namensquelle für die Labels). */
   private readonly me = signal<NamedUser | null>(null);
   /**
+   * Label gelöschter Nutzer in der App-Sprache; wird bei jedem Sprachwechsel neu gesetzt, damit `creatorLabels` neu
+   * vergleicht (DIV-124, Review F-002: ein Name kann in einer Sprache dem Label gleichen, in einer anderen nicht).
+   */
+  private readonly deletedLabel = signal<string>('');
+  /**
    * Unterscheidbare Ersteller (DIV-124): ich, die Mitgliederliste der aktiven Gruppe (nur wenn sie zu ihr gehört) und
-   * die Ersteller aller geladenen Carts (ungefiltert, damit ein Label beim Filtern gleich bleibt).
+   * die Ersteller aller geladenen Carts (ungefiltert, damit ein Label beim Filtern gleich bleibt). Angezeigt werden
+   * Name und Zusatz immer aus diesem Label (Review F-001): weicht der Name im Cart von der aktuelleren Mitgliederliste
+   * ab, passt sonst der Zusatz nicht zum sichtbaren Namen.
    */
   private readonly creatorLabels = computed(() => {
     const me = this.me();
+    const deletedLabel = this.deletedLabel();
     return memberLabels([
       ...(me ? [me] : []),
       ...membersOfGroup(this.groupService.groupMembers(), this.groupService.activeGroupId()),
       ...this.initCartList().map(cart => cart.userDto),
-    ], name => userDisplayName(name, this.translate.instant('global.user.deleted')));
+    ], name => userDisplayName(name, deletedLabel));
   });
+  /** Anzeigename des Erstellers eines Einkaufs ohne Zusatz (DIV-124). */
+  creatorName(cart: Cart): string {
+    return this.creatorLabels().get(cart.userDto.id)?.name ?? userDisplayName(cart.userDto.userName, this.deletedLabel());
+  }
   /** Zusatz „(#id)“ des Erstellers eines Einkaufs bei Namensgleichheit, sonst leer (DIV-124). */
   creatorSuffix(cart: Cart): string {
     return this.creatorLabels().get(cart.userDto.id)?.suffix ?? '';
   }
 
+  /**
+   * Bezeichnung des Schnellfilters: beim Ersteller-Filter Name und Zusatz aus dem aktuellen Label (DIV-124, Review
+   * F-001), beim Kategorie-Filter der gespeicherte Text.
+   */
+  public readonly filterName = computed(() => {
+    const userId = this.filterUserId();
+    return userId === null ? this.filterTerm() : this.creatorLabels().get(userId)?.name ?? this.filterTerm();
+  });
   /** Zusatz „(#id)“ des Schnellfilters auf einen Ersteller bei Namensgleichheit, sonst leer (DIV-124). */
   public readonly filterSuffix = computed(() => {
     const userId = this.filterUserId();
@@ -127,6 +148,10 @@ export class CartlistPage implements OnInit {
         }
       });
     });
+    // Label gelöschter Nutzer: jetzt und nach jedem Sprachwechsel (die neue Sprache ist dann geladen; DIV-124, Review F-002)
+    const updateDeletedLabel = () => this.deletedLabel.set(this.translate.instant('global.user.deleted'));
+    updateDeletedLabel();
+    this.translate.onLangChange.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(updateDeletedLabel);
   }
 
   ngOnInit() {
@@ -362,11 +387,11 @@ export class CartlistPage implements OnInit {
 
   /**
    * Schnellfilter per Tipp auf den Ersteller eines Einkaufs: gefiltert wird über die User-ID (DIV-124: Anzeigenamen sind
-   * nicht eindeutig), der Chip zeigt den Namen.
+   * nicht eindeutig), Chip und Zusammenfassung zeigen das aktuelle Label (`filterName`, `filterSuffix`).
    */
   onFilterUser(cart: Cart) {
     const wasActive = this.filterMode();
-    this.onFilter({ userId: [cart.userDto.id] }, cart.userDto.userName);
+    this.onFilter({ userId: [cart.userDto.id] }, this.creatorName(cart));
     if (!wasActive) this.filterUserId.set(cart.userDto.id);
   }
 

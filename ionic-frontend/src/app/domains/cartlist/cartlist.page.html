@@ -42,7 +42,7 @@
   </ion-toolbar>
 
   <!-- Zusammenfassung und Filterzeile (DIV-79): getrennte Zeilen, damit Bezeichnung, Summe und Bedienelemente nicht um
-       dieselbe Breite konkurrieren. Bezeichnung: Schnellfilter (filterTerm) oder „Gesamt“ (kein Filter, Sheet- oder
+       dieselbe Breite konkurrieren. Bezeichnung: Schnellfilter (filterName) oder „Gesamt“ (kein Filter, Sheet- oder
        kombinierter Filter). Gekürzt wird nur per CSS. -->
   <ion-toolbar class="spendings-toolbar">
     <!-- gleiche Spalte wie die Liste (size-md/offset-md, Grid-Padding): im Browser so breit wie die Einträge -->
@@ -53,8 +53,8 @@
       <div class="spendings-summary__info">
         <!-- Zusatz „(#id)“ beim Schnellfilter auf einen gleichnamigen Ersteller (DIV-124): neben dem gekürzten Namen -->
         <div class="spendings-summary__label-row">
-          <span class="spendings-summary__label">{{ filterTerm() || ('domains.spendings.total' | translate) }}</span>
-          <span class="spendings-summary__label-suffix" *ngIf="filterTerm() && filterSuffix()">{{ filterSuffix() }}</span>
+          <span class="spendings-summary__label">{{ filterName() || ('domains.spendings.total' | translate) }}</span>
+          <span class="spendings-summary__label-suffix" *ngIf="filterName() && filterSuffix()">{{ filterSuffix() }}</span>
         </div>
         <span class="spendings-summary__count">{{ (count() === 1 ? 'domains.spendings.count_one' : 'domains.spendings.count_other') | translate: { count: count() } }}</span>
       </div>
@@ -67,9 +67,9 @@
         {{ 'domains.spendings.filter' | translate }}
       </button>
       <div class="spendings-filter__chip" *ngIf="filterMode()">
-        <span class="spendings-filter__chip-label">{{ filterTerm() || ('domains.spendings.filter_active' | translate) }}</span>
+        <span class="spendings-filter__chip-label">{{ filterName() || ('domains.spendings.filter_active' | translate) }}</span>
         <!-- Zusatz bei gleichnamigen Erstellern (DIV-124): eigenes Element, nie gekürzt -->
-        <span class="spendings-filter__chip-suffix" *ngIf="filterTerm() && filterSuffix()">{{ filterSuffix() }}</span>
+        <span class="spendings-filter__chip-suffix" *ngIf="filterName() && filterSuffix()">{{ filterSuffix() }}</span>
         <button type="button" class="spendings-filter__chip-remove" (click)="deleteFilter()"
             [attr.aria-label]="'domains.spendings.remove_filter' | translate">
           <ion-icon name="close" aria-hidden="true"></ion-icon>
@@ -140,16 +140,16 @@
                   <p *ngIf="isDescriptionVisible(i)" class="ion-text-wrap description">{{cart.description}}</p>
                   <div class="cart-details">
                     <div class="cart-repeat">
-                      <!-- Name gekürzt, Zusatz „(#id)“ gleichnamiger Ersteller als eigenes, nie gekürztes Element (DIV-124) -->
+                      <!-- Name gekürzt, Zusatz „(#id)“ gleichnamiger Ersteller als eigenes, nie gekürztes Element; beides aus demselben Label (DIV-124) -->
                       <ion-text *ngIf="cart.userDto.id !== user?.id && cart.deleted === false" (click)="onFilterUser(cart)" color="medium" class="cart-user">
-                        <span class="cart-user__name">{{ cart.userDto.userName }}</span><span *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</span>
+                        <span class="cart-user__name">{{ creatorName(cart) }}</span><span *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</span>
                       </ion-text>
                       <ion-text *ngIf="cart.userDto.id === user?.id && cart.deleted === false" (click)="onFilterUser(cart)" color="primary" class="cart-user">
-                        <strong class="cart-user__name">{{ cart.userDto.userName }}</strong><strong *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</strong>
+                        <strong class="cart-user__name">{{ creatorName(cart) }}</strong><strong *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</strong>
                       </ion-text>
                       <ion-icon *ngIf="cart.recurrenceType !== 'NONE' && cart.hasActiveTemplate === true && cart.deleted === false" name="repeat" slot="icon-only" color="medium" title="wiederkehrend"></ion-icon>
                       <ion-text *ngIf="cart.deleted === true" (click)="onFilterUser(cart)" color="medium" class="cart-user">
-                        <em class="cart-user__name">{{ cart.userDto.userName.includes('DELETED') ? ('global.user.deleted' | translate) : cart.userDto.userName + getTranslationKey() }}</em><em *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</em>
+                        <em class="cart-user__name">{{ cart.userDto.userName.includes('DELETED') ? creatorName(cart) : creatorName(cart) + getTranslationKey() }}</em><em *ngIf="creatorSuffix(cart) as suffix" class="cart-user__suffix">{{ suffix }}</em>
                       </ion-text>
                     </div>
                     <div class="cart-name-date">

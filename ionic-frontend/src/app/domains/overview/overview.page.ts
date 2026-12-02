@@ -151,10 +151,6 @@ export class OverviewPage implements OnInit {
     return userDisplayName(userName, this.translate.instant('global.user.deleted'));
   }
 
-  getInitials(userName: string): string {
-    return userInitials(this.getUserDisplayName(userName));
-  }
-
   /**
    * Zusatz „(#id)“ bei Namensgleichheit (DIV-124), sonst leer. Kollisionsmenge: ich (Profilname), die Mitgliederliste
    * der aktiven Gruppe (nur wenn sie zu ihr gehört) und alle Personen der gerade angezeigten Ansicht (Gesamt- und
@@ -162,6 +158,19 @@ export class OverviewPage implements OnInit {
    */
   nameSuffix(userSpendings: SpendingsOverviewUserDto): string {
     return this.overviewLabels().get(userSpendings.userId)?.suffix ?? '';
+  }
+
+  /**
+   * Anzeigename ohne Zusatz aus demselben Label wie `nameSuffix` (DIV-124, Review F-001): weicht der Name in den Salden
+   * von der aktuelleren Mitgliederliste ab, passt sonst der Zusatz nicht zum sichtbaren Namen.
+   */
+  memberName(userSpendings: SpendingsOverviewUserDto): string {
+    return this.overviewLabels().get(userSpendings.userId)?.name ?? this.getUserDisplayName(userSpendings.userName);
+  }
+
+  /** Initialen des angezeigten Namens (`memberName`). */
+  memberInitials(userSpendings: SpendingsOverviewUserDto): string {
+    return userInitials(this.memberName(userSpendings));
   }
 
   /**

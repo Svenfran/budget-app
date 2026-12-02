@@ -1326,7 +1326,7 @@ describe('CartlistPage – Header (DIV-79)', () => {
         const chip = groupButton().querySelector('.page-title__group')!;
         expect(getComputedStyle(chip).backgroundColor).toBe(`rgba(${primaryRgb}, 0.14)`);
         expect(getComputedStyle(chip).borderTopLeftRadius).not.toBe('0px');
-        expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${mediumRgb})`);
+        expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${primaryRgb})`);
         expect(getComputedStyle(chip.querySelector('ion-icon')!).color).toBe(`rgb(${primaryRgb})`);
       });
     }
@@ -1898,6 +1898,48 @@ describe('CartlistPage – Ersteller mit Zusatz bei Namensgleichheit (DIV-124)',
     await render();
 
     expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+  });
+
+  it('aktuellere Mitgliederliste als die Carts: Name und Zusatz aus demselben Label, auch in Chip und Zusammenfassung (Review F-001)', async () => {
+    // anna1 hat sich in „Clara“ umbenannt; die Mitgliederliste ist neu geladen, die Carts noch nicht
+    TestBed.inject(GroupService).groupMembers.set({ id: 3, name: 'WG', ownerId: me.id, ownerName: 'Ich',
+      members: [{ id: anna1.id, userName: 'Clara' }, anna2, ben] });
+    await render();
+
+    expect(userText('Miete')).toBe('Clara');
+    expect(userText('Strom')).toBe(longName);
+
+    page.onFilterUser(miete);
+    await render();
+
+    expect(root().querySelector('.spendings-summary__label')!.textContent!.trim()).toBe('Clara');
+    expect(root().querySelector('.spendings-filter__chip-label')!.textContent!.trim()).toBe('Clara');
+    expect(root().querySelector('.spendings-summary__label-suffix')).toBeNull();
+    expect(root().querySelector('.spendings-filter__chip-suffix')).toBeNull();
+  });
+
+  it('Sprachwechsel ohne Datenänderung: Kollision mit dem Label gelöschter Nutzer entsteht und verschwindet (Review F-002)', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', { global: { user: { removed: 'User removed', deleted: 'User deleted' } } });
+    const namensgleich = aUser({ userName: 'User deleted' });
+    const kaffee = aCart({ title: 'Kaffee', userDto: namensgleich, categoryDto: kategorie, deleted: false });
+    const alle = [miete, strom, brot, geloescht1, geloescht2, kaffee];
+    initCartList.set(alle);
+    cartList.set(alle);
+    await render();
+    expect(userText('Kaffee')).toBe('User deleted');
+
+    translate.use('en');
+    await render();
+
+    expect(userText('Kaffee')).toBe(`User deleted (#${namensgleich.id})`);
+    expect(userText('Kino')).toBe(`User deleted (#${geloescht1.userDto.id})`);
+
+    translate.use('de');
+    await render();
+
+    expect(userText('Kaffee')).toBe('User deleted');
+    expect(userText('Kino')).toBe(`Nutzer gelöscht (#${geloescht1.userDto.id})`);
   });
 });
 
