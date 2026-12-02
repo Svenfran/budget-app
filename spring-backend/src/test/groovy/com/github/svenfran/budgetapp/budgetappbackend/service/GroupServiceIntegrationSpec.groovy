@@ -9,6 +9,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.CurrencyChangeConfirmationRequiredException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotMemberOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UnsupportedCurrencyException
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
@@ -463,6 +464,41 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         benHistorie == [[MEMBER, REFERENCE_DATE.minusYears(1), LocalDate.of(2025, 6, 15)],
                         [OWNER, LocalDate.of(2025, 6, 15), null]]
         offen == [annaId, benId].sort()
+    }
+
+    // Regression DIV-52: vorher NullPointerException in finishGroupMembership (500), weil der neue Owner keine offene
+    // Mitgliedschaft hatte
+    def "Owner kann nicht an #kandidat übergeben (NotMemberOfGroupException), nichts ändert sich"() {
+        given:
+        def ben = fixtures.user()
+        def ehemalig = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(members: [ben, ehemalig])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        flushAndClear()
+        loginAs(wg.owner)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ehemalig.id)))
+        flushAndClear()
+        loginAs(userRepository.findById(ownerId).get())
+        def zielId = [Fremden: fremd.id, 'ehemaliges Mitglied': ehemalig.id, 'sich selbst': ownerId][kandidat]
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied Ben {}, ehemalig {}, Fremder {}; Übergabe an {} ({})', groupId,
+                ownerId, ben.id, ehemalig.id, fremd.id, kandidat, zielId)
+
+        when:
+        LOG.info('groupService.changeGroupOwner(Gruppe {}, neuer Owner {}), erwartet NotMemberOfGroupException', groupId, zielId)
+        groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: zielId), groupId))
+
+        then:
+        thrown(NotMemberOfGroupException)
+        0 * notificationService.sendGroupOwnerChangedNotification(*_)
+        flushAndClear()
+        groupRepository.findById(groupId).get().owner.id == ownerId
+        memberIds(groupId) == [ben.id]
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+
+        where:
+        kandidat << ['Fremden', 'ehemaliges Mitglied', 'sich selbst']
     }
 
     def "#rolle kann den Owner nicht wechseln"() {

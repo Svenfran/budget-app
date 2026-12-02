@@ -9,6 +9,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.entity.User
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotMemberOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.DatabaseCleaner
@@ -134,10 +135,8 @@ class GroupLifecycleConcurrencyIntegrationSpec extends IntegrationSpec {
         !z.vorhanden
     }
 
-    def "Kontolöschung des Mitglieds zuerst, dann Owner-Wechsel an dieses Mitglied: kein Deadlock, Wechsel scheitert, Austritt ist vollständig"() {
-        given: '''Bestehende Lücke (DIV-52): changeGroupOwner prüft nicht, ob der neue Owner Mitglied ist, und scheitert an der
-                  fehlenden offenen Historie (heute NullPointerException, Rollback). Geprüft werden nur Sperrverhalten und
-                  konsistenter Endzustand, nicht die Art des Fehlers.'''
+    def "Kontolöschung des Mitglieds zuerst, dann Owner-Wechsel an dieses Mitglied: kein Deadlock, 403 NOT_GROUP_MEMBER, Austritt ist vollständig"() {
+        given: 'Seit dem DIV-52-Fix prüft changeGroupOwner, ob der neue Owner aktuelles Mitglied ist (vorher NullPointerException)'
         def anna = fixtures.user()
         def ben = fixtures.user()
         def groupId = fixtures.group(owner: anna, members: [ben]).group.id
@@ -151,7 +150,7 @@ class GroupLifecycleConcurrencyIntegrationSpec extends IntegrationSpec {
         then:
         keinDeadlock(r1, r2)
         r1 == OK
-        r2 instanceof Exception
+        r2 instanceof NotMemberOfGroupException
         z.owner == anna.id
         z.mitglieder == []
         z.offeneHistorie == [[anna.id, 'OWNER']]

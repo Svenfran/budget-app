@@ -269,9 +269,12 @@ public class GroupService {
      * Owner-Wechsel (nur bisheriger Owner). Sperrprotokoll (DIV-125): erst beide Nutzer in aufsteigender ID-Reihenfolge
      * ({@code FOR NO KEY UPDATE}), dann die Gruppe – der Wechsel schreibt History- und Mitgliedszeilen mit FK auf beide.
      * Eine offene Einladung der Gruppe wird widerrufen (E3): Der neue Owner entscheidet selbst über eine neue.
+     * Der neue Owner muss aktuelles Mitglied sein (DIV-52): sonst 403 statt eines Fehlers beim Beenden seiner (nicht
+     * vorhandenen) offenen Mitgliedschaft.
      */
     @Transactional
-    public void changeGroupOwner(ChangeGroupOwnerDto changeGroupOwnerDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
+    public void changeGroupOwner(ChangeGroupOwnerDto changeGroupOwnerDto) throws UserNotFoundException, GroupNotFoundException,
+            NotOwnerOfGroupException, NotMemberOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
         var newOwnerId = changeGroupOwnerDto.getNewOwner().getId();
         for (var userId : new TreeSet<>(List.of(user.getId(), newOwnerId))) {
@@ -280,6 +283,7 @@ public class GroupService {
         var group = dataLoaderService.loadGroupForUpdate(changeGroupOwnerDto.getGroupId());
         var newGroupOwner = dataLoaderService.loadUser(newOwnerId);
         verificationService.verifyIsGroupOwner(user, group);
+        verificationService.verifyIsCurrentGroupMember(newGroupOwner, group);
 
         group.removeMember(newGroupOwner);
         group.setOwner(newGroupOwner);

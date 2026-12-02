@@ -73,7 +73,7 @@ public class GroupController {
     }
 
     @PostMapping("/groups/change-groupowner")
-    public ResponseEntity<ChangeGroupOwnerDto> changeGroupOwner(@RequestBody ChangeGroupOwnerDto changeGroupOwnerDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
+    public ResponseEntity<ChangeGroupOwnerDto> changeGroupOwner(@RequestBody ChangeGroupOwnerDto changeGroupOwnerDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException, NotMemberOfGroupException {
         groupService.changeGroupOwner(changeGroupOwnerDto);
         return new ResponseEntity<>(HttpStatus.OK);
     }
