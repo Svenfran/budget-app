@@ -56,6 +56,21 @@ public class LoginAttemptKeys {
         return hash(scope, value(scope, email, canonicalIp));
     }
 
+    /**
+     * Zählerschlüssel des Einladungs-Rate-Limits (DIV-125): {@code INVITE_ACCOUNT} hängt nur von der stabilen User-ID ab
+     * (eine E-Mail-Änderung setzt das Budget nicht zurück), {@code INVITE_IP} nur von der Client-IP. Der Scope-Präfix im
+     * HMAC trennt die Schlüssel von allen anderen Scopes.
+     *
+     * @throws IllegalArgumentException für andere Scopes
+     */
+    public String inviteKeyHash(LoginAttemptScope scope, long userId, String canonicalIp) {
+        return switch (scope) {
+            case INVITE_ACCOUNT -> hash(scope, "uid:" + userId);
+            case INVITE_IP -> hash(scope, ipValue(canonicalIp));
+            default -> throw new IllegalArgumentException("not an invitation scope: " + scope);
+        };
+    }
+
     /** Log-Pseudonym (16 Zeichen) der E-Mail; Präfix des {@code ACCOUNT}-Schlüssels. */
     public String accountPseudonym(String email) {
         return keyHash(LoginAttemptScope.ACCOUNT, email, null).substring(0, PSEUDONYM_LENGTH);
@@ -92,8 +107,9 @@ public class LoginAttemptKeys {
 
     private String value(LoginAttemptScope scope, String email, String canonicalIp) {
         return switch (scope) {
-            case IP, RESET_REQ_IP, RESET_CONF_IP -> ipValue(canonicalIp);
-            case ACCOUNT, RESET_REQ_ACCOUNT, RESET_CONF_ACCOUNT -> accountValue(email);
+            // INVITE_*: produktiv nur über inviteKeyHash (Account = User-ID); hier nur, damit keyHash jeden Scope kennt
+            case IP, RESET_REQ_IP, RESET_CONF_IP, INVITE_IP -> ipValue(canonicalIp);
+            case ACCOUNT, RESET_REQ_ACCOUNT, RESET_CONF_ACCOUNT, INVITE_ACCOUNT -> accountValue(email);
             // Die IP enthält kein '|', die Trennung ist also eindeutig
             case ACCOUNT_IP -> accountValue(email) + "|" + ipValue(canonicalIp);
         };

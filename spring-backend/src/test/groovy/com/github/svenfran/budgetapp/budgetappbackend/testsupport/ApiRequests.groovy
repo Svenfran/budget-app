@@ -123,7 +123,9 @@ trait ApiRequests {
 
     /**
      * Kopie des Baums, in der Werte von Feldern mit "token"/"password" im Namen durch "***" ersetzt sind; im
-     * Request-Body zusätzlich das Feld "code" (Reset-Code, DIV-121) – nicht in Antworten, dort ist "code" der Fehlercode.
+     * Request-Body zusätzlich das Feld "code" (Reset-Code DIV-121, Einladungscode DIV-125). In Antworten wird "code" nur
+     * maskiert, wenn der Wert kein Fehlercode wie {@code INVITATION_INVALID} ist (Muster {@code [A-Z]+(_[A-Z]+)*}) – so
+     * bleiben Fehlercodes lesbar, ein Einladungscode {@code XXXX-XXXX} (DIV-125) erscheint nicht im Log.
      */
     private String masked(JsonNode node, boolean requestBody) {
         JsonNode copy = node.deepCopy()
@@ -137,7 +139,8 @@ trait ApiRequests {
             // for statt each: eine Closure im Trait findet die private Methode mask nicht zuverlässig
             for (String name : object.fieldNames().toList()) {
                 def lower = name.toLowerCase()
-                if (lower.contains('token') || lower.contains('password') || (requestBody && lower == 'code')) {
+                if (lower.contains('token') || lower.contains('password') || (lower == 'code' && (requestBody
+                        || !(object.get(name)?.isTextual() && object.get(name).textValue() ==~ /[A-Z]+(_[A-Z]+)*/)))) {
                     object.set(name, new TextNode('***'))
                 } else {
                     mask(object.get(name), requestBody)

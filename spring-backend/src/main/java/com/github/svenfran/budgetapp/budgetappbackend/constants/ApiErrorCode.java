@@ -19,6 +19,8 @@ public enum ApiErrorCode {
     CATEGORY_NOT_IN_GROUP,
     CATEGORY_IN_USE,
     SETTLEMENT_NOT_FOUND,
+    /** Einladungscode unbekannt, ungültig oder Gruppe gelöscht (DIV-125). */
+    INVITATION_INVALID,
 
     // 400
     CART_CATEGORY_NOT_FOUND,
@@ -61,9 +63,15 @@ public enum ApiErrorCode {
     SETTLEMENT_CART_NOT_EDITABLE,
     CURRENCY_CHANGE_CONFIRMATION_REQUIRED,
 
+    // 410
+    /** Einladung abgelaufen oder widerrufen (DIV-125). */
+    INVITATION_EXPIRED,
+
     // 429
     /** Login-Rate-Limit (DIV-64); die Restzeit steht im Header {@code Retry-After}. */
     TOO_MANY_LOGIN_ATTEMPTS,
     /** Reset-Code gesperrt bzw. Reset-Rate-Limit (DIV-121); die Restzeit steht im Header {@code Retry-After}. */
-    TOO_MANY_PASSWORD_RESET_ATTEMPTS
+    TOO_MANY_PASSWORD_RESET_ATTEMPTS,
+    /** Rate-Limit für Vorschau/Beitritt per Einladungscode (DIV-125); Restzeit im Header {@code Retry-After}. */
+    TOO_MANY_INVITATION_ATTEMPTS
 }

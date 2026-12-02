@@ -73,4 +73,6 @@
 
     <include context="prod" file="db/changelog/release-1.x/20261127120000-1_createPasswordResetCodeTable.xml" relativeToChangelogFile="false"/>
 
+    <include context="prod" file="db/changelog/release-1.x/20261202120000-1_createGroupInvitationTable.xml" relativeToChangelogFile="false"/>
+
 </databaseChangeLog>

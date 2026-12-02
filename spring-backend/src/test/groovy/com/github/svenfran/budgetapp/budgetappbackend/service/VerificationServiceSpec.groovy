@@ -244,6 +244,32 @@ class VerificationServiceSpec extends Specification {
         noExceptionThrown()
     }
 
+    def "Neuer Owner muss aktuelles Mitglied sein: #wer wird #ergebnis (DIV-52)"() {
+        given:
+        def owner = TestData.user(id: 1L)
+        def mitglied = TestData.user(id: 2L)
+        def fremd = TestData.user(id: 3L)
+        def group = TestData.group(owner: owner, members: [mitglied] as Set)
+        def kandidat = [Mitglied: TestData.user(id: 2L), Fremder: fremd, Owner: owner][wer]
+
+        when:
+        def fehler = null
+        try {
+            service.verifyIsCurrentGroupMember(kandidat, group)
+        } catch (NotMemberOfGroupException e) {
+            fehler = e.message
+        }
+
+        then:
+        (fehler == null) == (ergebnis == 'akzeptiert')
+
+        where: 'Mitglied als andere Instanz mit gleicher ID: Vergleich per ID, nicht per Objektidentität'
+        wer        || ergebnis
+        'Mitglied' || 'akzeptiert'
+        'Fremder'  || 'abgelehnt'
+        'Owner'    || 'abgelehnt'
+    }
+
     def "Mitglied gehört zur Gruppe"() {
         given:
         def user = TestData.user()

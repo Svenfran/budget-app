@@ -179,6 +179,27 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         aktion << ['Cleo entfernen', 'Owner an Cleo übergeben', 'Gruppe löschen']
     }
 
+    def "Übergabe an einen Nicht-Mitglied-Nutzer: 403 NOT_GROUP_MEMBER statt 500 (DIV-52), ohne Header Text"() {
+        given:
+        def fremd = fixtures.user()
+        def wg = fixtures.group()
+        def body = [groupId: wg.group.id, newOwner: [id: fremd.id]]
+        LOG.info('Szenario: Gruppe {}, Owner {} übergibt an Fremden {}', wg.group.id, wg.owner.id, fremd.id)
+
+        when:
+        def mitCode = send(post('/api/groups/change-groupowner').header('X-Error-Format', 'json'), user: wg.owner, body: body)
+        def code = json(mitCode).code
+        def legacy = send(post('/api/groups/change-groupowner'), user: wg.owner, body: body)
+        LOG.info('Antwort: {} {}; ohne Header {} "{}"', mitCode.status, code, legacy.status, legacy.contentAsString)
+
+        then:
+        mitCode.status == 403
+        code == 'NOT_GROUP_MEMBER'
+        legacy.status == 403
+        legacy.contentAsString == "User with Id ${fremd.id} is not a member of the Group".toString()
+        0 * notificationService._
+    }
+
     def "Übersicht liefert dem Mitglied ownerId und ownerName des Owners (Admin-Erkennung im Frontend, DIV-80)"() {
         given: "Anna ist Owner, Ben Mitglied und angemeldet"
         def ben = fixtures.user()

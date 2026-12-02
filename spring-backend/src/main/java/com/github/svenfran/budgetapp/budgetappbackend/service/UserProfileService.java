@@ -19,7 +19,8 @@ import org.springframework.validation.BindingResult;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.TreeSet;
 
 /**
  * Profilaktionen. Passwortänderung, E-Mail-Änderung und Konto löschen beenden alle Sessions des Nutzers (DIV-65, E4;
@@ -71,6 +72,8 @@ public class UserProfileService {
 
     private final PasswordResetCodeRepository passwordResetCodeRepository;
 
+    private final GroupInvitationRepository groupInvitationRepository;
+
     public UserProfileService(UserRepository userRepository, DataLoaderService dataLoaderService,
                               GroupService groupService, CartRepository cartRepository, GroupRepository groupRepository,
                               CategoryRepository categoryRepository, ShoppingListRepository shoppingListRepository,
@@ -81,7 +84,8 @@ public class UserProfileService {
                               CartTemplateRepository cartTemplateRepository, NotificationService notificationService,
                               GroupMembershipHistoryRepository gmhRepository,
                               Clock clock, AuthSessionService authSessionService,
-                              PasswordResetCodeRepository passwordResetCodeRepository) {
+                              PasswordResetCodeRepository passwordResetCodeRepository,
+                              GroupInvitationRepository groupInvitationRepository) {
         this.userRepository = userRepository;
         this.dataLoaderService = dataLoaderService;
         this.groupService = groupService;
@@ -101,24 +105,38 @@ public class UserProfileService {
         this.clock = clock;
         this.authSessionService = authSessionService;
         this.passwordResetCodeRepository = passwordResetCodeRepository;
+        this.groupInvitationRepository = groupInvitationRepository;
     }
 
+    /**
+     * Konto löschen: eigene Gruppen löschen, aus den übrigen austreten, Sessions und Reset-Code entfernen, Nutzer
+     * anonymisieren.
+     * <p>
+     * Sperrprotokoll (DIV-125): Nutzer ({@code FOR UPDATE}) → alle betroffenen Gruppen in aufsteigender ID-Reihenfolge →
+     * erst dann Änderungen. Die Gruppen-IDs kommen aus skalaren Abfragen, und alle Gruppen werden gesperrt, bevor eine
+     * Beziehung berührt wird – sonst lüde z. B. {@code removeAllMembers} eine spätere Gruppe vor ihrer Sperre in den
+     * Persistence Context. Die Rolle (Owner/Mitglied) wird erst nach der Sperre entschieden: Ein gleichzeitiger
+     * Owner-Wechsel oder Beitritt ist dann bereits committet oder wartet auf diese Transaktion.
+     */
     @Transactional
     public void deleteUserProfile(Long userId) throws UserNotFoundException, UserIsNotAuthenticatedUser {
         var userDelete = lockUser(userId);
         var userAuth = dataLoaderService.getAuthenticatedUser();
         verificationService.verifyIsAuthenticatedUser(userDelete, userAuth);
 
-        var groupsOwner = groupRepository.findGroupsByOwnerOrderById(userDelete);
-        for (Group group : groupsOwner) {
-            deleteGroupAsOwner(group);
+        var groupIds = new TreeSet<Long>(groupRepository.findGroupIdsByOwnerId(userDelete.getId()));
+        groupIds.addAll(groupRepository.findGroupIdsByMemberId(userDelete.getId()));
+        var lockedGroups = new ArrayList<Group>();
+        for (var groupId : groupIds) {
+            groupRepository.findByIdForUpdate(groupId).ifPresent(lockedGroups::add);
         }
 
-        var members = new HashSet<User>();
-        members.add(userDelete);
-        var groupsMember = groupRepository.findGroupsByMembersInOrderById(members);
-        for (Group group : groupsMember) {
-            removeUserFromGroup(group, userDelete);
+        for (var group : lockedGroups) {
+            if (group.getOwner().getId().equals(userDelete.getId())) {
+                deleteGroupAsOwner(group);
+            } else if (group.getMembers().stream().anyMatch(member -> member.getId().equals(userDelete.getId()))) {
+                removeUserFromGroup(group, userDelete);
+            }
         }
 
         authSessionService.deleteAllForUser(userDelete);
@@ -154,6 +172,7 @@ public class UserProfileService {
 
         shoppingListRepository.deleteAll(group.getShoppingLists());
         shoppingPurchaseRepository.deleteByGroupId(group.getId());
+        groupInvitationRepository.deleteByGroupId(group.getId());
         groupRepository.deleteById(group.getId());
 
         notificationService.sendGroupDeletedNotification(history, new GroupDto(group));

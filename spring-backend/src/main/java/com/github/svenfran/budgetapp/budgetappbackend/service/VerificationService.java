@@ -145,6 +145,16 @@ public class VerificationService {
         }
     }
 
+    /**
+     * Neuer Owner muss aktuelles Mitglied der Gruppe sein (DIV-52, umgesetzt mit DIV-125). Vergleich per ID; ein
+     * ehemaliges Mitglied, ein Fremder oder der bisherige Owner selbst werden abgelehnt (403 {@code NOT_GROUP_MEMBER}).
+     */
+    public void verifyIsCurrentGroupMember(User user, Group group) throws NotMemberOfGroupException {
+        if (group.getMembers().stream().noneMatch(member -> member.getId().equals(user.getId()))) {
+            throw new NotMemberOfGroupException("User with Id " + user.getId() + " is not a member of the Group");
+        }
+    }
+
     public void verifyUserExists(User user) throws UserNotFoundException {
         if (user == null) throw new UserNotFoundException("User not found");
     }

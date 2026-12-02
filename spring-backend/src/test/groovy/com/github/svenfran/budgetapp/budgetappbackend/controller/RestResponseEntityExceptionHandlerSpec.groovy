@@ -25,15 +25,16 @@ import static com.github.svenfran.budgetapp.budgetappbackend.constants.ApiErrorC
 class RestResponseEntityExceptionHandlerSpec extends Specification {
 
     /**
-     * Die fünf fachlichen Statushandler; handleDataIntegrityViolation, handleTooManyLoginAttempts,
-     * handleTooManyPasswordResetAttempts, handleLoginFailure und geerbte Handler gehören nicht dazu.
+     * Die sechs fachlichen Statushandler (handleGone seit DIV-125); handleDataIntegrityViolation,
+     * handleTooManyLoginAttempts, handleTooManyPasswordResetAttempts, handleTooManyGroupInvitationAttempts,
+     * handleLoginFailure und geerbte Handler gehören nicht dazu.
      */
     static final List<String> STATUS_HANDLERS = ['handleNotFound', 'handleBadRequest', 'handleUnauthorized',
-                                                 'handleForbidden', 'handleConflict']
+                                                 'handleForbidden', 'handleConflict', 'handleGone']
 
     def handler = new RestResponseEntityExceptionHandler()
 
-    def "Jede Exception der fünf Statushandler hat einen Fehlercode, und es gibt keine Codes für ungemappte Klassen"() {
+    def "Jede Exception der sechs Statushandler hat einen Fehlercode, und es gibt keine Codes für ungemappte Klassen"() {
         when:
         def gemappt = STATUS_HANDLERS.collectMany { name ->
             RestResponseEntityExceptionHandler.getDeclaredMethod(name, Exception, WebRequest)
@@ -41,7 +42,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 40
+        gemappt.size() == 42
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -91,6 +92,8 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         ReceiverChangeNotAllowedException                || RECEIVER_CHANGE_NOT_ALLOWED
         SettlementCartNotEditableException               || SETTLEMENT_CART_NOT_EDITABLE
         CurrencyChangeConfirmationRequiredException      || CURRENCY_CHANGE_CONFIRMATION_REQUIRED
+        InvalidGroupInvitationException                  || INVITATION_INVALID
+        GroupInvitationExpiredException                  || INVITATION_EXPIRED
     }
 
     def "Ohne bzw. mit unbekanntem X-Error-Format (#header) bleibt der Body der bisherige Text"() {
@@ -160,6 +163,52 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         format          | header || contentType                | body
         'Text (Legacy)' | null   || null                       | 'Too many password reset attempts'
         'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(TOO_MANY_PASSWORD_RESET_ATTEMPTS, 'Too many password reset attempts', [:])
+    }
+
+    def "Ungültiger Einladungscode (DIV-125) mit X-Error-Format '#header': 404 und Body #format"() {
+        when:
+        def response = handler.handleNotFound(new InvalidGroupInvitationException(), request(header))
+
+        then:
+        response.statusCode == HttpStatus.NOT_FOUND
+        response.headers.getContentType() == contentType
+        response.body == body
+
+        where:
+        format          | header || contentType                | body
+        'Text (Legacy)' | null   || null                       | 'Invalid invitation code'
+        'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(INVITATION_INVALID, 'Invalid invitation code', [:])
+    }
+
+    def "Abgelaufene Einladung (DIV-125) mit X-Error-Format '#header': 410 und Body #format"() {
+        when:
+        def response = handler.handleGone(new GroupInvitationExpiredException(), request(header))
+
+        then:
+        response.statusCode == HttpStatus.GONE
+        response.headers.getContentType() == contentType
+        response.body == body
+
+        where:
+        format          | header || contentType                | body
+        'Text (Legacy)' | null   || null                       | 'Invitation expired or revoked'
+        'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(INVITATION_EXPIRED, 'Invitation expired or revoked', [:])
+    }
+
+    def "Einladungs-Rate-Limit (DIV-125) mit X-Error-Format '#header': 429, Retry-After und Body #format"() {
+        when:
+        def response = handler.handleTooManyGroupInvitationAttempts(new TooManyGroupInvitationAttemptsException(1200), request(header))
+
+        then:
+        response.statusCode == HttpStatus.TOO_MANY_REQUESTS
+        response.headers.getFirst('Retry-After') == '1200'
+        response.headers.getContentType() == contentType
+        response.body == body
+
+        where:
+        format          | header || contentType                | body
+        'Text (Legacy)' | null   || null                       | 'Too many invitation attempts'
+        'JSON mit Code' | 'json' || MediaType.APPLICATION_JSON | new ApiErrorDto(TOO_MANY_INVITATION_ATTEMPTS, 'Too many invitation attempts', [:])
     }
 
     def "Abgelehnter Refresh (DIV-65) mit X-Error-Format '#header': 401 und Body #format"() {

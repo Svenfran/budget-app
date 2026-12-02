@@ -112,6 +112,16 @@ class TestData {
         new AuthSession([deviceId: 'device-1', createdAt: created, absoluteExpiresAt: created.plusDays(90)] + overrides)
     }
 
+    /**
+     * Offene Gruppeneinladung (DIV-125) mit Platzhaltern statt echtem Hash/Ciphertext; 7 Tage gültig ab REFERENCE_DATE.
+     * {@code groupId} und {@code createdByUserId} setzt der Aufrufer (bei persistierten Einladungen echte IDs).
+     */
+    static GroupInvitation groupInvitation(Map overrides = [:]) {
+        def created = REFERENCE_DATE.atStartOfDay()
+        new GroupInvitation([codeHash: String.format('%064x', nextId()), codeEncrypted: "encrypted-${nextId()}",
+                             createdAt: created, expiresAt: created.plusDays(7)] + overrides)
+    }
+
     /** Aktueller Refresh Token (DIV-65) mit Platzhalter-Hash statt echtem HMAC. Session setzt der Aufrufer. */
     static RefreshToken refreshToken(Map overrides = [:]) {
         def issued = REFERENCE_DATE.atStartOfDay()

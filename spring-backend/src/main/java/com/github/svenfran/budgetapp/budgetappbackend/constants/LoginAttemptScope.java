@@ -10,8 +10,10 @@ package com.github.svenfran.budgetapp.budgetappbackend.constants;
  *
  * <p>Teilmengen: Login nutzt {@code IP, ACCOUNT, ACCOUNT_IP} ({@code LoginRateLimiter.LOGIN_SCOPES}), Reset-Anfordern
  * {@code RESET_REQ_ACCOUNT, RESET_REQ_IP}, Reset-Bestätigen {@code RESET_CONF_ACCOUNT, RESET_CONF_IP}
- * ({@code PasswordResetRateLimiter}). Keine Transaktion mischt Login- und Reset-Scopes; jeder Limiter räumt nur seine
- * eigenen Scopes auf (unterschiedliche Fensterlängen).
+ * ({@code PasswordResetRateLimiter}), Einladungs-Vorschau/-Beitritt {@code INVITE_ACCOUNT, INVITE_IP}
+ * ({@code GroupInvitationRateLimiter}, DIV-125; Schlüssel über {@code LoginAttemptKeys.inviteKeyHash}, Account = User-ID).
+ * Keine Transaktion mischt die Scopes verschiedener Limiter; jeder Limiter räumt nur seine eigenen Scopes auf
+ * (unterschiedliche Fensterlängen).
  */
 public enum LoginAttemptScope {
     /** Login: Client-IP über alle Accounts (IPv6 auf /64 gekürzt). */
@@ -27,5 +29,9 @@ public enum LoginAttemptScope {
     /** Reset bestätigen: normalisierte E-Mail (DIV-121). */
     RESET_CONF_ACCOUNT,
     /** Reset bestätigen: Client-IP (DIV-121). */
-    RESET_CONF_IP
+    RESET_CONF_IP,
+    /** Einladung prüfen/annehmen: User-ID (DIV-125). */
+    INVITE_ACCOUNT,
+    /** Einladung prüfen/annehmen: Client-IP (DIV-125). */
+    INVITE_IP
 }
