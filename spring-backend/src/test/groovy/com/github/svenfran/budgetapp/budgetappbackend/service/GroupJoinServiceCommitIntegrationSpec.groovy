@@ -3,6 +3,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.service
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIp
 import com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.TooManyGroupInvitationAttemptsException
@@ -38,6 +39,7 @@ class GroupJoinServiceCommitIntegrationSpec extends IntegrationSpec {
     @Autowired GroupJoinService groupJoinService
     @Autowired GroupInvitationService groupInvitationService
     @Autowired UserProfileService userProfileService
+    @Autowired GroupService groupService
     @Autowired UserRepository userRepository
     @Autowired LoginAttemptKeys keys
     @Autowired JdbcTemplate jdbcTemplate
@@ -143,6 +145,115 @@ class GroupJoinServiceCommitIntegrationSpec extends IntegrationSpec {
         'Owner'    || true
         'Mitglied' || true
         'Fremder'  || false
+    }
+
+    // ----- Beitritt (Phase 5) -----
+
+    def "Beitritt über die Fassade ohne äußere Transaktion: Mitgliedschaft und Historie gespeichert, zweiter Beitritt abgelehnt"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = einladung(wg)
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} mit Einladung; Cleo {} tritt über die Fassade bei, danach ein zweites Mal', wg.group.id, cleo.id)
+
+        when:
+        def gruppe = groupJoinService.join(new GroupInvitationCodeDto(code), IP)
+        def zweiter = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def mitglieder = mitglieder(wg.group.id)
+        def historie = offeneHistorie(wg.group.id, cleo.id)
+        def stand = zaehler(cleo.id)
+        LOG.info('join -> Gruppe {}; zweiter Versuch -> {}; Mitglieder {}, offene Historie Cleo {}, Zähler {}', gruppe.id,
+                zweiter, mitglieder, historie, stand)
+
+        then:
+        gruppe.id == wg.group.id
+        zweiter == 'MemberAlreadyExistsException'
+        mitglieder == [cleo.id]
+        historie == 1
+        stand == 2
+        1 * notificationService.sendGroupMemberAddedNotification(wg.group.id, _)
+    }
+
+    def "Vorschau und Beitritt verbrauchen dasselbe Budget: nach 20 Vorschauen wird der Beitritt abgewiesen"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = einladung(wg)
+        loginAs(cleo)
+        20.times { groupJoinService.preview(new GroupInvitationCodeDto(code), IP) }
+        LOG.info('Szenario: Cleo {} hat 20 Vorschauen für Gruppe {} abgerufen', cleo.id, wg.group.id)
+
+        when:
+        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def mitglieder = mitglieder(wg.group.id)
+        LOG.info('Beitritt -> {}, Mitglieder {}', ergebnis, mitglieder)
+
+        then:
+        ergebnis == 'TooManyGroupInvitationAttemptsException'
+        mitglieder == []
+    }
+
+    def "Scheitert der Beitritt nach begonnenen Schreibzugriffen, bleibt nichts zurück (Rollback), der Versuch bleibt gezählt"() {
+        given: 'Ben war Mitglied, wurde entfernt (Einkauf gelöscht markiert) und tritt wieder bei; die Notification wirft vor dem Commit'
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def einkaufId = fixtures.cart(wg, user: ben).id
+        loginAs(wg.owner)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: wg.group.id, member: new UserDto(id: ben.id)))
+        def code = einladung(wg)
+        def historieVorher = historieGesamt(wg.group.id, ben.id)
+        loginAs(userRepository.findById(ben.id).get())
+        LOG.info('Szenario: Gruppe {}, Ben {} entfernt (Einkauf {} gelöscht, {} Historienzeile), tritt wieder bei; Notification wirft',
+                wg.group.id, ben.id, einkaufId, historieVorher)
+
+        when:
+        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def mitglieder = mitglieder(wg.group.id)
+        def historieNachher = historieGesamt(wg.group.id, ben.id)
+        def geloescht = jdbcTemplate.queryForObject('select is_deleted from cart where id = ?', Boolean, einkaufId)
+        def stand = zaehler(ben.id)
+        LOG.info('Beitritt -> {}; Mitglieder {}, Historienzeilen {}, Einkauf gelöscht {}, Zähler {}', ergebnis, mitglieder,
+                historieNachher, geloescht, stand)
+
+        then:
+        1 * notificationService.sendGroupMemberAddedNotification(wg.group.id, _) >> { throw new IllegalStateException('Broker nicht erreichbar') }
+        ergebnis == 'IllegalStateException'
+        mitglieder == []
+        historieNachher == historieVorher
+        geloescht
+        stand == 1
+    }
+
+    /** Erstellt als Owner eine Einladung (eigene Transaktion des Service) und liefert den Code im Anzeigeformat. */
+    private String einladung(def wg) {
+        loginAs(userRepository.findById(wg.owner.id).get())
+        groupInvitationService.createInvitation(wg.group.id).invitation().code
+    }
+
+    /** "ok" oder der einfache Klassenname der geworfenen Exception. */
+    private static String versuchBeitritt(Closure aufruf) {
+        try {
+            aufruf.call()
+            'ok'
+        } catch (Exception e) {
+            e.class.simpleName
+        }
+    }
+
+    private List<Long> mitglieder(Long groupId) {
+        jdbcTemplate.queryForList('select user_id from group_members where group_id = ? order by user_id', Long, groupId)
+    }
+
+    private int offeneHistorie(Long groupId, Long userId) {
+        jdbcTemplate.queryForObject('''
+                select count(*) from group_membership_history
+                where group_id = ? and user_id = ? and membership_end is null''', Integer, groupId, userId)
+    }
+
+    private int historieGesamt(Long groupId, Long userId) {
+        jdbcTemplate.queryForObject('select count(*) from group_membership_history where group_id = ? and user_id = ?',
+                Integer, groupId, userId)
     }
 
     /** "ok", "404" oder "429". */

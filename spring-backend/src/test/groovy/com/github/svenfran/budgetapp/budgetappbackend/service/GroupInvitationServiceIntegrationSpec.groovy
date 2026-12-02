@@ -1,12 +1,21 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
+import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException
+import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
 import com.github.svenfran.budgetapp.budgetappbackend.helper.GroupInvitationCodes
+import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupInvitationRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.slf4j.Logger
@@ -31,6 +40,11 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
     @Autowired GroupInvitationRepository groupInvitationRepository
     @Autowired GroupInvitationCodes codes
     @Autowired JdbcTemplate jdbcTemplate
+    @Autowired GroupService groupService
+    @Autowired GroupRepository groupRepository
+    @Autowired GroupMembershipHistoryRepository membershipRepository
+    @Autowired CartRepository cartRepository
+    @Autowired UserRepository userRepository
 
     def "Owner erstellt eine Einladung, 7 Tage gültig, Code im Format XXXX-XXXX und entschlüsselbar"() {
         given:
@@ -347,6 +361,181 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         'unbekanntem Code'        | { s, c, id -> }                                                         || InvalidGroupInvitationException
         'abgelaufener Einladung'  | { s, c, id -> c.advance(Duration.ofDays(7)) }                           || GroupInvitationExpiredException
         'widerrufener Einladung'  | { s, c, id -> s.revokeInvitation(id) }                                  || GroupInvitationExpiredException
+    }
+
+    // ----- Beitritt (Phase 5) -----
+
+    def "Beitritt: Mitglied mit offener MEMBER-Historie ab heute, add-group-member an die Gruppe, Antwort ist die Gruppe"() {
+        given:
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def code = einladung(wg)
+        testClock.today = TestData.REFERENCE_DATE.plusDays(2)
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; Cleo {} tritt am {} bei', groupId, wg.owner.id, ben.id, cleo.id, testClock.today)
+
+        when:
+        def gruppe = groupInvitationService.join(code, cleo.id)
+        flushAndClear()
+        def mitglieder = groupRepository.findById(groupId).get().members*.id.sort()
+        def historie = membershipRepository.findByGroupIdAndUserId(groupId, cleo.id).collect {
+            [it.type.name(), DateUtils.toLocalDate(it.membershipStart), it.membershipEnd] }
+        LOG.info('join -> Gruppe {} ({}), Mitglieder {}, Cleos Historie {}', gruppe.id, gruppe.name, mitglieder, historie)
+
+        then:
+        gruppe.id == groupId
+        gruppe.userDto.id == wg.owner.id
+        gruppe.currencyCode == 'EUR'
+        mitglieder == [ben.id, cleo.id].sort()
+        historie == [['MEMBER', TestData.REFERENCE_DATE.plusDays(2), null]]
+        1 * notificationService.sendGroupMemberAddedNotification(groupId, { it.updatedMember.id == cleo.id })
+    }
+
+    def "Wiedereintritt per Code: neue MEMBER-Historie, die alte bleibt beendet, die Einkäufe sind wieder sichtbar"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def bensEinkaufId = fixtures.cart(wg, user: ben).id
+        flushAndClear()
+        loginAs(userRepository.findById(wg.owner.id).get())
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ben.id)))
+        def code = einladung(wg)
+        testClock.today = TestData.REFERENCE_DATE.plusDays(3)
+        loginAs(userRepository.findById(ben.id).get())
+        LOG.info('Szenario: Gruppe {}, Ben {} am {} entfernt (Einkauf {} gelöscht markiert), tritt am {} per Code wieder bei',
+                groupId, ben.id, TestData.REFERENCE_DATE, bensEinkaufId, testClock.today)
+
+        when:
+        groupInvitationService.join(code, ben.id)
+        flushAndClear()
+        def geloescht = cartRepository.findById(bensEinkaufId).get().deleted
+        def historie = membershipRepository.findByGroupIdAndUserId(groupId, ben.id).sort { it.id }.collect {
+            [DateUtils.toLocalDate(it.membershipStart), it.membershipEnd == null ? null : DateUtils.toLocalDate(it.membershipEnd)] }
+        LOG.info('join -> Einkauf gelöscht {}, Bens Historie {}', geloescht, historie)
+
+        then:
+        !geloescht
+        historie == [[TestData.REFERENCE_DATE.minusYears(1), TestData.REFERENCE_DATE],
+                     [TestData.REFERENCE_DATE.plusDays(3), null]]
+    }
+
+    def "#rolle tritt per Code bei: MemberAlreadyExistsException, nichts geändert, keine Notification"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def code = einladung(wg)
+        def nutzer = rolle == 'Owner' ? wg.owner : ben
+        loginAs(userRepository.findById(nutzer.id).get())
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; {} tritt bei', wg.group.id, wg.owner.id, ben.id, rolle)
+
+        when:
+        LOG.info('join als {}, erwartet MemberAlreadyExistsException', rolle)
+        groupInvitationService.join(code, nutzer.id)
+
+        then:
+        thrown(MemberAlreadyExistsException)
+        0 * notificationService._
+
+        where:
+        rolle << ['Owner', 'Mitglied']
+    }
+
+    def "Derselbe Code ist mehrfach nutzbar: zwei Nutzer treten nacheinander bei"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def dora = fixtures.user()
+        def code = einladung(wg)
+        LOG.info('Szenario: Gruppe {} mit Einladung; Cleo {} und Dora {} treten nacheinander bei', wg.group.id, cleo.id, dora.id)
+
+        when:
+        loginAs(cleo)
+        groupInvitationService.join(code, cleo.id)
+        loginAs(dora)
+        groupInvitationService.join(code, dora.id)
+        flushAndClear()
+        def mitglieder = groupRepository.findById(wg.group.id).get().members*.id.sort()
+        LOG.info('zwei Beitritte -> Mitglieder {}', mitglieder)
+
+        then:
+        mitglieder == [cleo.id, dora.id].sort()
+    }
+
+    def "Beitritt mit #fall ergibt #exception.simpleName, keine Notification"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = einladung(wg)
+        if (fall == 'genau abgelaufener Einladung') {
+            testClock.advance(Duration.ofDays(7))
+        } else if (fall == 'widerrufener Einladung') {
+            groupInvitationService.revokeInvitation(wg.group.id)
+            flushAndClear()
+        }
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} mit Einladung, Fall {}; Cleo {} tritt bei', wg.group.id, fall, cleo.id)
+
+        when:
+        LOG.info('join als Cleo, erwartet {}', exception.simpleName)
+        groupInvitationService.join(fall == 'unbekanntem Code' ? 'ZZZZZZZZ' : code, cleo.id)
+
+        then:
+        thrown(exception)
+        0 * notificationService._
+
+        where:
+        fall                           || exception
+        'unbekanntem Code'             || InvalidGroupInvitationException
+        'genau abgelaufener Einladung' || GroupInvitationExpiredException
+        'widerrufener Einladung'       || GroupInvitationExpiredException
+    }
+
+    def "Beitritt eine Sekunde vor Ablauf ist noch möglich"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = einladung(wg)
+        testClock.advance(Duration.ofDays(7).minusSeconds(1))
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} mit Einladung bis {}, Uhr {}; Cleo {} tritt bei', wg.group.id,
+                START.plusDays(7), testClock.instant(), cleo.id)
+
+        when:
+        def gruppe = groupInvitationService.join(code, cleo.id)
+        LOG.info('join -> Gruppe {}', gruppe.id)
+
+        then:
+        gruppe.id == wg.group.id
+    }
+
+    def "Beitritt eines inzwischen gelöschten Kontos (E-Mail weicht vom Principal ab): UserNotFoundException, nichts geändert"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = einladung(wg)
+        loginAs(cleo)
+        jdbcTemplate.update('update user_details set email = ? where id = ?', "deleted_${cleo.id}@example.com".toString(), cleo.id)
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {} mit Einladung; Cleo {} angemeldet, ihr Konto ist inzwischen anonymisiert', wg.group.id, cleo.id)
+
+        when:
+        LOG.info('join als Cleo, erwartet UserNotFoundException')
+        groupInvitationService.join(code, cleo.id)
+
+        then:
+        thrown(UserNotFoundException)
+        0 * notificationService._
+    }
+
+    /** Erstellt als Owner eine Einladung und liefert den normalisierten Code. */
+    private String einladung(def wg) {
+        loginAs(userRepository.findById(wg.owner.id).get())
+        def code = groupInvitationService.createInvitation(wg.group.id).invitation().code.replace('-', '')
+        flushAndClear()
+        code
     }
 
     /** Macht den Ciphertext der offenen Einladung unbrauchbar (wie nach einer Secret-Rotation) und liefert ihre ID. */

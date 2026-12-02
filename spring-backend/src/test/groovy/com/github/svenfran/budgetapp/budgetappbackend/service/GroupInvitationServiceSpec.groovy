@@ -19,7 +19,8 @@ class GroupInvitationServiceSpec extends Specification {
     def dataLoader = Stub(DataLoaderService)
     def clock = Clock.fixed(TestData.REFERENCE_DATE.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
     def service = new GroupInvitationService(repository, codes, dataLoader,
-            new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), clock, '7d')
+            new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), Mock(GroupService),
+            Mock(NotificationService), clock, '7d')
 
     def setup() {
         def anna = TestData.user(id: 1L)
@@ -61,7 +62,8 @@ class GroupInvitationServiceSpec extends Specification {
     def "Ungültige Gültigkeitsdauer '#wert' wird beim Start abgelehnt"() {
         when:
         new GroupInvitationService(repository, codes, dataLoader,
-                new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), clock, wert)
+                new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), Mock(GroupService),
+                Mock(NotificationService), clock, wert)
 
         then:
         thrown(IllegalStateException)

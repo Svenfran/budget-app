@@ -193,16 +193,25 @@ public class GroupService {
         verificationService.verifyCurrentlyNoGroupMember(newMember, group);
         verificationService.verifyMemberNotGroupOwner(newMember, user);
 
-        group.addMember(newMember);
-        groupMembershipHistoryService.startGroupMembershipForMember(newMember, group);
-        setIsDeletedForCart(group, newMember, false);
-
-        var groupMemberDto = new GroupMembersDto(groupRepository.save(group), new UserDto(newMember));
+        var groupMemberDto = addMemberInternal(group, newMember);
         notificationService.sendGroupMemberAddedNotification(
                 group.getId(),
                 groupMemberDto
         );
         return groupMemberDto;
+    }
+
+    /**
+     * Nimmt einen Nutzer als Mitglied auf, ohne Prüfungen und ohne Notification (DIV-125): Mitgliedschaft, neue
+     * MEMBER-Historie ab heute, Einkäufe eines ehemaligen Mitglieds wieder sichtbar. Gemeinsamer Kern von
+     * {@link #addMemberToGroup} und dem Beitritt per Einladungscode; Rechte, Sperren und Notification verantwortet der
+     * Aufrufer in seiner Transaktion.
+     */
+    public GroupMembersDto addMemberInternal(Group group, User newMember) {
+        group.addMember(newMember);
+        groupMembershipHistoryService.startGroupMembershipForMember(newMember, group);
+        setIsDeletedForCart(group, newMember, false);
+        return new GroupMembersDto(groupRepository.save(group), new UserDto(newMember));
     }
 
     @Transactional

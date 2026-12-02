@@ -92,6 +92,19 @@ public class DataLoaderService {
         }
     }
 
+    /**
+     * Prüft nach der Nutzersperre, ob {@code userId} noch der angemeldete Nutzer ist (DIV-125): Die aktuelle E-Mail in
+     * der Datenbank muss der des Principals entsprechen – sonst wurde das Konto inzwischen gelöscht (anonymisiert) oder
+     * die E-Mail geändert, und es gilt wie bei {@link #getAuthenticatedUser} {@link UserNotFoundException}.
+     */
+    public void verifyStillAuthenticatedUser(Long userId) throws UserNotFoundException {
+        var principal = (UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        var expected = EmailUtils.normalize(principal.getUsername());
+        if (!userRepository.findEmailById(userId).map(expected::equals).orElse(false)) {
+            throw new UserNotFoundException(String.format("User with Id %s not found", userId));
+        }
+    }
+
     public User loadUser(Long userId) throws UserNotFoundException {
         return userRepository.findById(userId)
                         .orElseThrow(() -> new UserNotFoundException(String.format("User with Id %s not found", userId)));

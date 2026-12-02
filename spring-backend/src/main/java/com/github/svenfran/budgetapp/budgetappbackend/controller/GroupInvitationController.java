@@ -4,6 +4,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIpResolver;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupSideNavDto;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.*;
 import com.github.svenfran.budgetapp.budgetappbackend.service.GroupInvitationService;
 import com.github.svenfran.budgetapp.budgetappbackend.service.GroupJoinService;
@@ -15,7 +16,8 @@ import javax.servlet.http.HttpServletRequest;
 
 /**
  * Gruppeneinladungen per Code (DIV-125). Die Admin-Endpunkte unter {@code /api/groups/{groupId}/invitation} stehen nur
- * dem Owner der Gruppe offen; die Vorschau unter {@code /api/invitations/preview} jedem angemeldeten Nutzer.
+ * dem Owner der Gruppe offen; Vorschau und Beitritt unter {@code /api/invitations/preview|accept} jedem angemeldeten
+ * Nutzer.
  */
 @RestController
 @RequestMapping("/api")
@@ -45,6 +47,18 @@ public class GroupInvitationController {
             throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
             GroupInvitationExpiredException {
         return ResponseEntity.ok(groupJoinService.preview(dto, clientIpResolver.resolve(httpRequest)));
+    }
+
+    /**
+     * Beitritt per Code (jeder angemeldete Nutzer): 200 mit der Gruppe wie in der Seitenleiste. Zusätzlich zu den
+     * Fehlern der Vorschau 403 {@code MEMBER_ALREADY_EXISTS}, wenn der Nutzer schon Owner oder Mitglied ist.
+     */
+    @PostMapping("/invitations/accept")
+    public ResponseEntity<GroupSideNavDto> accept(@RequestBody(required = false) GroupInvitationCodeDto dto,
+                                                  HttpServletRequest httpRequest)
+            throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
+            GroupInvitationExpiredException, MemberAlreadyExistsException {
+        return ResponseEntity.ok(groupJoinService.join(dto, clientIpResolver.resolve(httpRequest)));
     }
 
     /** 200 mit der aktiven Einladung, 204 ohne aktive Einladung. */

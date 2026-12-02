@@ -3,12 +3,14 @@ package com.github.svenfran.budgetapp.budgetappbackend.service;
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupSideNavDto;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.Group;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.GroupInvitation;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationDecryptionException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.GroupInvitationCodes;
@@ -29,8 +31,8 @@ import java.util.Optional;
 
 /**
  * Einladungen einer Gruppe verwalten (DIV-125): Status lesen, erstellen, widerrufen – nur der aktuelle Owner (Admin);
- * außerdem die Vorschau per Code für jeden angemeldeten Nutzer (aufgerufen über die Fassade {@link GroupJoinService},
- * die das Rate-Limit zählt und den Code normalisiert).
+ * außerdem Vorschau und Beitritt per Code für jeden angemeldeten Nutzer (aufgerufen über die Fassade
+ * {@link GroupJoinService}, die das Rate-Limit zählt und den Code normalisiert).
  * <p>
  * Ablauf jeder Methode: angemeldeten Nutzer laden → Gruppe sperren ({@code loadGroupForUpdate}, erster Gruppenzugriff
  * der Transaktion) → Owner prüfen → Arbeit. Die Gruppensperre serialisiert alle Einladungsänderungen einer Gruppe; der
@@ -55,16 +57,21 @@ public class GroupInvitationService {
     private final GroupInvitationCodes codes;
     private final DataLoaderService dataLoaderService;
     private final VerificationService verificationService;
+    private final GroupService groupService;
+    private final NotificationService notificationService;
     private final Clock clock;
     private final Duration validity;
 
     public GroupInvitationService(GroupInvitationRepository invitationRepository, GroupInvitationCodes codes,
                                   DataLoaderService dataLoaderService, VerificationService verificationService,
+                                  GroupService groupService, NotificationService notificationService,
                                   Clock clock, @Value("${" + VALIDITY_PROPERTY + "}") String validity) {
         this.invitationRepository = invitationRepository;
         this.codes = codes;
         this.dataLoaderService = dataLoaderService;
         this.verificationService = verificationService;
+        this.groupService = groupService;
+        this.notificationService = notificationService;
         this.clock = clock;
         this.validity = parseValidity(validity);
     }
@@ -168,6 +175,56 @@ public class GroupInvitationService {
         group.getMembers().forEach(member -> memberIds.add(member.getId()));
         return new GroupInvitationPreviewDto(group.getName(), group.getOwner().getName(), group.getCurrencyCode().name(),
                 memberIds.size(), invitation.getExpiresAt().toInstant(ZoneOffset.UTC), memberIds.contains(user.getId()));
+    }
+
+    /**
+     * Beitritt per normalisiertem Code (DIV-125). Festgelegter Ablauf (Sperrprotokoll Nutzer → Gruppe → Settlements →
+     * Carts, siehe Implementierungsplan):
+     * <ol>
+     *   <li>Beitretenden Nutzer sperren ({@code FOR NO KEY UPDATE}: serialisiert Beitritte desselben Nutzers und wartet
+     *       auf eine laufende Kontolöschung, blockiert aber keine FK-Prüfung, z. B. einen Settlement-Empfängerwechsel)
+     *       und danach prüfen, dass er noch der angemeldete Nutzer ist (Konto nicht inzwischen gelöscht).</li>
+     *   <li>Nur die Gruppen-ID zum Code ermitteln (skalar, keine Entity vor der Sperre).</li>
+     *   <li>Gruppe sperren – erster Gruppenzugriff der Transaktion; gelöschte Gruppe → ungültiger Code.</li>
+     *   <li>Einladung erst jetzt als Entity laden und prüfen: abgelaufen/widerrufen → 410.</li>
+     *   <li>Owner oder Mitglied (per ID) → {@link MemberAlreadyExistsException}.</li>
+     *   <li>Mitglied aufnehmen, bestehende Notification {@code add-group-member} (nach Commit, nicht an den
+     *       Beitretenden), Antwort wie ein Eintrag der Seitenleiste.</li>
+     * </ol>
+     * Jede Exception rollt die Transaktion vollständig zurück.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public GroupSideNavDto join(String normalizedCode, Long userId) throws UserNotFoundException,
+            InvalidGroupInvitationException, GroupInvitationExpiredException, MemberAlreadyExistsException {
+        dataLoaderService.lockUserNoKeyUpdate(userId);
+        dataLoaderService.verifyStillAuthenticatedUser(userId);
+        var user = dataLoaderService.loadUser(userId);
+
+        var hash = codes.hash(normalizedCode);
+        var groupId = invitationRepository.findGroupIdByCodeHash(hash).orElseThrow(InvalidGroupInvitationException::new);
+        Group group;
+        try {
+            group = dataLoaderService.loadGroupForUpdate(groupId);
+        } catch (GroupNotFoundException e) {
+            throw new InvalidGroupInvitationException();
+        }
+        var invitation = invitationRepository.findByCodeHash(hash)
+                .filter(found -> found.getGroupId().equals(groupId))
+                .orElseThrow(InvalidGroupInvitationException::new);
+        if (!invitation.isActiveAt(now())) {
+            throw new GroupInvitationExpiredException();
+        }
+        var alreadyMember = group.getOwner().getId().equals(userId)
+                || group.getMembers().stream().anyMatch(member -> member.getId().equals(userId));
+        if (alreadyMember) {
+            throw new MemberAlreadyExistsException("Member already exists");
+        }
+
+        var groupMembersDto = groupService.addMemberInternal(group, user);
+        notificationService.sendGroupMemberAddedNotification(group.getId(), groupMembersDto);
+        LOG.info("event=group_invitation_accepted invitationId={} groupId={} userId={}",
+                invitation.getId(), group.getId(), userId);
+        return new GroupSideNavDto(group);
     }
 
     private Group loadOwnedGroupForUpdate(Long groupId)

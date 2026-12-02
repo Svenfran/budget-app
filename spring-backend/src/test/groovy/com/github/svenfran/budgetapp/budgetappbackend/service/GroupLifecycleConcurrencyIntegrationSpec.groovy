@@ -2,12 +2,18 @@ package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.dto.ChangeGroupOwnerDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.DatabaseCleaner
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
+import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -28,8 +34,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Gruppenlebenszyklus unter Gleichzeitigkeit (DIV-125, Phase 3): Owner-Wechsel, Währungswechsel, Einladung erstellen,
- * Gruppen- und Kontolöschung folgen dem Sperrprotokoll Nutzer → Gruppen → Settlements → Carts. Jeder Fall erzwingt die
+ * Gruppenlebenszyklus unter Gleichzeitigkeit (DIV-125, Phasen 3 und 5): Owner-Wechsel, Währungswechsel, Einladung
+ * erstellen, Beitritt per Code, Settlement-Empfängerwechsel, Gruppen- und Kontolöschung folgen dem Sperrprotokoll
+ * Nutzer → Gruppen → Settlements → Carts (neue Nutzersperren FOR NO KEY UPDATE). Jeder Fall erzwingt die
  * Überlappung: T1 führt seinen Aufruf aus und hält die Transaktion offen, bis T2 nachweislich auf eine Sperre wartet
  * (pg_stat_activity); dann committet T1. Erfolgskriterium jeweils: kein Abbruch durch Deadlock (keine
  * DataAccessException), und das Ergebnis passt zur Reihenfolge.
@@ -51,6 +58,7 @@ class GroupLifecycleConcurrencyIntegrationSpec extends IntegrationSpec {
     @Autowired GroupService groupService
     @Autowired GroupInvitationService groupInvitationService
     @Autowired UserProfileService userProfileService
+    @Autowired SettlementService settlementService
     @Autowired PlatformTransactionManager transactionManager
     @Autowired JdbcTemplate jdbcTemplate
     @Autowired DatabaseCleaner databaseCleaner
@@ -299,7 +307,318 @@ class GroupLifecycleConcurrencyIntegrationSpec extends IntegrationSpec {
         g2.offeneHistorie == [[max.id, 'OWNER'], [olaf.id, 'MEMBER']].sort { it[0] }
     }
 
+    // ----- Beitritt per Code (Phase 5) -----
+
+    def "Beitritt zuerst, dann Owner-Wechsel: Mitglied bleibt, Einladung danach widerrufen"() {
+        given:
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna, members: [ben]).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}, Mitglied Ben {}; T1 Cleo {} tritt bei, T2 Owner-Wechsel an Ben', groupId, anna.id, ben.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { beitreten(code, cleo.id) }, anna, { ownerWechsel(groupId, ben.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', name(r1), name(r2), z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == groupId
+        r2 == OK
+        z.owner == ben.id
+        z.mitglieder.contains(cleo.id)
+        z.offeneEinladungen == 0
+    }
+
+    def "Owner-Wechsel zuerst, dann Beitritt: Einladung widerrufen (410), kein Beitritt"() {
+        given:
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna, members: [ben]).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}, Mitglied Ben {}; T1 Owner-Wechsel an Ben, T2 Cleo {} tritt bei', groupId, anna.id, ben.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(anna, { ownerWechsel(groupId, ben.id) }, cleo, { beitreten(code, cleo.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', r1, name(r2), z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == OK
+        r2 instanceof GroupInvitationExpiredException
+        !z.mitglieder.contains(cleo.id)
+    }
+
+    def "Beitritt zuerst, dann Gruppenlöschung: Gruppe vollständig gelöscht, keine Rest-Mitgliedschaft"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 Cleo {} tritt bei, T2 Anna löscht die Gruppe', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { beitreten(code, cleo.id) }, anna, { gruppeLoeschen(groupId) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', name(r1), r2, z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == groupId
+        r2 == OK
+        !z.vorhanden
+        z.mitglieder == []
+        z.historie == 0
+        z.einladungen == 0
+    }
+
+    def "Gruppenlöschung zuerst, dann Beitritt: ungültiger Code"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 Anna löscht die Gruppe, T2 Cleo {} tritt bei', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(anna, { gruppeLoeschen(groupId) }, cleo, { beitreten(code, cleo.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', r1, name(r2), z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == OK
+        r2 instanceof InvalidGroupInvitationException
+        !z.vorhanden
+        z.historie == 0
+    }
+
+    def "Beitritt zuerst, dann Kontolöschung des Owners: Gruppe vollständig gelöscht"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 Cleo {} tritt bei, T2 löscht Annas Konto', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { beitreten(code, cleo.id) }, anna, { kontoLoeschen(anna.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', name(r1), r2, z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == groupId
+        r2 == OK
+        !z.vorhanden
+        z.mitglieder == []
+        z.historie == 0
+    }
+
+    def "Kontolöschung des Owners zuerst, dann Beitritt: ungültiger Code"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 löscht Annas Konto, T2 Cleo {} tritt bei', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(anna, { kontoLoeschen(anna.id) }, cleo, { beitreten(code, cleo.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', r1, name(r2), z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == OK
+        r2 instanceof InvalidGroupInvitationException
+        !z.vorhanden
+    }
+
+    def "Beitritt zuerst, dann Kontolöschung des Beitretenden: die neue Mitgliedschaft wird regulär beendet"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 Cleo {} tritt bei, T2 löscht Cleos Konto', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { beitreten(code, cleo.id) }, cleo, { kontoLoeschen(cleo.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', name(r1), r2, z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == groupId
+        r2 == OK
+        z.vorhanden
+        z.mitglieder == []
+        z.offeneHistorie == [[anna.id, 'OWNER']]
+    }
+
+    def "Kontolöschung des Beitretenden zuerst, dann Beitritt: UserNotFoundException, keine Mitgliedschaft, keine Notification"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {}; T1 löscht Cleos {} Konto, T2 Cleo tritt bei', groupId, anna.id, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { kontoLoeschen(cleo.id) }, cleo, { beitreten(code, cleo.id) })
+        def z = zustand(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; danach {}', r1, name(r2), z)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == OK
+        r2 instanceof UserNotFoundException
+        z.mitglieder == []
+        z.offeneHistorie == [[anna.id, 'OWNER']]
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+    }
+
+    // ----- Wiedereintritt vs. Settlement-Empfängerwechsel (Review 3, F-001) -----
+
+    def "Empfängerwechsel auf ein Ex-Mitglied zuerst, dann dessen Wiedereintritt: kein Deadlock, Einkauf wieder sichtbar"() {
+        given:
+        def s = wiedereintrittsSzenario()
+        LOG.info('Szenario: Gruppe {}, Owner Anna {} zahlte an Ben {} (Settlement {}); Cleo {} ehemalig; T1 Empfänger -> Cleo, T2 Cleo tritt bei',
+                s.groupId, s.anna.id, s.ben.id, s.settlementId, s.cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(s.anna, { empfaengerWechseln(s.settlementId, s.cleo.id) }, s.cleo, { beitreten(s.code, s.cleo.id) })
+        def z = zustand(s.groupId)
+        def empfaenger = settlementEmpfaenger(s.settlementId)
+        def geloescht = cleosSettlementCartGeloescht(s.settlementId, s.cleo.id)
+        LOG.info('T1 -> {}, T2 -> {}; Empfänger {}, Cleos Settlement-Einkauf gelöscht {}, Mitglieder {}', r1, name(r2),
+                empfaenger, geloescht, z.mitglieder)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == OK
+        r2 == s.groupId
+        empfaenger == s.cleo.id
+        z.mitglieder.contains(s.cleo.id)
+        geloescht == false
+    }
+
+    def "Wiedereintritt zuerst, dann Empfängerwechsel auf das wieder eingetretene Mitglied: kein Deadlock"() {
+        given:
+        def s = wiedereintrittsSzenario()
+        LOG.info('Szenario: Gruppe {}, Owner Anna {} zahlte an Ben {} (Settlement {}); Cleo {} ehemalig; T1 Cleo tritt bei, T2 Empfänger -> Cleo',
+                s.groupId, s.anna.id, s.ben.id, s.settlementId, s.cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(s.cleo, { beitreten(s.code, s.cleo.id) }, s.anna, { empfaengerWechseln(s.settlementId, s.cleo.id) })
+        def z = zustand(s.groupId)
+        def empfaenger = settlementEmpfaenger(s.settlementId)
+        LOG.info('T1 -> {}, T2 -> {}; Empfänger {}, Mitglieder {}', name(r1), name(r2), empfaenger, z.mitglieder)
+
+        then:
+        keinDeadlock(r1, r2)
+        r1 == s.groupId
+        r2 == OK
+        empfaenger == s.cleo.id
+        z.mitglieder.contains(s.cleo.id)
+    }
+
+    def "Die Nutzersperre des Beitritts ist FOR NO KEY UPDATE: FOR KEY SHARE wartet nicht, FOR UPDATE schon"() {
+        given:
+        def anna = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna).group.id
+        def code = einladung(anna, groupId)
+        LOG.info('Szenario: Gruppe {}; T1 Cleo {} tritt bei und hält die Transaktion offen; parallel Sperrversuche auf Cleos Zeile', groupId, cleo.id)
+        def gesperrt = new CountDownLatch(1)
+        def freigabe = new CountDownLatch(1)
+        def pool = Executors.newSingleThreadExecutor()
+
+        when:
+        def t1 = pool.submit({
+            ergebnis {
+                inTransaction(cleo) {
+                    def result = beitreten(code, cleo.id)
+                    gesperrt.countDown()
+                    assert freigabe.await(TIMEOUT, TimeUnit.SECONDS)
+                    result
+                }
+            }
+        } as Callable)
+        assert gesperrt.await(TIMEOUT, TimeUnit.SECONDS)
+        def keyShare = sperrversuch(cleo.id, 'for key share')
+        def forUpdate = sperrversuch(cleo.id, 'for update')
+        freigabe.countDown()
+        def r1 = t1.get(TIMEOUT, TimeUnit.SECONDS)
+        LOG.info('während T1: FOR KEY SHARE -> {}, FOR UPDATE -> {}; T1 -> {}', keyShare, forUpdate, name(r1))
+
+        then:
+        keyShare == 'ok'
+        forUpdate == 'wartet'
+        r1 == groupId
+
+        cleanup:
+        freigabe.countDown()
+        pool.shutdownNow()
+        pool.awaitTermination(TIMEOUT, TimeUnit.SECONDS)
+    }
+
     // ----- Aufrufe -----
+
+    private Object beitreten(String code, Long userId) {
+        groupInvitationService.join(code, userId).id
+    }
+
+    private Object empfaengerWechseln(Long settlementId, Long empfaengerId) {
+        def dto = new SettlementPaymentDto(30d, null, new UserDto(id: empfaengerId), TestData.REFERENCE_DATE)
+        dto.id = settlementId
+        settlementService.updateSettlementPayment(dto)
+        OK
+    }
+
+    /** Erstellt als Owner eine Einladung (eigene Transaktion) und liefert den normalisierten Code. */
+    private String einladung(User owner, Long groupId) {
+        inTransaction(owner) { groupInvitationService.createInvitation(groupId).invitation().code.replace('-', '') }
+    }
+
+    /**
+     * Gruppe mit Owner Anna und Mitglied Ben, Anna zahlte 30.00 an Ben; Cleo war Mitglied und wurde entfernt; Einladung
+     * offen. Alles committet.
+     */
+    private Map wiedereintrittsSzenario() {
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def groupId = fixtures.group(owner: anna, members: [ben, cleo]).group.id
+        def settlementId = inTransaction(anna) {
+            settlementService.addSettlementPayment(
+                    new SettlementPaymentDto(30d, groupId, new UserDto(id: ben.id), TestData.REFERENCE_DATE))[0].settlementId
+        }
+        inTransaction(anna) {
+            groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: cleo.id)))
+        }
+        [anna: anna, ben: ben, cleo: cleo, groupId: groupId, settlementId: settlementId, code: einladung(anna, groupId)]
+    }
+
+    /** "ok", wenn die Sperre sofort zu bekommen ist, "wartet" bei Lock-Timeout (eigene Transaktion, 500 ms). */
+    private String sperrversuch(Long userId, String modus) {
+        try {
+            transaction.execute {
+                jdbcTemplate.execute("set local lock_timeout = '500ms'")
+                jdbcTemplate.queryForList("select id from user_details where id = ? ${modus}".toString(), Long, userId)
+            }
+            'ok'
+        } catch (DataAccessException e) {
+            'wartet'
+        }
+    }
+
+    // ----- Aufrufe (Phase 3) -----
 
     private Object ownerWechsel(Long groupId, Long newOwnerId) {
         groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: newOwnerId), groupId))
@@ -404,6 +723,20 @@ class GroupLifecycleConcurrencyIntegrationSpec extends IntegrationSpec {
                  select user_id, type from group_membership_history
                  where group_id = ? and membership_end is null order by user_id''', groupId)
                  .collect { [it.user_id as Long, it.type as String] },
-         einladungen   : jdbcTemplate.queryForObject('select count(*) from group_invitation where group_id = ?', Integer, groupId)]
+         einladungen   : jdbcTemplate.queryForObject('select count(*) from group_invitation where group_id = ?', Integer, groupId),
+         offeneEinladungen: jdbcTemplate.queryForObject(
+                 'select count(*) from group_invitation where group_id = ? and revoked_at is null', Integer, groupId),
+         historie      : jdbcTemplate.queryForObject('select count(*) from group_membership_history where group_id = ?', Integer, groupId)]
+    }
+
+    private Long settlementEmpfaenger(Long settlementId) {
+        jdbcTemplate.queryForObject('select receiver_id from settlement where id = ?', Long, settlementId)
+    }
+
+    private Boolean cleosSettlementCartGeloescht(Long settlementId, Long cleoId) {
+        // nicht find(): das liefert das erste "wahre" Element und machte aus false null
+        def werte = jdbcTemplate.queryForList('select is_deleted from cart where settlement_id = ? and user_id = ?',
+                Boolean, settlementId, cleoId)
+        werte ? werte[0] : null
     }
 }

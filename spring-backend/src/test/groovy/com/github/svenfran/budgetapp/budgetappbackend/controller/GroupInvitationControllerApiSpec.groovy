@@ -324,6 +324,119 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
         send(post('/api/invitations/preview'), body: [code: 'ZZZZ-ZZZZ']).status == 401
     }
 
+    // ----- Beitritt POST /api/invitations/accept (Phase 5) -----
+
+    def "Beitritt: 200 mit der Gruppe wie in der Seitenleiste, Owner ohne E-Mail"() {
+        given:
+        def anna = fixtures.user(name: 'Montse')
+        def cleo = fixtures.user()
+        def wg = fixtures.group(owner: anna)
+        def code = json(erstellen(wg.group.id, anna)).code as String
+        LOG.info('Szenario: Gruppe {}, Owner {} "Montse"; Cleo {} tritt mit dem Code in Kleinschreibung bei', wg.group.id, anna.id, cleo.id)
+
+        when:
+        def response = beitreten(cleo, code.toLowerCase())
+        def body = json(response)
+        LOG.info('Antwort: {} Felder {}, id {}, Owner {}', response.status, body.keySet().sort(), body.id, body.userDto)
+
+        then:
+        response.status == 200
+        body.keySet() == ['id', 'name', 'dateCreated', 'userDto', 'currencyCode'] as Set
+        body.id == wg.group.id
+        body.name == wg.group.name
+        body.currencyCode == 'EUR'
+        body.userDto.id == anna.id
+        body.userDto.userName == 'Montse'
+        body.userDto.userEmail == null
+        1 * notificationService.sendGroupMemberAddedNotification(wg.group.id, _)
+    }
+
+    def "#rolle tritt bei: 403 MEMBER_ALREADY_EXISTS mit Header, ohne Header der bisherige Text"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        def nutzer = rolle == 'Owner' ? wg.owner : ben
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; {} tritt bei', wg.group.id, wg.owner.id, ben.id, rolle)
+
+        when:
+        def mitCode = send(post('/api/invitations/accept').header('X-Error-Format', 'json'), user: nutzer, body: [code: code])
+        def fehlercode = json(mitCode).code
+        def legacy = beitreten(nutzer, code)
+        LOG.info('Antwort: {} {}; ohne Header {} "{}"', mitCode.status, fehlercode, legacy.status, legacy.contentAsString)
+
+        then:
+        mitCode.status == 403
+        fehlercode == 'MEMBER_ALREADY_EXISTS'
+        legacy.status == 403
+        legacy.contentAsString == 'Member already exists'
+        0 * notificationService._
+
+        where:
+        rolle << ['Owner', 'Mitglied']
+    }
+
+    def "Beitritt mit #fall: #status mit Code #fehlercode"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        if (fall == 'widerrufener Einladung') {
+            widerrufen(wg.group.id, wg.owner)
+            flushAndClear() // siehe Vorschau-Feature: gemeinsamer Persistence Context der Requests eines Features
+        } else if (fall == 'abgelaufener Einladung') {
+            testClock.advance(Duration.ofDays(7))
+        }
+        LOG.info('Szenario: Gruppe {} mit Einladung, Fall {}; Cleo {} tritt bei', wg.group.id, fall, cleo.id)
+
+        when:
+        def response = send(post('/api/invitations/accept').header('X-Error-Format', 'json'), user: cleo,
+                body: [code: fall == 'unbekanntem Code' ? 'ZZZZ-ZZZZ' : code])
+        def body = json(response)
+        LOG.info('Antwort: {} {}', response.status, body.code)
+
+        then:
+        response.status == status
+        body.code == fehlercode
+        0 * notificationService._
+
+        where:
+        fall                     || status | fehlercode
+        'unbekanntem Code'       || 404    | 'INVITATION_INVALID'
+        'abgelaufener Einladung' || 410    | 'INVITATION_EXPIRED'
+        'widerrufener Einladung' || 410    | 'INVITATION_EXPIRED'
+    }
+
+    def "Beitritt nach 20 Vorschauen: 429 mit Retry-After (gemeinsames Budget)"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        20.times { vorschau(cleo, code) }
+        LOG.info('Szenario: Cleo {} hat 20 Vorschauen für Gruppe {} abgerufen', cleo.id, wg.group.id)
+
+        when:
+        def response = beitreten(cleo, code)
+        LOG.info('Antwort: {} Retry-After {}', response.status, response.getHeader('Retry-After'))
+
+        then:
+        response.status == 429
+        response.getHeader('Retry-After') == '3600'
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+    }
+
+    def "Beitritt ohne Anmeldung: 401"() {
+        given:
+        LOG.info('Szenario: Beitritt ohne Anmeldung')
+
+        expect:
+        send(post('/api/invitations/accept'), body: [code: 'ZZZZ-ZZZZ']).status == 401
+    }
+
+    private MockHttpServletResponse beitreten(User user, String code) {
+        send(post('/api/invitations/accept'), user: user, body: [code: code])
+    }
+
     private MockHttpServletResponse vorschau(User user, String code) {
         send(post('/api/invitations/preview'), user: user, body: [code: code])
     }

@@ -1,6 +1,8 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.DatabaseCleaner
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import org.slf4j.Logger
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import spock.util.concurrent.PollingConditions
 
+import java.lang.reflect.UndeclaredThrowableException
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -161,6 +164,132 @@ class GroupInvitationConcurrencyIntegrationSpec extends IntegrationSpec {
 
         cleanup:
         schliessen(pool, commitFreigabe)
+    }
+
+    // ----- Beitritt (Phase 5) -----
+
+    def "Zwei gleichzeitige Beitritte desselben Nutzers: genau eine Mitgliedschaft und eine neue Historie"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def groupId = wg.group.id
+        def code = erstellen(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {} mit Einladung; T1 und T2 lassen Cleo {} beitreten', groupId, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { groupInvitationService.join(code, cleo.id).id }, cleo, { groupInvitationService.join(code, cleo.id).id })
+        def mitglieder = mitglieder(groupId)
+        def historie = offeneHistorie(groupId, cleo.id)
+        LOG.info('T1 -> {}, T2 -> {}; Mitglieder {}, offene Historie Cleo {}', r1, name(r2), mitglieder, historie)
+
+        then:
+        r1 == groupId
+        r2 instanceof MemberAlreadyExistsException
+        mitglieder == [cleo.id]
+        historie == 1
+    }
+
+    def "Widerruf zuerst, dann Beitritt: 410, keine Mitgliedschaft"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def groupId = wg.group.id
+        def code = erstellen(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {} mit Einladung; T1 widerruft und hält offen, T2 Cleo {} tritt bei', groupId, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(wg.owner, { groupInvitationService.revokeInvitation(groupId); 'ok' }, cleo,
+                { groupInvitationService.join(code, cleo.id).id })
+        def mitglieder = mitglieder(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; Mitglieder {}', r1, name(r2), mitglieder)
+
+        then:
+        r1 == 'ok'
+        r2 instanceof GroupInvitationExpiredException
+        mitglieder == []
+    }
+
+    def "Beitritt zuerst, dann Widerruf: Mitglied, Einladung danach widerrufen"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def groupId = wg.group.id
+        def code = erstellen(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {} mit Einladung; T1 Cleo {} tritt bei und hält offen, T2 widerruft', groupId, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { groupInvitationService.join(code, cleo.id).id }, wg.owner,
+                { groupInvitationService.revokeInvitation(groupId); 'ok' })
+        def mitglieder = mitglieder(groupId)
+        def (offen, gesamt) = einladungen(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; Mitglieder {}, offene Einladungen {}', r1, r2, mitglieder, offen)
+
+        then:
+        r1 == groupId
+        r2 == 'ok'
+        mitglieder == [cleo.id]
+        offen == 0
+        gesamt == 1
+    }
+
+    /** Erstellt als Owner eine Einladung (eigene Transaktion) und liefert den normalisierten Code. */
+    private String erstellen(User owner, Long groupId) {
+        inTransaction(owner) { groupInvitationService.createInvitation(groupId).invitation().code.replace('-', '') }
+    }
+
+    /**
+     * Führt {@code erster} als T1 aus und hält dessen Transaktion offen, bis {@code zweiter} (T2) nachweislich auf eine
+     * Sperre wartet; dann committet T1. Liefert beide Ergebnisse (Rückgabewert oder geworfene Exception). Gleiches Muster
+     * wie in GroupLifecycleConcurrencyIntegrationSpec.
+     */
+    private List ueberlappend(User nutzer1, Closure erster, User nutzer2, Closure zweiter) {
+        def ersterAusgefuehrt = new CountDownLatch(1)
+        def commitFreigabe = new CountDownLatch(1)
+        def pool = Executors.newFixedThreadPool(2)
+        try {
+            def t1 = pool.submit({
+                ergebnis {
+                    inTransaction(nutzer1) {
+                        def result = erster.call()
+                        ersterAusgefuehrt.countDown()
+                        assert commitFreigabe.await(TIMEOUT, TimeUnit.SECONDS)
+                        result
+                    }
+                }
+            } as Callable)
+            assert ersterAusgefuehrt.await(TIMEOUT, TimeUnit.SECONDS): "T1 nicht ausgeführt: ${t1.isDone() ? t1.get() : 'läuft'}"
+            def t2 = pool.submit({ ergebnis { inTransaction(nutzer2, zweiter) } } as Callable)
+            wartetAufSperre()
+            commitFreigabe.countDown()
+            [t1.get(TIMEOUT, TimeUnit.SECONDS), t2.get(TIMEOUT, TimeUnit.SECONDS)]
+        } finally {
+            schliessen(pool, commitFreigabe)
+        }
+    }
+
+    /** Rückgabewert oder Exception; eine geprüfte Exception packt TransactionTemplate in UndeclaredThrowableException. */
+    private static Object ergebnis(Closure aufruf) {
+        try {
+            aufruf.call()
+        } catch (UndeclaredThrowableException e) {
+            e.undeclaredThrowable
+        } catch (Exception e) {
+            e
+        }
+    }
+
+    private static String name(Object ergebnis) {
+        ergebnis instanceof Throwable ? ergebnis.class.simpleName : String.valueOf(ergebnis)
+    }
+
+    private List<Long> mitglieder(Long groupId) {
+        jdbcTemplate.queryForList('select user_id from group_members where group_id = ? order by user_id', Long, groupId)
+    }
+
+    private int offeneHistorie(Long groupId, Long userId) {
+        jdbcTemplate.queryForObject('''
+                select count(*) from group_membership_history
+                where group_id = ? and user_id = ? and membership_end is null''', Integer, groupId, userId)
     }
 
     /** Wartet, bis genau eine Verbindung auf eine Sperre wartet (T2 hängt an der Gruppensperre von T1). */
