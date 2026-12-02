@@ -398,23 +398,19 @@
         },
         "user_profile": {
             "change_username": {
-                "header": "Change username:",
+                "header": "Change display name:",
                 "cancel": "Cancel",
                 "ok": "OK",
-                "loading": "Update username...",
-                "placeholder": "Username",
+                "loading": "Updating display name...",
+                "placeholder": "Display name",
                 "error_message_page": {
-                    "header": "Incorrect username!",
-                    "message": "The username must not be empty."
+                    "header": "Invalid display name!",
+                    "message": "The display name must not be empty."
                 },
                 "error_message_service": {
-                    "exists": {
-                        "header": "Username already taken!",
-                        "message": "The username \"{{userName}}\" is already taken. Please choose another one."
-                    },
                     "not_allowed": {
-                        "header": "Username not allowed!",
-                        "message": "The username \"{{userName}}\" is not allowed. Please choose another one."
+                        "header": "Display name not allowed!",
+                        "message": "The display name \"{{userName}}\" is not allowed. Please choose another one."
                     }
                 }
             },
@@ -461,7 +457,7 @@
                 "message": "Password or e-mail incorrect.",
                 "message_invalid_credentials": "Password or e-mail incorrect. After several failed attempts, sign-in is temporarily blocked – use “Forgot Password?” if needed.",
                 "message_email_exists": "The e-mail address is already taken.",
-                "message_username_exists": "The username is already taken.",
+                "message_username_not_allowed": "This display name is not allowed. Please choose another one.",
                 "message_device_id_missing": "Your device could not be identified. Please try again.",
                 "message_too_many_attempts": "Too many failed sign-in attempts. Please wait a few minutes and try again.",
                 "message_too_many_attempts_wait": "Too many failed sign-in attempts. Please try again in {{minutes}} min at the latest."
@@ -482,7 +478,7 @@
         "text_login": "Login",
         "text_register": "Register",
         "form": {
-            "username": "Username",
+            "username": "Display name",
             "email": "E-Mail",
             "password": "Password",
             "error_messages": {

@@ -110,7 +110,6 @@ describe('UserprofileService', () => {
     });
 
     [
-      { name: 'Name vergeben', userName: 'Annika', body: coded('USER_NAME_ALREADY_EXISTS', 'User with name Annika already exists'), key: 'exists' },
       { name: 'Name nicht erlaubt', userName: 'DELETED', body: coded('USER_NAME_NOT_ALLOWED', 'User name is not allowed'), key: 'not_allowed' },
     ].forEach(c => {
       it(`zeigt bei einem Fehler (${c.name}) den passenden Hinweis und ändert die Anmeldedaten nicht`, () => {
@@ -122,6 +121,15 @@ describe('UserprofileService', () => {
         expect(instant).toHaveBeenCalledWith(`${prefix}.message`, { userName: c.userName });
         expect(auth.updateUserName).not.toHaveBeenCalled();
       });
+    });
+
+    it('zeigt beim entfallenen Code USER_NAME_ALREADY_EXISTS (älteres Backend) keinen eigenen Hinweis (DIV-124)', () => {
+      service.changeUserName({ id: 5, userName: 'Annika' });
+      http.expectOne(`${api}/update-username`)
+        .flush(coded('USER_NAME_ALREADY_EXISTS', 'User with name Annika already exists'), badRequest);
+
+      expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      expect(auth.updateUserName).not.toHaveBeenCalled();
     });
 
     it('zeigt bei einem anderen Fehler keinen Hinweis', () => {

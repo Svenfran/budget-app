@@ -72,11 +72,8 @@ export class UserprofileService {
         error: (err) => {
           console.error("Error changing user name:", err);
           const code = apiErrorCode(err);
-          if (code === API_ERROR_CODES.USER_NAME_ALREADY_EXISTS) {
-            let header = this.translate.instant("alerts.user_profile.change_username.error_message_service.exists.header");
-            let message = this.translate.instant("alerts.user_profile.change_username.error_message_service.exists.message", {userName: userDto.userName.trim()});
-            this.alertService.showErrorAlert(header, message);
-          } else if (code === API_ERROR_CODES.USER_NAME_NOT_ALLOWED) {
+          // Namen sind nicht eindeutig (DIV-124): nur reservierte und leere Namen werden abgelehnt (M8)
+          if (code === API_ERROR_CODES.USER_NAME_NOT_ALLOWED) {
             let header = this.translate.instant("alerts.user_profile.change_username.error_message_service.not_allowed.header");
             let message = this.translate.instant("alerts.user_profile.change_username.error_message_service.not_allowed.message", {userName: userDto.userName.trim()});
             this.alertService.showErrorAlert(header, message);
