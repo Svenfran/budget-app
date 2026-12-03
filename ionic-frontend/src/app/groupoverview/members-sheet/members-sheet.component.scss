@@ -156,6 +156,7 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+    container-type: inline-size;
   }
 
   // Kopieren: Touch-Fläche mindestens 44 px
@@ -171,8 +172,10 @@
     font-size: 0.9em;
   }
 
+  // Einzeilig auch bei 200 % Schrift: höchstens so groß, dass 9 Zeichen in die Breite passen (ohne cqi-Support 1.8em)
   .invite-code {
     font-size: 1.8em;
+    font-size: min(1.8em, 14cqi);
     font-weight: 700;
     letter-spacing: 0.08em;
     font-variant-numeric: tabular-nums;

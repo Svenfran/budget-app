@@ -22,6 +22,8 @@ import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService, InvitationRequestOptions } from 'src/app/service/group-invitation.service';
 import { ShareService } from 'src/app/service/share.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
+import de from 'src/assets/i18n/de.json';
+import es from 'src/assets/i18n/es.json';
 
 /** Offener Request an den GroupInvitationService-Fake (DIV-126). */
 interface InvitationCall {
@@ -1331,6 +1333,111 @@ describe('MembersSheetComponent (DIV-80)', () => {
           }
         });
       }
+
+      // DIV-126 Phase 4 (AK5): Einladung bei 200 % Schrift, mit den echten Texten (es hat die längsten)
+      describe('Einladung (DIV-126)', () => {
+        const active: GroupInvitationDto = { code: 'K7MX-9P4R', createdAt: '2025-06-15T10:00:00Z', expiresAt: '2999-01-01T00:00:00Z' };
+        const answerGet = (inv: GroupInvitationDto | null) => {
+          const call = invitationCalls.filter(c => c.kind === 'get').pop()!;
+          call.resolve({ status: 'ok', invitation: inv });
+        };
+        const useLanguage = (lang: 'de' | 'es') => {
+          const translate = TestBed.inject(TranslateService);
+          translate.setTranslation(lang, lang === 'de' ? de : es);
+          translate.use(lang);
+        };
+        const withinWidth = (el: HTMLElement, selectors: string[]) => {
+          expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+          for (const sel of selectors) {
+            const r = el.querySelector(sel)!.getBoundingClientRect();
+            expect(r.width).withContext(sel).toBeGreaterThan(0);
+            expect(r.left).withContext(sel).toBeGreaterThanOrEqual(-0.5);
+            expect(r.right).withContext(sel).toBeLessThanOrEqual(WIDTH + 0.5);
+          }
+        };
+        async function adminList(inv: GroupInvitationDto | null, name = 'WG') {
+          const sheet = create(WG, name);
+          answer(loads.length - 1, wgMembers());
+          await settle();
+          sheet.fixture.detectChanges();
+          answerGet(inv);
+          await settle();
+          return sheet;
+        }
+        async function invite(inv: GroupInvitationDto | null, name = 'WG') {
+          const sheet = await adminList(inv, name);
+          sheet.component.openInvite();
+          answerGet(inv);
+          await settle();
+          return sheet;
+        }
+
+        for (const lang of ['de', 'es'] as const) {
+          it(`Liste (${lang}): „Personen einladen“, „Mitglied hinzufügen“ und Statuszeile ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await adminList(active);
+            await at200(el, fixture);
+            withinWidth(el, ['.btn-invite', '.btn-add-member', '.invitation-status', '.invitation-status-code']);
+          });
+
+          it(`aktive Einladung (${lang}): Code vollständig, Kopieren ≥ 44 px, Teilen und Deaktivieren innerhalb der Breite`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await invite(active);
+            await at200(el, fixture);
+
+            withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity',
+              '.btn-share-invitation', '.invite-hint', '.btn-revoke-invitation']);
+            const code = el.querySelector('.invite-code') as HTMLElement;
+            expect(code.textContent!.trim()).toBe('K7MX-9P4R');
+            expect(code.scrollWidth).toBeLessThanOrEqual(code.clientWidth);
+            // einzeilig: nicht mitten im Code umgebrochen
+            const codeStyle = getComputedStyle(code);
+            const oneLine = parseFloat(codeStyle.lineHeight) || parseFloat(codeStyle.fontSize) * 1.5;
+            expect(code.getBoundingClientRect().height).toBeLessThanOrEqual(oneLine + 1);
+            const copy = el.querySelector('.btn-copy-code')!.getBoundingClientRect();
+            expect(copy.width).toBeGreaterThanOrEqual(44);
+            expect(copy.height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`keine aktive Einladung (${lang}): Einleitung, „Einladung erstellen“ und Hinweis ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await invite(null);
+            await at200(el, fixture);
+            withinWidth(el, ['.invite-intro', '.btn-create-invitation', '.invite-hint']);
+          });
+        }
+
+        it('Gruppenname mit 200 Zeichen in der Einladungsansicht: Untertitel höchstens zwei Zeilen, Code-Karte sichtbar', async () => {
+          const frame = window.frameElement as HTMLElement | null;
+          const frameHeight = frame?.style.height ?? '';
+          try {
+            if (frame) frame.style.height = '711px'; // 90vh = 640 px
+            useLanguage('de');
+            const longName = 'Wohngemeinschaft '.repeat(12).slice(0, 200);
+            const { fixture, el } = await invite(active, longName);
+            await at200(el, fixture);
+
+            const subtitle = el.querySelector('.sheet-subtitle') as HTMLElement;
+            const lineHeight = parseFloat(getComputedStyle(subtitle).fontSize) * 1.5;
+            expect(subtitle.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+            expect(subtitle.textContent!.trim()).toBe(longName.trim());
+            const body = el.querySelector('.sheet-body')!.getBoundingClientRect();
+            const card = el.querySelector('.invite-code-card')!.getBoundingClientRect();
+            expect(card.top).toBeGreaterThanOrEqual(body.top - 0.5);
+            expect(card.top).toBeLessThan(body.bottom);
+            expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+            // Rest der Ansicht per Scroll im Body erreichbar, der Kopf bleibt stehen
+            const bodyEl = el.querySelector('.sheet-body') as HTMLElement;
+            bodyEl.scrollTop = bodyEl.scrollHeight;
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const revoke = el.querySelector('.btn-revoke-invitation')!.getBoundingClientRect();
+            expect(revoke.bottom).toBeLessThanOrEqual(el.querySelector('.sheet-body')!.getBoundingClientRect().bottom + 0.5);
+            expect(revoke.top).toBeGreaterThanOrEqual(body.top - 0.5);
+          } finally {
+            if (frame) frame.style.height = frameHeight;
+          }
+        });
+      });
 
       it('„Mitglied hinzufügen“: Feld und beide Buttons erreichbar, kein Überlauf', async () => {
         const { fixture, component, el } = await loaded();
