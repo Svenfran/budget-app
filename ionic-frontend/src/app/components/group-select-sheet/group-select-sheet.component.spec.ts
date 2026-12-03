@@ -8,6 +8,7 @@ import { Group } from 'src/app/model/group';
 import { GroupService } from 'src/app/service/group.service';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { removeOverlays } from 'src/testing/overlay-cleanup';
+import { fakeModal } from 'src/testing/fake-modal';
 import { aGroup, aGroupOverview } from 'src/testing/test-data';
 import { provideServiceTesting } from 'src/testing/test-providers';
 import { GroupSelectSheetComponent } from './group-select-sheet.component';
@@ -138,11 +139,12 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('auch mit nur einer Gruppe: Erstellen und Verwalten sichtbar (AK7)', async () => {
+  it('auch mit nur einer Gruppe: Erstellen, Beitreten und Verwalten sichtbar (AK7)', async () => {
     await render([haushalt]);
 
     expect(names()).toEqual(['Haushalt']);
     expect(el().querySelector('ion-item.action-create')!.textContent).toContain('groups.select_sheet.create');
+    expect(el().querySelector('ion-item.action-join')!.textContent).toContain('groups.select_sheet.join');
     expect(el().querySelector('ion-item.action-manage')!.textContent).toContain('groups.select_sheet.manage');
   });
 
@@ -189,6 +191,55 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
       expect(formModal.present).toHaveBeenCalledTimes(1);
     });
 
+    it('Reihenfolge der Aktionen: Erstellen, Beitreten, Verwalten mit ihren Icons (DIV-127)', async () => {
+      await render();
+
+      const actions = Array.from(el().querySelectorAll('.group-select-actions ion-item')) as HTMLElement[];
+      expect(actions.map(item => item.className.split(' ').find(cls => cls.startsWith('action-'))))
+        .toEqual(['action-create', 'action-join', 'action-manage']);
+      expect(actions.map(item => item.querySelector('ion-label')!.textContent!.trim()))
+        .toEqual(['groups.select_sheet.create', 'groups.select_sheet.join', 'groups.select_sheet.manage']);
+      expect(actions.map(item => (item.querySelector('ion-icon') as HTMLIonIconElement).name))
+        .toEqual(['add', 'enter-outline', 'settings-outline']);
+    });
+
+    it('„Gruppe beitreten“: erst schließen, danach das Beitritts-Sheet mit demselben Kontext öffnen (DIV-127)', async () => {
+      await render();
+      const dismissed = deferred<boolean>();
+      modalCtrl.dismiss.and.returnValue(dismissed.promise);
+      const joinModal = fakeModal();
+      modalCtrl.create.and.resolveTo(joinModal as unknown as HTMLIonModalElement);
+
+      click('ion-item.action-join');
+      await flush();
+      expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, 'join', MODAL_ID);
+      expect(modalCtrl.create).withContext('Beitritts-Sheet erst nach dem Schließen').not.toHaveBeenCalled();
+
+      dismissed.resolve(true);
+      await flush();
+
+      const options = modalCtrl.create.calls.mostRecent().args[0]!;
+      expect(options.cssClass).toContain('group-join-sheet');
+      expect(options.componentProps!['isCurrent']).toBe(fixture.componentInstance.isCurrent);
+      expect(joinModal.present).toHaveBeenCalledTimes(1);
+      await joinModal.dismiss(); // Öffnungssperre des Beitritts-Sheets freigeben
+      await flush();
+    });
+
+    it('„Gruppe beitreten“: Logout während des Schließens → kein Beitritts-Sheet (DIV-127)', async () => {
+      await render();
+      const dismissed = deferred<boolean>();
+      modalCtrl.dismiss.and.returnValue(dismissed.promise);
+
+      click('ion-item.action-join');
+      await flush();
+      service.session.update(v => v + 1);
+      dismissed.resolve(true);
+      await flush();
+
+      expect(modalCtrl.create).not.toHaveBeenCalled();
+    });
+
     it('„Gruppen verwalten“: erst schließen, danach zur Gruppenübersicht', async () => {
       await render();
       const dismissed = deferred<boolean>();
@@ -208,6 +259,7 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
     // Codex-Implementierungsreview F-001: Ionic liefert false, z. B. wenn das Sheet gerade per Wischen schließt
     for (const [label, selector] of [
       ['„Neue Gruppe erstellen“', 'ion-item.action-create'],
+      ['„Gruppe beitreten“', 'ion-item.action-join'],
       ['„Gruppen verwalten“', 'ion-item.action-manage'],
     ] as const) {
       it(`${label}: schließt das Sheet nicht (dismiss() liefert false), startet keine Folgeaktion`, async () => {
@@ -218,7 +270,7 @@ describe('GroupSelectSheetComponent (DIV-116)', () => {
         await flush();
 
         expect(modalCtrl.dismiss).toHaveBeenCalledTimes(1);
-        expect(modalCtrl.create).withContext('kein Formular').not.toHaveBeenCalled();
+        expect(modalCtrl.create).withContext('kein Formular/Beitritts-Sheet').not.toHaveBeenCalled();
         expect(navigate).withContext('keine Navigation').not.toHaveBeenCalled();
       });
     }
@@ -395,7 +447,7 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
 
   // Codex-Implementierungsreview 2, F-002: geringe Höhe (z. B. Querformat) mit vielen Gruppen und langen Namen. Höhe
   // über das Karma-iframe wie in group-form-sheet.component.spec.ts.
-  it('320 px hoher Viewport, 30 lange Gruppennamen: Titel und beide Aktionen vollständig sichtbar, Liste scrollt', async () => {
+  it('320 px hoher Viewport, 30 lange Gruppennamen: Titel und alle Aktionen vollständig sichtbar, Liste scrollt', async () => {
     const frame = window.frameElement as HTMLElement | null;
     const frameHeight = frame?.style.height ?? '';
     try {
@@ -413,7 +465,7 @@ describe('GroupSelectSheet als präsentiertes Modal (DIV-116)', () => {
 
       const viewport = window.innerHeight;
       if (frame) expect(viewport).withContext('iframe-Höhe greift').toBe(320);
-      for (const selector of ['h2', 'ion-item.action-create', 'ion-item.action-manage']) {
+      for (const selector of ['h2', 'ion-item.action-create', 'ion-item.action-join', 'ion-item.action-manage']) {
         const rect = (modal.querySelector(selector) as HTMLElement).getBoundingClientRect();
         expect(rect.height).withContext(selector).toBeGreaterThan(0);
         expect(rect.top).withContext(selector).toBeGreaterThanOrEqual(-0.5);

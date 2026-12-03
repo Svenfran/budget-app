@@ -1,0 +1,96 @@
+<!-- Aufbau nach der Referenzgrafik (DIV-127): Schritt 1 Codeeingabe, Schritt 2 Vorschau mit Bestätigung. Kopf und Footer
+     fest, nur der Mittelteil scrollt (Muster Gruppe hinzufügen). Basis-Style: src/theme/bottom-sheet.scss. -->
+<div class="group-join-sheet">
+  <div class="sheet-top">
+    <div class="sheet-header">
+      <ion-button *ngIf="step() === 'preview'" fill="clear" color="medium" class="btn-back" (click)="back()"
+                  [disabled]="saving()" [attr.aria-label]="'groups.join.btn_back' | translate">
+        <ion-icon name="arrow-back" slot="icon-only"></ion-icon>
+      </ion-button>
+      <ion-icon *ngIf="step() === 'code'" name="enter-outline" color="primary" aria-hidden="true"></ion-icon>
+      <div class="sheet-title">
+        <h2>{{ 'groups.join.title' | translate }}</h2>
+      </div>
+      <ion-button fill="clear" color="medium" class="btn-close" (click)="close()" [disabled]="saving()"
+                  [attr.aria-label]="'groups.join.btn_close' | translate">
+        <ion-icon name="close" slot="icon-only"></ion-icon>
+      </ion-button>
+    </div>
+  </div>
+
+  <!-- Schritt 1: Codeeingabe. Kein <form>-Element: Enter prüft über checkCode(), das während der Prüfung gesperrt ist. -->
+  <ng-container *ngIf="step() === 'code'">
+    <div class="sheet-body">
+      <p class="join-intro">{{ 'groups.join.intro' | translate }}</p>
+      <ion-item lines="none" class="join-field">
+        <ion-input class="invitation-code-input" type="text" autocapitalize="characters" autocomplete="off"
+                   autocorrect="off" [spellcheck]="false" enterkeyhint="go" labelPlacement="stacked"
+                   [maxlength]="maxLength" [label]="'groups.join.code_label' | translate"
+                   [placeholder]="'groups.join.code_placeholder' | translate"
+                   [value]="code()" [disabled]="checking()"
+                   (ionInput)="onCodeInput($event)" (keyup.enter)="checkCode()"></ion-input>
+      </ion-item>
+      <p class="field-error error-format" *ngIf="formatError()" role="alert">{{ 'groups.join.error.format' | translate }}</p>
+      <p class="field-error error-request" *ngIf="error() as err" role="alert">{{ err.key | translate: err.params }}</p>
+    </div>
+
+    <div class="sheet-footer">
+      <div class="sheet-actions">
+        <ion-button class="btn-check" (click)="checkCode()" [disabled]="checking()">
+          <ion-spinner *ngIf="checking()" name="crescent" slot="start"></ion-spinner>
+          {{ 'groups.join.btn_check' | translate }}
+        </ion-button>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Schritt 2: Vorschau. Nur Name, Admin, Währung, Mitglieder (AK2); voller Gruppenname im DOM, bricht um. -->
+  <ng-container *ngIf="step() === 'preview' && preview() as p">
+    <div class="sheet-body preview-body">
+      <div class="preview-icon" aria-hidden="true">
+        <ion-icon name="people-outline"></ion-icon>
+      </div>
+      <p class="preview-invited">{{ 'groups.join.invited' | translate }}</p>
+      <h3 class="preview-group-name">{{ p.groupName }}</h3>
+      <ul class="preview-details">
+        <li class="detail-owner">
+          <ion-icon name="person-outline" aria-hidden="true"></ion-icon>
+          <span>{{ 'groups.join.owner' | translate: { name: p.ownerName } }}</span>
+        </li>
+        <li class="detail-currency">
+          <ion-icon name="cash-outline" aria-hidden="true"></ion-icon>
+          <span>{{ 'groups.join.currency' | translate: { currency: currencyLabel() } }}</span>
+        </li>
+        <li class="detail-members">
+          <ion-icon name="people-outline" aria-hidden="true"></ion-icon>
+          <span>{{ 'groups.join.members' | translate: { count: p.memberCount } }}</span>
+        </li>
+      </ul>
+      <p class="preview-already-member" *ngIf="alreadyMember(); else question" role="status">
+        {{ 'groups.join.already_member' | translate }}
+      </p>
+      <ng-template #question>
+        <p class="preview-question">{{ 'groups.join.question' | translate }}</p>
+      </ng-template>
+      <p class="field-error error-request" *ngIf="error() as err" role="alert">{{ err.key | translate: err.params }}</p>
+    </div>
+
+    <!-- Wie im Ausgabenfilter (DIV-71): Nebenaktion links, Hauptaktion breiter; bei großer Schrift umbrechend -->
+    <div class="sheet-footer">
+      <div class="sheet-actions">
+        <ng-container *ngIf="!alreadyMember(); else closeOnly">
+          <ion-button fill="outline" color="medium" class="btn-cancel" (click)="close()" [disabled]="saving()">
+            {{ 'groups.join.btn_cancel' | translate }}
+          </ion-button>
+          <ion-button class="btn-join" (click)="join()" [disabled]="saving()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            {{ 'groups.join.btn_join' | translate }}
+          </ion-button>
+        </ng-container>
+        <ng-template #closeOnly>
+          <ion-button class="btn-close-preview" (click)="close()">{{ 'groups.join.btn_close' | translate }}</ion-button>
+        </ng-template>
+      </div>
+    </div>
+  </ng-container>
+</div>
