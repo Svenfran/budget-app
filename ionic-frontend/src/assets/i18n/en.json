@@ -602,6 +602,16 @@
             "admin_hint": "The group admin can remove members, change the admin and add new members.",
             "load_error": "The members could not be loaded.",
             "btn_retry": "Try again"
+        },
+        "invitation": {
+            "validity": {
+                "days": "Valid for {{count}} more days",
+                "one_day": "Valid for 1 more day",
+                "hours": "Valid for {{count}} more hours",
+                "one_hour": "Valid for 1 more hour",
+                "less_than_hour": "Expires in less than an hour",
+                "expired": "Expired"
+            }
         }
     },
     "carts": {

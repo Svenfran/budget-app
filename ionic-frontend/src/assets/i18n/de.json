@@ -602,6 +602,16 @@
             "admin_hint": "Der Gruppenadmin kann Mitglieder entfernen, den Admin wechseln und neue Mitglieder hinzufügen.",
             "load_error": "Die Mitglieder konnten nicht geladen werden.",
             "btn_retry": "Erneut versuchen"
+        },
+        "invitation": {
+            "validity": {
+                "days": "Noch {{count}} Tage gültig",
+                "one_day": "Noch 1 Tag gültig",
+                "hours": "Noch {{count}} Stunden gültig",
+                "one_hour": "Noch 1 Stunde gültig",
+                "less_than_hour": "Läuft in weniger als einer Stunde ab",
+                "expired": "Abgelaufen"
+            }
         }
     },
     "carts": {

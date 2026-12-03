@@ -602,6 +602,16 @@
             "admin_hint": "El administrador del grupo puede eliminar miembros, cambiar el administrador y añadir nuevos miembros.",
             "load_error": "No se pudieron cargar los miembros.",
             "btn_retry": "Reintentar"
+        },
+        "invitation": {
+            "validity": {
+                "days": "Válido {{count}} días más",
+                "one_day": "Válido 1 día más",
+                "hours": "Válido {{count}} horas más",
+                "one_hour": "Válido 1 hora más",
+                "less_than_hour": "Caduca en menos de una hora",
+                "expired": "Caducado"
+            }
         }
     },
     "carts": {
