@@ -9,6 +9,7 @@ import { Init } from 'src/app/constants/default-values';
 import { Zeitraum } from 'src/app/domains/cartlist/new-edit-cart/model/gmh-zeitraum';
 import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
 import { GroupOverview } from 'src/app/groupoverview/model/group-overview';
+import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
 import { Group } from 'src/app/model/group';
 import { environment } from 'src/environments/environment';
 import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'src/testing/test-data';
@@ -465,6 +466,139 @@ describe('GroupService', () => {
       http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
 
       expect(await result).toBe('error');
+    });
+  });
+
+  describe('addJoinedGroup (DIV-127)', () => {
+    const overviewUrl = `${api}/overview`;
+    const sideNavUrl = `${api}/sidenav`;
+    // wie die Antwort von acceptInvitation: GroupSideNavDto mit Owner
+    const joined = (overrides: Partial<JoinedGroupDto> = {}): JoinedGroupDto => ({
+      id: 42, name: 'Urlaub Norwegen', dateCreated: REFERENCE_DATE, currencyCode: 'NOK',
+      userDto: { id: 9, userName: 'Montse' }, ...overrides,
+    });
+    const joinedSideNav: Group = { id: 42, name: 'Urlaub Norwegen', dateCreated: REFERENCE_DATE, currencyCode: 'NOK' };
+    const provisional: GroupOverview = {
+      id: 42, name: 'Urlaub Norwegen', dateCreated: REFERENCE_DATE, ownerName: 'Montse', ownerId: 9,
+      memberCount: 1, currencyCode: 'NOK',
+    };
+
+    it('hängt die Gruppe an Seitenleiste und Übersicht (vorläufig mit Owner) an, macht sie aktiv und speichert sie', async () => {
+      const { wg, sideNav, overview } = givenGroups();
+      service.activeGroup.set(wg);
+
+      service.addJoinedGroup(joined());
+
+      expect(service.groupsSideNav()).toEqual([...sideNav, joinedSideNav]);
+      expect(service.groupOverviewList()).toEqual([...overview, provisional]);
+      expect(service.activeGroup()).toEqual(jasmine.objectContaining(joinedSideNav));
+      expect(await storage.getItem<Group>('ACTIVE_GROUP')).toEqual(jasmine.objectContaining({ id: 42 }));
+      expect(navigate).not.toHaveBeenCalled();
+      expect(alerts.showToast).not.toHaveBeenCalled();
+
+      // still nachladen: echte Mitgliederzahl und hasBookings kommen von dort
+      const real = { ...provisional, memberCount: 2, hasBookings: true };
+      http.expectOne(overviewUrl).flush([...overview, real]);
+      expect(service.groupOverviewList()).toEqual([...overview, real]);
+    });
+
+    it('ohne Währung in der Antwort gilt EUR', () => {
+      service.addJoinedGroup(joined({ currencyCode: undefined }));
+      http.expectOne(overviewUrl).flush([]);
+
+      expect(service.groupsSideNav()[0].currencyCode).toBe('EUR');
+      expect(service.activeCurrency()).toBe('EUR');
+    });
+
+    it('scheitert das Nachladen, bleibt der vorläufige Eintrag mit korrektem Admin stehen', () => {
+      spyOn(console, 'warn');
+      const { overview } = givenGroups();
+
+      service.addJoinedGroup(joined());
+      http.expectOne(overviewUrl).flush('boom', { status: 500, statusText: 'Server Error' });
+
+      expect(service.groupOverviewList()).toEqual([...overview, provisional]);
+      expect(alerts.showToast).not.toHaveBeenCalled();
+    });
+
+    it('schon geladen (paralleler Resync): kein Duplikat in Seitenleiste und Übersicht', () => {
+      const already = anOverview(joinedSideNav, { memberCount: 3, ownerName: 'Montse', ownerId: 9 });
+      service.groupsSideNav.set([joinedSideNav]);
+      service.groupOverviewList.set([already]);
+
+      service.addJoinedGroup(joined());
+      http.expectOne(overviewUrl).flush([already]);
+
+      expect(ids(service.groupsSideNav())).toEqual([42]);
+      expect(service.groupOverviewList()).toEqual([already]);
+      expect(service.activeGroupId()).toBe(42);
+    });
+
+    it('ein vor dem Beitritt laufender Sidenav-Abruf wird verworfen und neu geladen', fakeAsync(() => {
+      service.getGroupsForSideNav();
+      const olderLoad = http.expectOne(sideNavUrl);
+
+      service.addJoinedGroup(joined());
+      http.expectOne(overviewUrl).flush([provisional]);
+      olderLoad.flush([aGroup({ id: 1 })]);
+      flushMicrotasks();
+
+      expect(ids(service.groupsSideNav())).toEqual([42]);
+      expect(service.activeGroupId()).toBe(42);
+      http.expectOne(sideNavUrl).flush([aGroup({ id: 1 }), joinedSideNav]);
+      flushMicrotasks();
+      expect(ids(service.groupsSideNav())).toEqual([1, 42]);
+      expect(service.activeGroupId()).toBe(42);
+    }));
+
+    // Regression Codex-Review 1 (Plan), F-001: veraltete Übersichtsantwort
+    it('ein vor dem Beitritt gestarteter Übersichtsabruf, der zuletzt antwortet, entfernt die Gruppe nicht', () => {
+      const { overview } = givenGroups();
+      service.getGroupsForOverview();
+      const olderLoad = http.expectOne(overviewUrl);
+
+      service.addJoinedGroup(joined());
+      const real = { ...provisional, memberCount: 2 };
+      http.expectOne(overviewUrl).flush([...overview, real]);
+      olderLoad.flush(overview);
+
+      expect(service.groupOverviewList()).toEqual([...overview, real]);
+    });
+
+    it('ein vor dem Beitritt gestarteter Übersichtsabruf, der mit Fehler antwortet, leert die Liste nicht', () => {
+      spyOn(console, 'error');
+      const { overview } = givenGroups();
+      service.getGroupsForOverview();
+      const olderLoad = http.expectOne(overviewUrl);
+
+      service.addJoinedGroup(joined());
+      const newerLoad = http.expectOne(overviewUrl);
+      olderLoad.flush('boom', { status: 500, statusText: 'Server Error' });
+
+      expect(service.groupOverviewList()).toEqual([...overview, provisional]);
+      newerLoad.flush([...overview, provisional]);
+    });
+  });
+
+  describe('getGroupsForOverview – letzter Abruf gewinnt (DIV-127)', () => {
+    const overviewUrl = `${api}/overview`;
+
+    it('ein einzelner Abruf übernimmt die Antwort wie bisher', () => {
+      service.getGroupsForOverview();
+      http.expectOne(overviewUrl).flush([aGroupOverview({ id: 5 })]);
+
+      expect(ids(service.groupOverviewList())).toEqual([5]);
+    });
+
+    it('antwortet der ältere von zwei Abrufen zuerst, wirkt nur der neuere', () => {
+      service.getGroupsForOverview();
+      service.getGroupsForOverview();
+      const [older, newer] = http.match(overviewUrl);
+
+      older.flush([aGroupOverview({ id: 1 })]);
+      expect(service.groupOverviewList()).toEqual([]);
+      newer.flush([aGroupOverview({ id: 2 })]);
+      expect(ids(service.groupOverviewList())).toEqual([2]);
     });
   });
 

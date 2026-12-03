@@ -17,6 +17,9 @@ export const API_ERROR_CODES = {
   PASSWORD_RESET_CODE_INVALID: 'PASSWORD_RESET_CODE_INVALID',
   DEVICE_ID_REQUIRED: 'DEVICE_ID_REQUIRED',
   CURRENCY_CHANGE_CONFIRMATION_REQUIRED: 'CURRENCY_CHANGE_CONFIRMATION_REQUIRED',
+  /** Vorschau/Beitritt per Einladungscode (DIV-127, Vertrag I1/I2): unbekannter Code bzw. abgelaufen oder widerrufen. */
+  INVITATION_INVALID: 'INVITATION_INVALID',
+  INVITATION_EXPIRED: 'INVITATION_EXPIRED',
 } as const;
 
 /** Request-Header, mit dem die App das JSON-Fehlerformat anfordert (Backend: CORS-allowedHeaders). */

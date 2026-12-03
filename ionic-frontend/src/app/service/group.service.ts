@@ -21,6 +21,7 @@ import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, Group
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
+import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
 
 @Injectable({
   providedIn: 'root'
@@ -79,6 +80,12 @@ export class GroupService {
    * überschreiben (Codex-Implementierungsreview 2, F-001).
    */
   private groupsChangeCount = 0;
+  /**
+   * Laufende Nummer der Übersichtsabrufe (DIV-127): Nur die Antwort des zuletzt gestarteten Abrufs wirkt – Erfolg wie
+   * Fehler. Ein vor dem Beitritt gestarteter Abruf darf die beigetretene Gruppe nicht wieder entfernen
+   * (`addJoinedGroup` startet selbst einen neuen Abruf und macht ältere damit ungültig).
+   */
+  private overviewRequestSeq = 0;
   private sideNavWaiters: ((groups: Group[] | null) => void)[] = [];
 
   constructor(
@@ -391,11 +398,13 @@ export class GroupService {
   getGroupsForOverview(options: LoadOptions = {}): void {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-58)
     const isCurrent = options.isCurrent ?? this.sessionGuard();
+    const seq = ++this.overviewRequestSeq;
+    const isLatest = () => seq === this.overviewRequestSeq;
     this.http
       .get<GroupOverview[]>(this.groupsOverviewUrl)
       .subscribe({
         next: async (result) => {
-          if (!isCurrent()) return;
+          if (!isCurrent() || !isLatest()) return;
           this.groupOverviewList.set(result || []);
         },
         error: (err) => {
@@ -403,7 +412,7 @@ export class GroupService {
             console.warn("Silent resync of group overview failed:", err);
             return;
           }
-          if (!isCurrent()) return;
+          if (!isCurrent() || !isLatest()) return;
           console.error("Error fetching groups:", err);
           this.groupOverviewList.set([]);
         }
@@ -461,6 +470,44 @@ export class GroupService {
           resolve('error');
         }
       }));
+  }
+
+  /**
+   * Übernimmt die per Einladungscode beigetretene Gruppe (DIV-127) – nur nach erfolgreichem
+   * `GroupInvitationService.acceptInvitation`. Muster `addGroup`, ohne eigenen Request:
+   * - Seitenleiste: anhängen, falls die Gruppe noch fehlt (ein paralleler Resync kann sie schon geladen haben);
+   *   `markGroupsChanged()` verwirft ältere Sidenav-Abrufe.
+   * - Die Gruppe wird aktiv und als `ACTIVE_GROUP` gespeichert; navigiert wird nicht.
+   * - Übersicht: vorläufiger Eintrag mit dem Owner aus der Antwort, `memberCount: 1` (mindestens der Beitretende; die
+   *   Übersicht zählt Mitglieder ohne Owner), `hasBookings` unbekannt. Danach still neu laden – der neue Abruf macht
+   *   ältere ungültig (`overviewRequestSeq`); scheitert er, bleibt der vorläufige Eintrag.
+   */
+  addJoinedGroup(dto: JoinedGroupDto): void {
+    const group: Group = {
+      id: dto.id,
+      name: dto.name,
+      dateCreated: dto.dateCreated,
+      currencyCode: dto.currencyCode ?? DEFAULT_CURRENCY,
+    };
+    if (!this.groupsSideNav().some(existing => existing.id === group.id)) {
+      this.groupsSideNav.update(groups => [...groups, group]);
+    }
+    this.markGroupsChanged();
+    this.setActiveGroup(group);
+
+    if (!this.groupOverviewList().some(existing => existing.id === group.id)) {
+      const overview: GroupOverview = {
+        id: group.id,
+        name: group.name,
+        dateCreated: group.dateCreated,
+        ownerName: dto.userDto.userName,
+        ownerId: dto.userDto.id,
+        memberCount: 1,
+        currencyCode: group.currencyCode!,
+      };
+      this.groupOverviewList.update(groups => [...groups, overview]);
+    }
+    this.getGroupsForOverview({ silent: true });
   }
 
   /**

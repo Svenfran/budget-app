@@ -54,10 +54,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *                                                   429  TOO_MANY_PASSWORD_RESET_ATTEMPTS      'Too many password reset attempts'         PasswordResetControllerApiSpec
  * U1  Interceptor (DIV-65, Frontend ab Phase 5)     401  UNAUTHENTICATED                       'Unauthenticated'                          AuthenticationControllerApiSpec
  * U2  AuthService.refresh (DIV-65, ab Phase 5)      401  REFRESH_TOKEN_INVALID                 'Invalid refresh token'                    AuthenticationControllerApiSpec
+ * I1  join-error.ts Vorschau/Beitritt (DIV-127)     404  INVITATION_INVALID                    'Invalid invitation code'                  GroupInvitationControllerApiSpec
+ * I2  join-error.ts Vorschau/Beitritt (DIV-127)     410  INVITATION_EXPIRED                    'Invitation expired or revoked'            GroupInvitationControllerApiSpec
+ * I3  join-error.ts nur Beitritt (DIV-127)          403  MEMBER_ALREADY_EXISTS                 'Member already exists'                    GroupInvitationControllerApiSpec
+ * I4  join-error.ts Vorschau/Beitritt (DIV-127)     429  TOO_MANY_INVITATION_ATTEMPTS          'Too many invitation attempts'             GroupInvitationControllerApiSpec
  * </pre>
  * M1 details.userId: die Partei, deren Mitgliedschaft das Datum nicht abdeckt (bei Ausgleichszahlungen Zahler vor
  * Empfänger). Seit DIV-109 kann das auch eine ehemalige Gegenpartei sein (Datum vor dem Beginn ihrer ersten
  * Mitgliedschaft). Fehlendes Datum: DATE_PURCHASED_REQUIRED (kein Mitgliedschaftshinweis).
+ * I1–I4 (DIV-127): Beitritt per Einladungscode; ältere App-Versionen kennen ihn nicht, die Legacy-Texte sind trotzdem
+ * gepinnt (Vorschau und Beitritt). I2 gilt für abgelaufene und widerrufene Einladungen; I4 wie R1/P2 am Status erkannt.
  * R1/P2: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header
  * Retry-After (per CORS freigegeben). Code und Text sind trotzdem gepinnt. P2 gilt für das Stundenlimit und für einen
  * Reset-Code, der nach 5 Fehlversuchen gesperrt ist (Retry-After = Restlaufzeit des Codes).
