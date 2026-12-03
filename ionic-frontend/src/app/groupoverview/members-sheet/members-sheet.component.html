@@ -80,12 +80,14 @@
               <p class="invitation-status-validity" *ngIf="validity() as v">{{ v.key | translate: v.params }}</p>
             </ion-label>
           </ion-item>
-          <div class="invitation-status-error" *ngIf="invitationState() === 'error'">
-            <span>{{ 'groups.members_sheet.invitation_status_error' | translate }}</span>
-            <ion-button fill="clear" size="small" class="btn-retry-invitation" (click)="loadInvitation()" [disabled]="invitationBusy()">
-              {{ 'groups.members_sheet.btn_retry' | translate }}
-            </ion-button>
-          </div>
+          <!-- Fehler: dieselbe Kachel wie der Status, ganze Zeile tippt „Erneut versuchen“ (Codex-Implementierungsreview 2 F-003) -->
+          <ion-item *ngIf="invitationState() === 'error'" class="invitation-status invitation-status-error" [button]="true"
+                    [detail]="false" (click)="loadInvitation()" [disabled]="invitationBusy()"
+                    [attr.aria-label]="('groups.members_sheet.invitation_status_error' | translate) + ' ' + ('groups.members_sheet.btn_retry' | translate)">
+            <ion-icon name="pricetag-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label class="ion-text-wrap invitation-status-error-text">{{ 'groups.members_sheet.invitation_status_error' | translate }}</ion-label>
+            <ion-icon name="refresh-outline" slot="end" color="primary" aria-hidden="true"></ion-icon>
+          </ion-item>
         </ion-list>
 
         <div class="admin-hint">

@@ -721,13 +721,30 @@ describe('MembersSheetComponent (DIV-80)', () => {
         const { fixture, el } = await adminSheet();
         await reply(last('get'), failed, fixture);
 
-        expect(text(el, '.invitation-status-error span')).toBe('groups.members_sheet.invitation_status_error');
+        await ionicReady(el); // ion-label liefert textContent erst nach der Hydrierung
+        expect(text(el, '.invitation-status-error-text')).toBe('groups.members_sheet.invitation_status_error');
         expect(names(el)).toEqual(['Anna', 'Ben', 'Cleo']);
-        (el.querySelector('.btn-retry-invitation') as HTMLElement).click();
+        (el.querySelector('.invitation-status-error') as HTMLElement).click();
         expect(calls('get').length).toBe(2);
         await reply(last('get'), ok(invitation()), fixture);
         expect(el.querySelector('.invitation-status-error')).toBeNull();
         expect(text(el, '.invitation-status-code')).toBe('K7MX-9P4R');
+      });
+
+      it('Statusfehler-Kachel: aria-label nennt Fehler und Aktion; gesperrt, solange eine Einladungsaktion läuft', async () => {
+        const { fixture, component, el } = await adminSheet();
+        await reply(last('get'), failed, fixture);
+        const tile = el.querySelector('.invitation-status-error') as HTMLIonItemElement;
+        await ionicReady(el);
+
+        const label = tile.getAttribute('aria-label') ?? tile.shadowRoot?.querySelector('button')?.getAttribute('aria-label');
+        expect(label).toBe('groups.members_sheet.invitation_status_error groups.members_sheet.btn_retry');
+        component.saving.set(true);
+        fixture.detectChanges();
+        expect(tile.disabled).toBeTrue();
+        component.loadInvitation();
+        expect(calls('get').length).toBe(1);
+        component.saving.set(false);
       });
     });
 
@@ -1411,6 +1428,35 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(add.bottom).toBeLessThanOrEqual(el.querySelector('.member-list')!.getBoundingClientRect().top + 0.5);
     });
 
+    // Codex-Implementierungsreview 2 F-003: Statusfehler als Kachel, Touch-Ziel ≥ 44 px auch bei normaler Schrift
+    it('Statusfehler-Kachel (normale Schrift): mindestens 44 px hoch, innerhalb der Breite, Text und Icon sichtbar', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', de);
+      translate.use('de');
+      const sheet = create();
+      answer(loads.length - 1, wgMembers());
+      await settle();
+      sheet.fixture.detectChanges();
+      invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'error' });
+      await settle();
+      const { fixture, el } = sheet;
+      Object.assign(el.style, { position: 'fixed', bottom: '0', left: '0', width: `${WIDTH}px`, display: 'block' });
+      fixture.detectChanges();
+      await ionicReady(el);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+
+      const tile = el.querySelector('.invitation-status-error')!.getBoundingClientRect();
+      expect(tile.height).toBeGreaterThanOrEqual(44);
+      expect(tile.right).toBeLessThanOrEqual(WIDTH + 0.5);
+      expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+      const label = el.querySelector('.invitation-status-error-text')!.getBoundingClientRect();
+      const icon = el.querySelector('.invitation-status-error ion-icon[slot="end"]')!.getBoundingClientRect();
+      expect(label.width).toBeGreaterThan(0);
+      expect(icon.width).toBeGreaterThan(0);
+      expect(icon.left).toBeGreaterThanOrEqual(label.right - 0.5);
+      expect(icon.right).toBeLessThanOrEqual(WIDTH + 0.5);
+    });
+
     // Abbrechen bei offener Tastatur: Die Liste erscheint sofort, 'keyboardWillHide' entfernt den Offset erst danach.
     // Mit Offset wäre die Liste kurz bis zu 90vh hoch (Flackern über die ganze Seite) – nur die Eingabe nutzt ihn.
     describe('Tastatur-Offset', () => {
@@ -1579,6 +1625,19 @@ describe('MembersSheetComponent (DIV-80)', () => {
             const copy = el.querySelector('.btn-copy-code')!.getBoundingClientRect();
             expect(copy.width).toBeGreaterThanOrEqual(44);
             expect(copy.height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`Statusfehler (${lang}): Kachel ≥ 44 px, ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const sheet = create();
+            answer(loads.length - 1, wgMembers());
+            await settle();
+            sheet.fixture.detectChanges();
+            invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'error' });
+            await settle();
+            await at200(sheet.el, sheet.fixture);
+            withinWidth(sheet.el, ['.invitation-status-error', '.invitation-status-error-text']);
+            expect(sheet.el.querySelector('.invitation-status-error')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
           });
 
           it(`keine aktive Einladung (${lang}): Einleitung, „Einladung erstellen“ und Hinweis ohne Überlauf`, async () => {

@@ -112,22 +112,9 @@
     overflow-wrap: anywhere;
   }
 
-  .invitation-status-validity {
+  .invitation-status-validity,
+  .invitation-status-error-text {
     color: var(--ion-color-medium);
-  }
-}
-
-.invitation-status-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  color: var(--ion-color-medium);
-  font-size: 0.9em;
-
-  ion-button {
-    margin: 0;
   }
 }
 
