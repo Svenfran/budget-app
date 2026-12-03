@@ -57,6 +57,21 @@ describe('membersSheetModalOptions (DIV-80)', () => {
       expect(view()).toBe('add');
     });
 
+    it('Ansicht „Personen einladen“ (DIV-126): Back/Backdrop zurück zur Liste, X schließt, laufender Request sperrt', async () => {
+      const view = signal<MembersSheetView>('invite');
+      const canDismiss = canDismissOf(state({ view }));
+
+      expect(await canDismiss(undefined, 'backdrop')).toBeFalse();
+      expect(view()).toBe('list');
+
+      view.set('invite');
+      expect(await canDismiss(undefined, MEMBERS_SHEET_CLOSE_ROLE)).toBeTrue();
+      expect(view()).toBe('invite');
+
+      expect(await canDismissOf(state({ view, saving: signal(true) }))(undefined, MEMBERS_SHEET_CLOSE_ROLE)).toBeFalse();
+      expect(view()).toBe('invite');
+    });
+
     it('Gruppe verschwunden: schließt immer – Vorrang vor laufendem Request und Ansicht „Hinzufügen“', async () => {
       const view = signal<MembersSheetView>('add');
 

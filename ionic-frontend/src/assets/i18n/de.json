@@ -210,6 +210,12 @@
                 "cancel": "Nein",
                 "ok": "Ja"
             },
+            "revoke_invitation": {
+                "header": "Einladung deaktivieren?",
+                "message": "Der Code der Gruppe „{{group}}“ funktioniert danach nicht mehr. Bestehende Mitglieder bleiben in der Gruppe.",
+                "cancel": "Abbrechen",
+                "ok": "Deaktivieren"
+            },
             "change_owner": {
                 "header": "Zum Admin machen?",
                 "message": "Soll „{{memberName}}“ Admin der Gruppe „{{group}}“ werden? Du verlierst dadurch deine Admin-Rechte.",
@@ -601,9 +607,25 @@
             "email_invalid": "Bitte gib eine gültige E-Mail-Adresse an.",
             "admin_hint": "Der Gruppenadmin kann Mitglieder entfernen, den Admin wechseln und neue Mitglieder hinzufügen.",
             "load_error": "Die Mitglieder konnten nicht geladen werden.",
-            "btn_retry": "Erneut versuchen"
+            "btn_retry": "Erneut versuchen",
+            "btn_invite": "Personen einladen",
+            "section_invitation": "AKTIVE EINLADUNG",
+            "invitation_status_error": "Einladungsstatus nicht verfügbar.",
+            "open_invitation": "Einladung {{code}} öffnen"
         },
         "invitation": {
+            "title": "Personen einladen",
+            "intro_active": "Teile diesen Einladungscode mit Personen, die deiner Gruppe beitreten sollen.",
+            "intro_none": "Es gibt keine aktive Einladung. Erstelle einen Code, mit dem Personen deiner Gruppe beitreten können.",
+            "code_label": "Einladungscode",
+            "btn_create": "Einladung erstellen",
+            "btn_create_new": "Neue Einladung erstellen",
+            "create_error": "Die Einladung konnte nicht erstellt werden.",
+            "expired": "Diese Einladung ist abgelaufen.",
+            "hint": "Jede Person mit gültigem Code kann der Gruppe beitreten.",
+            "btn_revoke": "Einladung deaktivieren",
+            "revoke_error": "Die Einladung konnte nicht deaktiviert werden.",
+            "load_error": "Die Einladung konnte nicht geladen werden.",
             "validity": {
                 "days": "Noch {{count}} Tage gültig",
                 "one_day": "Noch 1 Tag gültig",

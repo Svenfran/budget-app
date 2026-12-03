@@ -210,6 +210,12 @@
                 "cancel": "No",
                 "ok": "Sí"
             },
+            "revoke_invitation": {
+                "header": "¿Desactivar la invitación?",
+                "message": "El código del grupo \"{{group}}\" dejará de funcionar. Los miembros actuales permanecen en el grupo.",
+                "cancel": "Cancelar",
+                "ok": "Desactivar"
+            },
             "change_owner": {
                 "header": "¿Hacer administrador?",
                 "message": "¿Debe \"{{memberName}}\" ser administrador del grupo \"{{group}}\"? Perderás tus derechos de administrador.",
@@ -601,9 +607,25 @@
             "email_invalid": "Introduce un correo electrónico válido.",
             "admin_hint": "El administrador del grupo puede eliminar miembros, cambiar el administrador y añadir nuevos miembros.",
             "load_error": "No se pudieron cargar los miembros.",
-            "btn_retry": "Reintentar"
+            "btn_retry": "Reintentar",
+            "btn_invite": "Invitar personas",
+            "section_invitation": "INVITACIÓN ACTIVA",
+            "invitation_status_error": "Estado de la invitación no disponible.",
+            "open_invitation": "Abrir invitación {{code}}"
         },
         "invitation": {
+            "title": "Invitar personas",
+            "intro_active": "Comparte este código de invitación con las personas que deben unirse a tu grupo.",
+            "intro_none": "No hay ninguna invitación activa. Crea un código con el que las personas puedan unirse a tu grupo.",
+            "code_label": "Código de invitación",
+            "btn_create": "Crear invitación",
+            "btn_create_new": "Crear nueva invitación",
+            "create_error": "No se pudo crear la invitación.",
+            "expired": "Esta invitación ha caducado.",
+            "hint": "Cualquier persona con un código válido puede unirse al grupo.",
+            "btn_revoke": "Desactivar invitación",
+            "revoke_error": "No se pudo desactivar la invitación.",
+            "load_error": "No se pudo cargar la invitación.",
             "validity": {
                 "days": "Válido {{count}} días más",
                 "one_day": "Válido 1 día más",

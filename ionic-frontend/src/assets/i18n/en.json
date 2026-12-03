@@ -210,6 +210,12 @@
                 "cancel": "No",
                 "ok": "Yes"
             },
+            "revoke_invitation": {
+                "header": "Deactivate invitation?",
+                "message": "The code for the group \"{{group}}\" will no longer work. Existing members stay in the group.",
+                "cancel": "Cancel",
+                "ok": "Deactivate"
+            },
             "change_owner": {
                 "header": "Make admin?",
                 "message": "Should \"{{memberName}}\" become admin of the group \"{{group}}\"? You will lose your admin rights.",
@@ -601,9 +607,25 @@
             "email_invalid": "Please enter a valid email address.",
             "admin_hint": "The group admin can remove members, change the admin and add new members.",
             "load_error": "The members could not be loaded.",
-            "btn_retry": "Try again"
+            "btn_retry": "Try again",
+            "btn_invite": "Invite people",
+            "section_invitation": "ACTIVE INVITATION",
+            "invitation_status_error": "Invitation status unavailable.",
+            "open_invitation": "Open invitation {{code}}"
         },
         "invitation": {
+            "title": "Invite people",
+            "intro_active": "Share this invitation code with people who should join your group.",
+            "intro_none": "There is no active invitation. Create a code people can use to join your group.",
+            "code_label": "Invitation code",
+            "btn_create": "Create invitation",
+            "btn_create_new": "Create new invitation",
+            "create_error": "The invitation could not be created.",
+            "expired": "This invitation has expired.",
+            "hint": "Anyone with a valid code can join the group.",
+            "btn_revoke": "Deactivate invitation",
+            "revoke_error": "The invitation could not be deactivated.",
+            "load_error": "The invitation could not be loaded.",
             "validity": {
                 "days": "Valid for {{count}} more days",
                 "one_day": "Valid for 1 more day",

@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, effect, ElementRef, Input, OnDestroy, OnInit, signal, ViewChild, WritableSignal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, Input, OnDestroy, OnInit, signal, untracked, ViewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, Validators } from '@angular/forms';
 import { AlertController, ModalController } from '@ionic/angular';
@@ -14,9 +14,18 @@ import { OverviewService } from 'src/app/domains/overview/service/overview.servi
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { DEFAULT_CURRENCY } from 'src/app/constants/currency';
 import { labelText, MemberLabel, memberLabels } from 'src/app/service/member-label';
+import { AlertService } from 'src/app/service/alert.service';
+import { GroupInvitationService } from 'src/app/service/group-invitation.service';
+import { GroupInvitationDto } from '../model/group-invitation-dto';
+import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
-export type MembersSheetView = 'list' | 'add';
+export type MembersSheetView = 'list' | 'add' | 'invite';
 export type MembersLoadState = 'loading' | 'loaded' | 'error';
+/** Einladungsstatus (DIV-126): `idle` = nicht geladen (kein Admin), `loaded` = bestätigter Stand (auch „keine“). */
+export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
+
+/** Intervall, in dem die Restgültigkeit der Einladung neu berechnet wird, solange das Sheet offen ist. */
+export const INVITATION_TICK_MS = 60_000;
 
 /** Rolle, mit der das Sheet nach dem eigenen Austritt schließt. */
 export const MEMBERS_SHEET_LEFT_ROLE = 'left';
@@ -34,6 +43,11 @@ export const MEMBERS_SHEET_LEFT_ROLE = 'left';
  * - Hinzufügen: Feldfehler und Server-Fehler stehen unter dem E-Mail-Feld (A4, E6); nach Erfolg zurück zur Liste.
  * - Verschwindet die Gruppe (gelöscht, Nutzer entfernt), schließt das Sheet mit GROUP_GONE_ROLE; spätere Ergebnisse
  *   bewirken nichts mehr (Codex F-002).
+ * - Einladungen (DIV-126, nur Admin): „Personen einladen“ ist die dritte Ansicht (`'invite'`); die Liste zeigt die aktive
+ *   Einladung. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
+ *   einzige Quelle für „Antwort noch gültig?“: erhöht beim Start jedes Ladens, jeder Mutation, bei Admin-Verlust und
+ *   beim Schließen – ältere Antworten überschreiben so nie einen neueren Stand. Toasts zu Aktionsfehlern zeigt das Sheet,
+ *   und nur für noch gültige Ergebnisse.
  */
 @Component({
   selector: 'app-members-sheet',
@@ -79,6 +93,30 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     return !!members && members.ownerId === this.userId();
   });
 
+  /** Einladung des letzten bestätigten Stands (`null` = keine aktive). */
+  readonly invitation = signal<GroupInvitationDto | null>(null);
+  readonly invitationState = signal<InvitationState>('idle');
+  /** „Jetzt“ für die Restgültigkeit; tickt alle INVITATION_TICK_MS, solange das Sheet offen ist. */
+  readonly now = signal(new Date());
+  /** Widerruf läuft (ab dem Tipp, auch während der Bestätigung): sperrt Einladungsaktionen, nicht das Schließen. */
+  readonly revokePending = signal(false);
+  /** Einladungsaktionen gesperrt (Request läuft oder Widerruf in Bestätigung). */
+  readonly invitationBusy = computed(() => this.saving() || this.revokePending());
+  readonly invitationExpired = computed(() => {
+    const invitation = this.invitation();
+    return !!invitation && isInvitationExpired(invitation.expiresAt, this.now());
+  });
+  /** Gültige (nicht abgelaufene) Einladung – Grundlage für Statuszeile und Code-Anzeige. */
+  readonly activeInvitation = computed(() => this.invitationExpired() ? null : this.invitation());
+  readonly validity = computed(() => {
+    const invitation = this.invitation();
+    return invitation ? invitationValidity(invitation.expiresAt, this.now()) : null;
+  });
+  private invitationGeneration = 0;
+  /** Laden für diese Admin-Phase gestartet (Admin-Start-Effect lädt einmal; Admin-Verlust setzt zurück). */
+  private invitationStarted = false;
+  private tickTimer: ReturnType<typeof setInterval> | undefined;
+
   /**
    * Fokus ins E-Mail-Feld, sobald die Ansicht „Mitglied hinzufügen“ erscheint (wie „Gruppe hinzufügen“): Das Feld ist
    * der einzige Zweck der Ansicht. Der Setter läuft bei jedem Wechsel in die Ansicht, da *ngIf das Feld neu erzeugt.
@@ -109,6 +147,8 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     private translate: TranslateService,
     private destroyRef: DestroyRef,
     private overviewService: OverviewService,
+    private invitationService: GroupInvitationService,
+    private alertService: AlertService,
   ) {
     // Gruppe für den Nutzer verschwunden (Löschung, eigene Entfernung – auch per Live-Event): Sheet schließen
     effect(() => {
@@ -116,9 +156,24 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       if (this.closed || list.some(group => group.id === this.groupId)) return;
       this.closeWith(GROUP_GONE_ROLE);
     });
+    // Einladungsstatus (DIV-126): laden, sobald der Nutzer als Admin feststeht; bei Admin-Verlust (z. B. Live-Event
+    // `change-owner`) verwerfen und zur Liste zurück – Nicht-Admins senden keinen Request.
+    effect(() => {
+      const admin = this.isAdmin();
+      untracked(() => {
+        if (this.closed) return;
+        if (admin && !this.invitationStarted) {
+          this.invitationStarted = true;
+          this.loadInvitation();
+        } else if (!admin && this.invitationStarted) {
+          this.onAdminLost();
+        }
+      });
+    });
   }
 
   ngOnInit() {
+    this.tickTimer = setInterval(() => this.now.set(new Date()), INVITATION_TICK_MS);
     // Abo endet mit dem Sheet; bei Logout kein Request ohne Token (wie bisher GroupmembersPage, DIV-60)
     this.authService.user.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(user => {
       if (!user) return;
@@ -130,6 +185,8 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.closed = true;
+    this.invitationGeneration++;
+    clearInterval(this.tickTimer);
     this.dismissOpenAlert();
   }
 
@@ -262,6 +319,119 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.modalCtrl.dismiss(undefined, 'close', this.modalId);
   }
 
+  /** „Personen einladen“ bzw. Statuszeile: Einladungsansicht im selben Sheet, Status frisch laden (DIV-126). */
+  openInvite() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    this.view.set('invite');
+    this.loadInvitation();
+  }
+
+  /**
+   * Lädt den Einladungsstatus. Ein bereits bestätigter Stand bleibt während des Ladens sichtbar (Spinner nur ohne Daten)
+   * und bei einem Fehler erhalten; ohne bestätigten Stand zeigt ein Fehler „Erneut versuchen“. Startet nicht, solange
+   * eine Einladungsaktion läuft.
+   */
+  async loadInvitation() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    const generation = ++this.invitationGeneration;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => this.invitationCurrent(generation, sameSession);
+    if (this.invitationState() !== 'loaded') this.invitationState.set('loading');
+    const result = await this.invitationService.getActiveInvitation(this.groupId, { isCurrent });
+    if (result.status === 'stale' || !isCurrent()) return;
+    if (result.status === 'ok') {
+      this.invitation.set(result.invitation);
+      this.invitationState.set('loaded');
+    } else if (this.invitationState() !== 'loaded') {
+      this.invitationState.set('error');
+    }
+  }
+
+  /** „Einladung erstellen“ / „Neue Einladung erstellen“ (ersetzt eine abgelaufene serverseitig). */
+  async createInvitation() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    const generation = ++this.invitationGeneration;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => this.invitationCurrent(generation, sameSession);
+    this.saving.set(true);
+    try {
+      const result = await this.invitationService.createInvitation(this.groupId, { isCurrent });
+      if (result.status === 'stale' || !isCurrent()) return;
+      if (result.status === 'ok') {
+        this.invitation.set(result.invitation);
+        this.invitationState.set('loaded');
+      } else {
+        this.settleAfterFailedMutation();
+        this.showToast('groups.invitation.create_error');
+      }
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  /**
+   * „Einladung deaktivieren“ mit Bestätigung. `revokePending` sperrt synchron ab dem Tipp (vor der Alert-Erstellung)
+   * gegen einen zweiten Dialog. Der Kontext (Sitzung, Sheet offen, Admin, Einladungs-Generation) wird vor dem Dialog
+   * erfasst und nach dessen Erstellung, nach der Bestätigung und vor dem DELETE geprüft (Codex-Review 2 F-001).
+   */
+  async revokeInvitation() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    this.revokePending.set(true);
+    try {
+      const sameSession = this.groupService.sessionGuard();
+      const startGeneration = this.invitationGeneration;
+      const stillAllowed = () => this.invitationCurrent(startGeneration, sameSession);
+      const confirmed = await this.confirm('alerts.group.revoke_invitation', { group: this.groupName }, stillAllowed);
+      if (!confirmed || !stillAllowed()) return;
+
+      const generation = ++this.invitationGeneration;
+      const isCurrent = () => this.invitationCurrent(generation, sameSession);
+      this.saving.set(true);
+      try {
+        const result = await this.invitationService.revokeInvitation(this.groupId, { isCurrent });
+        if (result === 'stale' || !isCurrent()) return;
+        if (result === 'ok') {
+          this.invitation.set(null);
+          this.invitationState.set('loaded');
+        } else {
+          this.settleAfterFailedMutation();
+          this.showToast('groups.invitation.revoke_error');
+        }
+      } finally {
+        this.saving.set(false);
+      }
+    } finally {
+      this.revokePending.set(false);
+    }
+  }
+
+  /** Gehört ein Einladungsergebnis noch zu diesem Sheet, dieser Sitzung, der Admin-Rolle und dem neuesten Request? */
+  private invitationCurrent(generation: number, sameSession: () => boolean): boolean {
+    return sameSession() && !this.closed && generation === this.invitationGeneration && this.isAdmin();
+  }
+
+  /**
+   * Nach einer fehlgeschlagenen Mutation (Codex-Review 3): Sie hat einen evtl. laufenden Ladevorgang verworfen, also darf
+   * kein `loading` stehen bleiben – ein bestätigter Stand bleibt, ohne ihn erscheint „Erneut versuchen“.
+   */
+  private settleAfterFailedMutation() {
+    if (this.invitationState() !== 'loaded') this.invitationState.set('error');
+  }
+
+  /** Admin-Rolle verloren: laufende Einladungsantworten verwerfen, Status vergessen, zurück zur Liste. */
+  private onAdminLost() {
+    this.invitationGeneration++;
+    this.invitationStarted = false;
+    this.invitation.set(null);
+    this.invitationState.set('idle');
+    if (this.view() === 'invite') this.view.set('list');
+    if (this.revokePending()) this.dismissOpenAlert();
+  }
+
+  private showToast(key: string) {
+    this.alertService.showToast(this.translate.instant(key));
+  }
+
   /**
    * Offener Gesamtsaldo des Mitglieds in dieser Gruppe (DIV-109), auf Cent gerundet ≠ 0; sonst `null` (auch wenn er nicht
    * ladbar ist oder das Mitglied in den Salden fehlt). Während der Abfrage ist das Sheet wie bei einem Request gesperrt,
@@ -300,8 +470,10 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
    * Bestätigungs-Alert (`<key>.header/message/cancel/ok`); true nur bei der bestätigenden Aktion. Der Alert gehört zum
    * Sheet (Codex-Implementierungsreview F-002): Ist das Sheet beim Fertigstellen schon zu, erscheint er nicht; schließt
    * das Sheet, während er offen ist (Gruppenverlust, Logout), schließt er mit.
+   * `isCurrent` (DIV-126, Codex-Review 2 F-001): zusätzlicher Kontext des Aufrufers, geprüft nach der Erstellung (ungültig →
+   * nie angezeigt) und nach dem Schließen; Standard „Sheet noch offen“ (bisheriges Verhalten).
    */
-  private async confirm(key: string, params: Record<string, string>): Promise<boolean> {
+  private async confirm(key: string, params: Record<string, string>, isCurrent: () => boolean = () => !this.closed): Promise<boolean> {
     const alert = await this.alertCtrl.create({
       header: this.translate.instant(`${key}.header`),
       message: this.translate.instant(`${key}.message`, params),
@@ -310,7 +482,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
         { text: this.translate.instant(`${key}.ok`), role: 'confirm' },
       ],
     });
-    if (this.closed) {
+    if (this.closed || !isCurrent()) {
       // Ionic hängt den Alert schon beim Erzeugen an; nie präsentiert hilft nur remove() (Codex-Review 2 F-003)
       alert.remove();
       return false;
@@ -319,7 +491,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     try {
       await alert.present();
       const { role } = await alert.onDidDismiss();
-      return role === 'confirm' && !this.closed;
+      return role === 'confirm' && !this.closed && isCurrent();
     } finally {
       if (this.openAlert === alert) this.openAlert = undefined;
     }
@@ -338,6 +510,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   private closeWith(role: string) {
     if (this.closed) return;
     this.closed = true;
+    this.invitationGeneration++;
     this.memberMenuOpen = false;
     this.dismissOpenAlert();
     this.modalCtrl.dismiss(undefined, role, this.modalId);
