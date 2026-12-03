@@ -76,9 +76,125 @@
 }
 
 // Wie „Exportieren“ im Export-Sheet: volle Breite in Ionic-Standardhöhe (keine erzwungene Mindesthöhe)
-.btn-add-member {
+.btn-add-member,
+.btn-invite {
   margin: 0 0 4px;
   white-space: normal;
+}
+
+// DIV-126: zwischen „Personen einladen“ und dem Outline-Button „Mitglied hinzufügen“ etwas Luft
+.btn-invite {
+  margin-bottom: 8px;
+}
+
+// Status der aktiven Einladung in der Liste: Kachel wie die Code-Karte der Einladungsansicht
+.invitation-section {
+  background: transparent;
+
+  ion-list-header {
+    padding-inline-start: 0;
+  }
+}
+
+.invitation-status {
+  --background: var(--ion-color-step-75, var(--ion-color-light));
+  --border-radius: 10px;
+  --padding-start: 12px;
+
+  ion-label {
+    min-width: 0;
+  }
+
+  .invitation-status-code {
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .invitation-status-validity,
+  .invitation-status-error-text {
+    color: var(--ion-color-medium);
+  }
+}
+
+// Einladungsansicht (DIV-126)
+.invite-intro,
+.invite-expired {
+  margin: 0 0 12px;
+}
+
+.invite-expired {
+  color: var(--ion-color-medium);
+}
+
+// Code-Karte: Code groß, nie gekürzt; nur Theme-Variablen (Dark/Light)
+.invite-code-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 14px 16px;
+  border-radius: 10px;
+  background: var(--ion-color-step-75, var(--ion-color-light));
+
+  .invite-code-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  // Kopieren: Touch-Fläche mindestens 44 px
+  .btn-copy-code {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+  }
+
+  .invite-code-label {
+    color: var(--ion-color-medium);
+    font-size: 0.9em;
+  }
+
+  // Einzeilig auch bei 200 % Schrift: höchstens so groß, dass 9 Zeichen in die Breite passen (ohne cqi-Support 1.8em)
+  .invite-code {
+    font-size: 1.8em;
+    font-size: min(1.8em, 14cqi);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+}
+
+.invite-validity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--ion-color-medium);
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.2em;
+  }
+}
+
+.btn-create-invitation,
+.btn-revoke-invitation,
+.btn-share-invitation,
+.btn-retry-invite {
+  white-space: normal;
+}
+
+.btn-create-invitation ion-spinner,
+.btn-revoke-invitation ion-spinner {
+  width: 1.2em;
+  height: 1.2em;
+  margin-inline-end: 8px;
 }
 
 .member-list {
@@ -153,7 +269,7 @@
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--ion-color-step-50, var(--ion-color-light));
+  background: var(--ion-color-step-75, var(--ion-color-light));
   color: var(--ion-color-medium);
   font-size: 0.9em;
 

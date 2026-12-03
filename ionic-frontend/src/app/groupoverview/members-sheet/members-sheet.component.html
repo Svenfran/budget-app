@@ -1,11 +1,11 @@
-<!-- Ein Sheet, zwei Ansichten (DIV-80, FA4): Mitgliederliste und „Mitglied hinzufügen“. Aufbau wie die übrigen Sheets:
+<!-- Ein Sheet, drei Ansichten (DIV-80, FA4; DIV-126): Mitgliederliste, „Mitglied hinzufügen“ und „Personen einladen“. Aufbau wie die übrigen Sheets:
      Kopf und Footer fest, nur der Mittelteil scrollt. Basis-Style: src/theme/bottom-sheet.scss. -->
 <div class="members-sheet" [class.view-add]="view() === 'add'">
   <div class="sheet-top">
     <div class="sheet-header">
-      <ion-icon [name]="view() === 'add' ? 'person-add-outline' : 'people-outline'" color="primary" aria-hidden="true"></ion-icon>
+      <ion-icon [name]="view() === 'list' ? 'people-outline' : 'person-add-outline'" color="primary" aria-hidden="true"></ion-icon>
       <div class="sheet-title">
-        <h2>{{ (view() === 'add' ? 'groups.members_sheet.add_title' : 'groups.members_sheet.title') | translate }}</h2>
+        <h2>{{ (view() === 'add' ? 'groups.members_sheet.add_title' : view() === 'invite' ? 'groups.invitation.title' : 'groups.members_sheet.title') | translate }}</h2>
         <p class="sheet-subtitle">{{ groupName }}</p>
       </div>
       <ion-button fill="clear" color="medium" class="btn-close" (click)="close()" [disabled]="saving()"
@@ -31,11 +31,18 @@
       </div>
 
       <ng-container *ngIf="members()">
-        <!-- Größe wie „Exportieren“ im Export-Sheet: volle Breite, Standardhöhe -->
-        <ion-button *ngIf="isAdmin()" expand="block" class="btn-add-member" (click)="openAdd()" [disabled]="saving()">
-          <ion-icon name="person-add-outline" slot="start"></ion-icon>
-          {{ 'groups.members_sheet.btn_add_member' | translate }}
-        </ion-button>
+        <!-- Größe wie „Exportieren“ im Export-Sheet: volle Breite, Standardhöhe. DIV-126: „Personen einladen“ ist die
+             Hauptaktion; das direkte Hinzufügen per E-Mail bleibt als Outline-Button, bis DIV-129 es ablöst. -->
+        <ng-container *ngIf="isAdmin()">
+          <ion-button expand="block" class="btn-invite" (click)="openInvite()" [disabled]="invitationBusy()">
+            <ion-icon name="share-social-outline" slot="start"></ion-icon>
+            {{ 'groups.members_sheet.btn_invite' | translate }}
+          </ion-button>
+          <ion-button expand="block" fill="outline" class="btn-add-member" (click)="openAdd()" [disabled]="saving()">
+            <ion-icon name="person-add-outline" slot="start"></ion-icon>
+            {{ 'groups.members_sheet.btn_add_member' | translate }}
+          </ion-button>
+        </ng-container>
 
         <ion-list lines="inset" class="member-list">
           <ion-list-header>
@@ -51,13 +58,37 @@
             <!-- Admin-Kennzeichnung: kleines, getöntes Label (Text, nicht nur Farbe) statt kräftigem ion-badge -->
             <span *ngIf="isOwner(member)" slot="end" class="admin-badge">{{ 'groups.members_sheet.admin_badge' | translate }}</span>
             <ion-button *ngIf="hasActions(member)" slot="end" fill="clear" color="medium" class="member-menu-button"
-                        (click)="openMemberMenu($event, member)" [disabled]="saving()"
+                        (click)="openMemberMenu($event, member)" [disabled]="memberActionsBusy()"
                         [attr.aria-label]="'groups.members_sheet.member_actions' | translate: { memberName: memberText(member) }">
               <ion-icon name="ellipsis-vertical" slot="icon-only"></ion-icon>
             </ion-button>
           </ion-item>
         </ion-list>
         <p class="no-members" *ngIf="rows().length <= 1">{{ 'groups.members_sheet.no_members' | translate }}</p>
+
+        <!-- DIV-126: Status der aktiven Einladung (nur Admin); ohne aktive Einladung entfällt der Abschnitt -->
+        <ion-list lines="none" class="invitation-section" *ngIf="isAdmin() && (activeInvitation() || invitationState() === 'error')">
+          <ion-list-header>
+            <ion-label color="medium">{{ 'groups.members_sheet.section_invitation' | translate }}</ion-label>
+          </ion-list-header>
+          <ion-item *ngIf="activeInvitation() as active" class="invitation-status" [button]="true" [detail]="true"
+                    (click)="openInvite()" [disabled]="invitationBusy()"
+                    [attr.aria-label]="'groups.members_sheet.open_invitation' | translate: { code: active.code }">
+            <ion-icon name="pricetag-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label>
+              <h3 class="invitation-status-code">{{ active.code }}</h3>
+              <p class="invitation-status-validity" *ngIf="validity() as v">{{ v.key | translate: v.params }}</p>
+            </ion-label>
+          </ion-item>
+          <!-- Fehler: dieselbe Kachel wie der Status, ganze Zeile tippt „Erneut versuchen“ (Codex-Implementierungsreview 2 F-003) -->
+          <ion-item *ngIf="invitationState() === 'error'" class="invitation-status invitation-status-error" [button]="true"
+                    [detail]="false" (click)="loadInvitation()" [disabled]="invitationBusy()"
+                    [attr.aria-label]="('groups.members_sheet.invitation_status_error' | translate) + ' ' + ('groups.members_sheet.btn_retry' | translate)">
+            <ion-icon name="pricetag-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label class="ion-text-wrap invitation-status-error-text">{{ 'groups.members_sheet.invitation_status_error' | translate }}</ion-label>
+            <ion-icon name="refresh-outline" slot="end" color="primary" aria-hidden="true"></ion-icon>
+          </ion-item>
+        </ion-list>
 
         <div class="admin-hint">
           <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
@@ -85,6 +116,83 @@
           </ion-content>
         </ng-template>
       </ion-popover>
+    </div>
+  </ng-container>
+
+  <!-- Ansicht 3 (DIV-126): Personen einladen – Code anzeigen, erstellen, deaktivieren. Keine QR-/Link-Option (V1). -->
+  <ng-container *ngIf="view() === 'invite'">
+    <div class="sheet-body invite-body">
+      <div class="load-state" *ngIf="invitationState() === 'loading' || invitationState() === 'idle'">
+        <ion-spinner name="crescent" color="primary"></ion-spinner>
+      </div>
+
+      <div class="load-state load-error" *ngIf="invitationState() === 'error'" role="alert">
+        <p>{{ 'groups.invitation.load_error' | translate }}</p>
+        <ion-button fill="outline" class="btn-retry-invite" (click)="loadInvitation()" [disabled]="invitationBusy()">
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'groups.members_sheet.btn_retry' | translate }}
+        </ion-button>
+      </div>
+
+      <ng-container *ngIf="invitationState() === 'loaded'">
+        <!-- Aktive Einladung -->
+        <ng-container *ngIf="activeInvitation() as active">
+          <p class="invite-intro">{{ 'groups.invitation.intro_active' | translate }}</p>
+          <div class="invite-code-card">
+            <div class="invite-code-text">
+              <span class="invite-code-label">{{ 'groups.invitation.code_label' | translate }}</span>
+              <span class="invite-code">{{ active.code }}</span>
+            </div>
+            <ion-button fill="clear" color="medium" class="btn-copy-code" (click)="copyCode()"
+                        [attr.aria-label]="'groups.invitation.btn_copy' | translate">
+              <ion-icon name="copy-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+          </div>
+          <p class="invite-validity" *ngIf="validity() as v">
+            <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
+            <span>{{ v.key | translate: v.params }}</span>
+          </p>
+          <ion-button expand="block" class="btn-share-invitation" (click)="shareInvitation()" [disabled]="sharing()">
+            <ion-icon name="share-social-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.btn_share' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <!-- Abgelaufen, während das Sheet offen war: ersetzen -->
+        <ng-container *ngIf="invitationExpired()">
+          <p class="invite-expired">{{ 'groups.invitation.expired' | translate }}</p>
+          <ion-button expand="block" class="btn-create-invitation" (click)="createInvitation()" [disabled]="invitationBusy()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            <ion-icon *ngIf="!saving()" name="refresh-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.btn_create_new' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <!-- Keine aktive Einladung: explizit erstellen -->
+        <ng-container *ngIf="!invitation()">
+          <p class="invite-intro">{{ 'groups.invitation.intro_none' | translate }}</p>
+          <ion-button expand="block" class="btn-create-invitation" (click)="createInvitation()" [disabled]="invitationBusy()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            <ion-icon *ngIf="!saving()" name="add-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.btn_create' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <div class="admin-hint invite-hint" *ngIf="!invitationExpired()">
+          <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
+          <span>{{ 'groups.invitation.hint' | translate }}</span>
+        </div>
+
+        <ng-container *ngIf="activeInvitation()">
+          <div class="sheet-divider"></div>
+          <ion-button expand="block" fill="clear" color="danger" class="btn-revoke-invitation" (click)="revokeInvitation()"
+                      [disabled]="invitationBusy()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            <ion-icon *ngIf="!saving()" name="ban-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.btn_revoke' | translate }}
+          </ion-button>
+        </ng-container>
+      </ng-container>
     </div>
   </ng-container>
 

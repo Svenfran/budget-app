@@ -11,13 +11,27 @@ import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
 import { LoadOptions } from 'src/app/model/load-options';
 import { GroupService } from 'src/app/service/group.service';
 import { ionicReady } from 'src/testing/ionic-ready';
-import { aGroupOverview, aLoggedInUser, aUser } from 'src/testing/test-data';
-import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { aGroupOverview, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testing/test-data';
+import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
 import { GroupOverview } from '../model/group-overview';
-import { MEMBERS_SHEET_LEFT_ROLE, MembersSheetComponent, MembersSheetView } from './members-sheet.component';
+import { INVITATION_TICK_MS, MEMBERS_SHEET_LEFT_ROLE, MembersSheetComponent, MembersSheetView } from './members-sheet.component';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
+import { AlertService } from 'src/app/service/alert.service';
+import { GroupInvitationService, InvitationRequestOptions } from 'src/app/service/group-invitation.service';
+import { ShareService } from 'src/app/service/share.service';
+import { GroupInvitationDto } from '../model/group-invitation-dto';
+import de from 'src/assets/i18n/de.json';
+import es from 'src/assets/i18n/es.json';
+
+/** Offener Request an den GroupInvitationService-Fake (DIV-126). */
+interface InvitationCall {
+  kind: 'get' | 'create' | 'revoke';
+  groupId: number;
+  options: InvitationRequestOptions;
+  resolve: (result: unknown) => void;
+}
 
 describe('MembersSheetComponent (DIV-80)', () => {
   let modalCtrl: jasmine.SpyObj<ModalController>;
@@ -31,6 +45,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
   let removeMemberFromGroup: jasmine.Spy;
   let addMemberToGroup: jasmine.Spy;
   let loadUserBalances: jasmine.Spy;
+  let alerts: jasmine.SpyObj<AlertService>;
+  /** Anmelde-Sitzung wie GroupService.session(): ein Wechsel macht ältere sessionGuards ungültig (DIV-126). */
+  let sessionNo: number;
+  /** Offene Requests an den GroupInvitationService-Fake (DIV-126), Antwort per `reply`. */
+  let invitationCalls: InvitationCall[];
+  let shareService: jasmine.SpyObj<ShareService>;
 
   const MODAL_ID = 'members-sheet-3';
   const anna = aLoggedInUser({ name: 'Anna' });
@@ -92,6 +112,15 @@ describe('MembersSheetComponent (DIV-80)', () => {
     addMemberToGroup = jasmine.createSpy('addMemberToGroup').and.resolveTo({ ok: true });
     // Ohne offenen Saldo bleibt der bisherige Bestätigungs-Alert (DIV-109)
     loadUserBalances = jasmine.createSpy('loadUserBalances').and.resolveTo([]);
+    alerts = alertServiceSpy();
+    sessionNo = 1;
+    invitationCalls = [];
+    shareService = jasmine.createSpyObj<ShareService>('ShareService', ['copy', 'share']);
+    shareService.copy.and.resolveTo(true);
+    shareService.share.and.resolveTo('shared');
+    const invitationRequest = (kind: InvitationCall['kind']) =>
+      (groupId: number, options: InvitationRequestOptions = {}) =>
+        new Promise(resolve => invitationCalls.push({ kind, groupId, options, resolve }));
     const auth = authServiceStub(null);
     (Object.getOwnPropertyDescriptor(auth, 'user')!.get as jasmine.Spy).and.returnValue(session);
     TestBed.configureTestingModule({
@@ -103,13 +132,23 @@ describe('MembersSheetComponent (DIV-80)', () => {
         { provide: AlertController, useValue: { create: alertCreate } },
         { provide: AuthService, useValue: auth },
         { provide: OverviewService, useValue: { loadUserBalances } },
+        { provide: AlertService, useValue: alerts },
+        { provide: ShareService, useValue: shareService },
+        {
+          provide: GroupInvitationService, useValue: {
+            getActiveInvitation: jasmine.createSpy('getActiveInvitation').and.callFake(invitationRequest('get')),
+            createInvitation: jasmine.createSpy('createInvitation').and.callFake(invitationRequest('create')),
+            revokeInvitation: jasmine.createSpy('revokeInvitation').and.callFake(invitationRequest('revoke')),
+          },
+        },
         {
           provide: GroupService, useValue: {
             groupMembers,
             groupMembersWithOwner: computed(() =>
               [{ id: groupMembers().ownerId, userName: groupMembers().ownerName }, ...groupMembers().members]),
             groupOverviewList: overview,
-            sessionGuard: () => () => true,
+            // DIV-126: invalidierbar wie GroupService.sessionGuard (Sitzungswechsel per `sessionNo++`)
+            sessionGuard: () => { const started = sessionNo; return () => sessionNo === started; },
             getGroupMembers: jasmine.createSpy('getGroupMembers').and.callFake((groupId: number, options: LoadOptions) =>
               new Promise<boolean>(resolve => loads.push({ groupId, options, resolve }))),
             changeGroupOwner, removeMemberFromGroup, addMemberToGroup,
@@ -290,6 +329,120 @@ describe('MembersSheetComponent (DIV-80)', () => {
       fixture.detectChanges();
 
       expect(names(el)).toEqual(['Anna', 'Ben', 'Cleo', 'Dora']);
+    });
+  });
+
+  // DIV-126 Zusatzphase: Sperre ab dem Tipp wie beim Deaktivieren der Einladung (revokePending)
+  describe('Doppeltipp-Schutz „Zum Admin machen“ / „Mitglied entfernen“', () => {
+    /** Alert, dessen Erstellung und Schließen der Test steuert. */
+    function controlledAlert() {
+      let created!: (alert: unknown) => void;
+      let dismissed!: (value: { role: string }) => void;
+      const alert = {
+        present: jasmine.createSpy('present').and.resolveTo(),
+        remove: jasmine.createSpy('remove'),
+        dismiss: jasmine.createSpy('dismiss').and.callFake(async () => { dismissed({ role: 'backdrop' }); return true; }),
+        onDidDismiss: () => new Promise<{ role: string }>(resolve => dismissed = resolve),
+      };
+      alertCreate.and.returnValue(new Promise(resolve => created = resolve));
+      return { create: () => created(alert), close: (role: string) => dismissed({ role }) };
+    }
+
+    it('„Zum Admin machen“: zweiter Tipp während Alert-Erstellung, offenem Alert und Request → ein Alert, ein Request', async () => {
+      let done!: (ok: boolean) => void;
+      changeGroupOwner.and.returnValue(new Promise(resolve => done = resolve));
+      const { component } = await loaded();
+      const dialog = controlledAlert();
+
+      const first = component.makeAdmin(ben);
+      expect(component.memberActionPending()).toBeTrue();
+      await component.makeAdmin(cleo);
+      dialog.create();
+      await settle();
+      await component.makeAdmin(cleo);
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+
+      dialog.close('confirm');
+      await settle();
+      await component.makeAdmin(cleo);
+      done(true);
+      await first;
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(changeGroupOwner).toHaveBeenCalledOnceWith({ newOwner: { id: ben.id, userName: ben.userName }, groupId: WG });
+      expect(component.memberActionPending()).toBeFalse();
+    });
+
+    it('„Mitglied entfernen“: zweiter Tipp nach der Saldo-Abfrage, während der Alert noch erzeugt wird → ein Alert, ein Request', async () => {
+      const { component } = await loaded();
+      const dialog = controlledAlert();
+
+      const first = component.removeMember(cleo);
+      await settle(); // Saldo geladen, `saving` wieder false, Alert in Erstellung
+      expect(component.saving()).toBeFalse();
+      await component.removeMember(ben);
+      dialog.create();
+      await settle();
+      await component.removeMember(ben);
+      dialog.close('confirm');
+      await first;
+
+      expect(loadUserBalances).toHaveBeenCalledTimes(1);
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(removeMemberFromGroup).toHaveBeenCalledTimes(1);
+      expect(removeMemberFromGroup.calls.mostRecent().args[0].member).toEqual(cleo);
+    });
+
+    it('während der Bestätigung: ⋮ und Einladungsaktionen gesperrt, kein zweiter Dialog; Schließen bleibt möglich', async () => {
+      const { fixture, component, el } = await loaded();
+      invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'ok', invitation: null });
+      await settle();
+      const dialog = controlledAlert();
+
+      const pending = component.makeAdmin(ben);
+      fixture.detectChanges();
+      expect((el.querySelector('.member-menu-button') as HTMLIonButtonElement).disabled).toBeTrue();
+      expect((el.querySelector('.btn-invite') as HTMLIonButtonElement).disabled).toBeTrue();
+      expect((el.querySelector('.btn-close') as HTMLIonButtonElement).disabled).toBeFalse();
+      await component.revokeInvitation();
+      await component.removeMember(cleo);
+      expect(loadUserBalances).not.toHaveBeenCalled();
+
+      dialog.create();
+      await settle();
+      dialog.close('cancel');
+      await pending;
+      fixture.detectChanges();
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(changeGroupOwner).not.toHaveBeenCalled();
+      expect(component.memberActionPending()).toBeFalse();
+      expect((el.querySelector('.member-menu-button') as HTMLIonButtonElement).disabled).toBeFalse();
+    });
+
+    it('während „Einladung deaktivieren“ bestätigt wird: keine Mitglieder-Aktion', async () => {
+      const { component } = await loaded();
+      component.revokePending.set(true);
+
+      await component.makeAdmin(ben);
+      await component.removeMember(cleo);
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(loadUserBalances).not.toHaveBeenCalled();
+    });
+
+    it('Abbruch bzw. Fehler geben die Sperre frei', async () => {
+      const { component } = await loaded();
+      alertRole = 'cancel';
+      await component.removeMember(cleo);
+      expect(component.memberActionPending()).toBeFalse();
+
+      alertRole = 'confirm';
+      changeGroupOwner.and.rejectWith(new Error('boom'));
+      spyOn(console, 'error');
+      await component.makeAdmin(ben);
+      expect(component.memberActionPending()).toBeFalse();
+      expect(component.saving()).toBeFalse();
     });
   });
 
@@ -477,8 +630,682 @@ describe('MembersSheetComponent (DIV-80)', () => {
     });
   });
 
+  describe('Personen einladen (DIV-126)', () => {
+    const FUTURE = '2999-01-01T00:00:00Z';
+    const invitation = (overrides: Partial<GroupInvitationDto> = {}): GroupInvitationDto =>
+      ({ code: 'K7MX-9P4R', createdAt: '2025-06-15T10:00:00Z', expiresAt: FUTURE, ...overrides });
+    const staleFor = (kind: InvitationCall['kind']) => kind === 'revoke' ? 'stale' : { status: 'stale' };
+    const calls = (kind: InvitationCall['kind']) => invitationCalls.filter(call => call.kind === kind);
+    const last = (kind: InvitationCall['kind']) => calls(kind)[calls(kind).length - 1];
+    /** Antwort wie der echte Service: prüft `isCurrent` beim Eintreffen, sonst `stale`. */
+    async function reply(call: InvitationCall, result: unknown, fixture?: ComponentFixture<MembersSheetComponent>) {
+      call.resolve(call.options.isCurrent?.() === false ? staleFor(call.kind) : result);
+      await settle();
+      fixture?.detectChanges();
+    }
+    const ok = (inv: GroupInvitationDto | null) => ({ status: 'ok', invitation: inv });
+    const failed = { status: 'error' };
+    const toastKeys = () => alerts.showToast.calls.allArgs().map(args => args[0]);
+    /** Admin-Sheet, Mitglieder geladen, Einladungsstatus beantwortet (`undefined` = Status-GET offen lassen). */
+    async function adminSheet(status?: GroupInvitationDto | null) {
+      const sheet = await loaded();
+      if (status !== undefined) await reply(last('get'), ok(status), sheet.fixture);
+      return sheet;
+    }
+    /** Einladungsansicht geöffnet, frisches GET mit `status` beantwortet. */
+    async function inviteView(status: GroupInvitationDto | null) {
+      const sheet = await adminSheet(status);
+      sheet.component.openInvite();
+      await reply(last('get'), ok(status), sheet.fixture);
+      return sheet;
+    }
+    /** Alert, dessen Erstellung, Anzeige und Schließen der Test steuert. */
+    function controlledAlert() {
+      let created!: (alert: unknown) => void;
+      let dismissed!: (value: { role: string }) => void;
+      const alert = {
+        present: jasmine.createSpy('present').and.resolveTo(),
+        remove: jasmine.createSpy('remove'),
+        dismiss: jasmine.createSpy('dismiss').and.callFake(async () => { dismissed({ role: 'backdrop' }); return true; }),
+        onDidDismiss: () => new Promise<{ role: string }>(resolve => dismissed = resolve),
+      };
+      alertCreate.and.returnValue(new Promise(resolve => created = resolve));
+      return { alert, create: () => created(alert), close: (role: string) => dismissed({ role }) };
+    }
+    const text = (el: HTMLElement, sel: string) => el.querySelector(sel)?.textContent?.trim();
+
+    describe('Liste (AK1)', () => {
+      it('Admin: „Personen einladen“ als Hauptaktion über „Mitglied hinzufügen“ (Outline), Status wird geladen', async () => {
+        const { el } = await adminSheet();
+
+        const invite = el.querySelector('.btn-invite') as HTMLElement;
+        const add = el.querySelector('.btn-add-member') as HTMLElement;
+        expect(text(el, '.btn-invite')).toBe('groups.members_sheet.btn_invite');
+        expect(invite.getAttribute('fill')).toBeNull();
+        expect(add.getAttribute('fill')).toBe('outline');
+        expect(invite.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(calls('get').map(call => call.groupId)).toEqual([WG]);
+      });
+
+      it('Mitglied: kein „Personen einladen“, kein Statusabschnitt, kein Einladungs-Request', async () => {
+        session.next(aLoggedInUser({ id: ben.id, name: 'Ben' }));
+        const { el } = await loaded();
+
+        expect(el.querySelector('.btn-invite')).toBeNull();
+        expect(el.querySelector('.invitation-section')).toBeNull();
+        expect(invitationCalls).toEqual([]);
+      });
+
+      it('aktive Einladung: Abschnitt mit Code und Restgültigkeit; Tipp öffnet die Einladungsansicht und lädt neu', async () => {
+        const { fixture, component, el } = await adminSheet(invitation());
+
+        expect(text(el, '.invitation-section ion-list-header')).toBe('groups.members_sheet.section_invitation');
+        expect(text(el, '.invitation-status-code')).toBe('K7MX-9P4R');
+        expect(text(el, '.invitation-status-validity')).toBe('groups.invitation.validity.days');
+
+        (el.querySelector('.invitation-status') as HTMLElement).click();
+        fixture.detectChanges();
+        expect(component.view()).toBe('invite');
+        expect(calls('get').length).toBe(2);
+        // bestätigter Stand bleibt während des Neuladens sichtbar (kein Spinner)
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+      });
+
+      it('keine aktive Einladung (204): kein Abschnitt', async () => {
+        const { el } = await adminSheet(null);
+        expect(el.querySelector('.invitation-section')).toBeNull();
+      });
+
+      it('Statusfehler: dezenter Hinweis mit „Erneut versuchen“, Liste bleibt bedienbar', async () => {
+        const { fixture, el } = await adminSheet();
+        await reply(last('get'), failed, fixture);
+
+        await ionicReady(el); // ion-label liefert textContent erst nach der Hydrierung
+        expect(text(el, '.invitation-status-error-text')).toBe('groups.members_sheet.invitation_status_error');
+        expect(names(el)).toEqual(['Anna', 'Ben', 'Cleo']);
+        (el.querySelector('.invitation-status-error') as HTMLElement).click();
+        expect(calls('get').length).toBe(2);
+        await reply(last('get'), ok(invitation()), fixture);
+        expect(el.querySelector('.invitation-status-error')).toBeNull();
+        expect(text(el, '.invitation-status-code')).toBe('K7MX-9P4R');
+      });
+
+      it('Statusfehler-Kachel: aria-label nennt Fehler und Aktion; gesperrt, solange eine Einladungsaktion läuft', async () => {
+        const { fixture, component, el } = await adminSheet();
+        await reply(last('get'), failed, fixture);
+        const tile = el.querySelector('.invitation-status-error') as HTMLIonItemElement;
+        await ionicReady(el);
+
+        const label = tile.getAttribute('aria-label') ?? tile.shadowRoot?.querySelector('button')?.getAttribute('aria-label');
+        expect(label).toBe('groups.members_sheet.invitation_status_error groups.members_sheet.btn_retry');
+        component.saving.set(true);
+        fixture.detectChanges();
+        expect(tile.disabled).toBeTrue();
+        component.loadInvitation();
+        expect(calls('get').length).toBe(1);
+        component.saving.set(false);
+      });
+    });
+
+    describe('Einladungsansicht (AK2, AK4, AK6)', () => {
+      it('wechselt im selben Sheet: Kopf „Personen einladen“ mit Gruppenname, kein neues Modal; Spinner bis zur Antwort', async () => {
+        const { fixture, component, el } = await adminSheet();
+        component.openInvite();
+        fixture.detectChanges();
+
+        expect(component.view()).toBe('invite');
+        expect(text(el, 'h2')).toBe('groups.invitation.title');
+        expect(text(el, '.sheet-subtitle')).toBe('WG');
+        expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
+        expect(el.querySelector('.member-list')).toBeNull();
+        expect(modalCtrl.dismiss).not.toHaveBeenCalled();
+
+        await reply(last('get'), ok(invitation()), fixture);
+        expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+      });
+
+      it('aktive Einladung: Code, Restgültigkeit, Hinweis, „Einladung deaktivieren“ – keine QR-/Link-Option', async () => {
+        const { el } = await inviteView(invitation());
+
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_active');
+        expect(text(el, '.invite-code-label')).toBe('groups.invitation.code_label');
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(text(el, '.invite-validity span')).toBe('groups.invitation.validity.days');
+        expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
+        expect(el.querySelector('.btn-revoke-invitation')).not.toBeNull();
+        expect(el.querySelector('.btn-create-invitation')).toBeNull();
+        expect(el.querySelector('a, [href], img, canvas, [class*="qr"]')).toBeNull();
+        expect(el.textContent).not.toContain('http');
+      });
+
+      it('keine aktive Einladung: Hinweis und „Einladung erstellen“; Erfolg zeigt den Code (explizite Erstellung)', async () => {
+        const { fixture, component, el } = await inviteView(null);
+
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
+        expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
+
+        (el.querySelector('.btn-create-invitation') as HTMLElement).click();
+        expect(calls('create').map(call => call.groupId)).toEqual([WG]);
+        expect(component.saving()).toBeTrue();
+        await reply(last('create'), ok(invitation()), fixture);
+
+        expect(component.saving()).toBeFalse();
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('Erstellen fehlgeschlagen: Toast, Zustand „keine aktive Einladung“ bleibt', async () => {
+        const { fixture, component, el } = await inviteView(null);
+
+        const creating = component.createInvitation();
+        await reply(last('create'), failed, fixture);
+        await creating;
+
+        expect(toastKeys()).toEqual(['groups.invitation.create_error']);
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(el.querySelector('.btn-create-invitation')).not.toBeNull();
+        expect(component.invitationState()).toBe('loaded');
+      });
+
+      it('Doppeltipp auf „Einladung erstellen“: ein Request', async () => {
+        const { fixture, component } = await inviteView(null);
+
+        component.createInvitation();
+        component.createInvitation();
+        expect(calls('create').length).toBe(1);
+        await reply(last('create'), ok(invitation()), fixture);
+      });
+
+      it('Ladefehler ohne bestätigten Stand: Meldung mit „Erneut versuchen“', async () => {
+        const { fixture, component, el } = await adminSheet();
+        await reply(last('get'), failed, fixture);
+        component.openInvite();
+        fixture.detectChanges();
+        await reply(last('get'), failed, fixture);
+
+        expect(text(el, '.invite-body .load-error p')).toBe('groups.invitation.load_error');
+        (el.querySelector('.btn-retry-invite') as HTMLElement).click();
+        await reply(last('get'), ok(null), fixture);
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+      });
+    });
+
+    describe('Kopieren und Teilen (AK2, AK6)', () => {
+      it('Kopieren: nur der Code in die Zwischenablage, Toast „Code kopiert“; Fehler → copy_error', async () => {
+        const { el } = await inviteView(invitation());
+        const button = el.querySelector('.btn-copy-code') as HTMLElement;
+        // Ionic überträgt aria-label vom Host auf den inneren nativen Button
+        const label = button.getAttribute('aria-label') ?? button.shadowRoot?.querySelector('button')?.getAttribute('aria-label');
+        expect(label).toBe('groups.invitation.btn_copy');
+
+        button.click();
+        await settle();
+        expect(shareService.copy).toHaveBeenCalledOnceWith('K7MX-9P4R');
+        expect(toastKeys()).toEqual(['groups.invitation.copied']);
+
+        shareService.copy.and.resolveTo(false);
+        button.click();
+        await settle();
+        expect(toastKeys()).toEqual(['groups.invitation.copied', 'groups.invitation.copy_error']);
+      });
+
+      it('Teilen: Titel und Text mit Gruppe, Code und Restgültigkeit (E6), kein Link; Fallback = nur der Code', async () => {
+        const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        const { el } = await inviteView(invitation());
+
+        (el.querySelector('.btn-share-invitation') as HTMLElement).click();
+        await settle();
+
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_title', { group: 'WG' });
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_text',
+          { group: 'WG', code: 'K7MX-9P4R', validity: 'groups.invitation.validity.days' });
+        expect(translate).toHaveBeenCalledWith('groups.invitation.validity.days', jasmine.objectContaining({ count: jasmine.any(Number) }));
+        const request = shareService.share.calls.mostRecent().args[0];
+        expect(request).toEqual({
+          title: 'groups.invitation.share_title', text: 'groups.invitation.share_text',
+          dialogTitle: 'groups.invitation.share_dialog_title', fallbackCopyText: 'K7MX-9P4R',
+        });
+        expect(JSON.stringify(request)).not.toContain('http');
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('Ergebnisse: abgebrochen → kein Toast, kopiert (kein Teilen möglich) → „Code kopiert“, Fehler → share_error', async () => {
+        const { component } = await inviteView(invitation());
+
+        shareService.share.and.resolveTo('cancelled');
+        await component.shareInvitation();
+        expect(toastKeys()).toEqual([]);
+
+        shareService.share.and.resolveTo('copied');
+        await component.shareInvitation();
+        shareService.share.and.resolveTo('error');
+        await component.shareInvitation();
+        expect(toastKeys()).toEqual(['groups.invitation.copied', 'groups.invitation.share_error']);
+      });
+
+      it('zweiter Tipp, während der Teilen-Dialog offen ist: kein zweiter Aufruf; das Sheet bleibt schließbar', async () => {
+        let done!: (outcome: 'shared') => void;
+        shareService.share.and.returnValue(new Promise(resolve => done = resolve));
+        const { fixture, component, el } = await inviteView(invitation());
+
+        const first = component.shareInvitation();
+        await component.shareInvitation();
+        fixture.detectChanges();
+        expect(shareService.share).toHaveBeenCalledTimes(1);
+        expect((el.querySelector('.btn-share-invitation') as HTMLIonButtonElement).disabled).toBeTrue();
+        expect(component.saving()).toBeFalse();
+
+        done('shared');
+        await first;
+        expect(component.sharing()).toBeFalse();
+      });
+
+      it('Ergebnis erst nach Schließen oder Sitzungswechsel: kein Toast (Codex-Review 2, optional)', async () => {
+        let shared!: (outcome: 'copied' | 'error') => void;
+        let copied!: (ok: boolean) => void;
+
+        const a = await inviteView(invitation());
+        shareService.share.and.returnValue(new Promise(resolve => shared = resolve));
+        const sharing = a.component.shareInvitation();
+        a.fixture.destroy();
+        shared('copied');
+        await sharing;
+
+        const b = await inviteView(invitation());
+        shareService.share.and.returnValue(new Promise(resolve => shared = resolve));
+        const sharing2 = b.component.shareInvitation();
+        sessionNo++;
+        shared('error');
+        await sharing2;
+
+        const c = await inviteView(invitation());
+        shareService.copy.and.returnValue(new Promise(resolve => copied = resolve));
+        const copying = c.component.copyCode();
+        c.fixture.destroy();
+        copied(false);
+        await copying;
+
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('abgelaufene Einladung: weder Kopieren noch Teilen', async () => {
+        const { el } = await inviteView(invitation({ expiresAt: '2000-01-01T00:00:00Z' }));
+        expect(el.querySelector('.btn-copy-code')).toBeNull();
+        expect(el.querySelector('.btn-share-invitation')).toBeNull();
+      });
+    });
+
+    describe('Deaktivieren (AK3)', () => {
+      it('erst nach Bestätigung; Abbruch sendet nichts; Erfolg zeigt „keine aktive Einladung“, Ansicht bleibt offen', async () => {
+        const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        const { fixture, component, el } = await inviteView(invitation());
+
+        alertRole = 'cancel';
+        await component.revokeInvitation();
+        expect(calls('revoke')).toEqual([]);
+        expect(component.revokePending()).toBeFalse();
+
+        alertRole = 'confirm';
+        const revoking = component.revokeInvitation();
+        await settle();
+        expect(translate).toHaveBeenCalledWith('alerts.group.revoke_invitation.message', { group: 'WG' });
+        expect(calls('revoke').map(call => call.groupId)).toEqual([WG]);
+        await reply(last('revoke'), 'ok', fixture);
+        await revoking;
+
+        expect(component.view()).toBe('invite');
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('Fehler: Toast, Einladung bleibt angezeigt', async () => {
+        const { fixture, component, el } = await inviteView(invitation());
+
+        const revoking = component.revokeInvitation();
+        await settle();
+        await reply(last('revoke'), 'error', fixture);
+        await revoking;
+
+        expect(toastKeys()).toEqual(['groups.invitation.revoke_error']);
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+      });
+
+      it('Doppeltipp, während der Alert noch erzeugt wird, offen ist und der Request läuft: genau ein Alert, ein Request (F-003)', async () => {
+        const { fixture, component } = await inviteView(invitation());
+        const dialog = controlledAlert();
+
+        const first = component.revokeInvitation();
+        await component.revokeInvitation();
+        expect(alertCreate).toHaveBeenCalledTimes(1);
+
+        dialog.create();
+        await settle();
+        await component.revokeInvitation();
+        expect(alertCreate).toHaveBeenCalledTimes(1);
+
+        dialog.close('confirm');
+        await settle();
+        await component.revokeInvitation();
+        expect(calls('revoke').length).toBe(1);
+        await reply(last('revoke'), 'ok', fixture);
+        await first;
+        expect(component.revokePending()).toBeFalse();
+      });
+
+      it('nach Abbruch ist der Button wieder aktiv', async () => {
+        const { fixture, component, el } = await inviteView(invitation());
+        alertRole = 'cancel';
+        await component.revokeInvitation();
+        fixture.detectChanges();
+        expect((el.querySelector('.btn-revoke-invitation') as HTMLIonButtonElement).disabled).toBeFalse();
+      });
+    });
+
+    describe('Admin-Verlust und Kontextwechsel', () => {
+      const ownerBen = () =>
+        wgMembers({ ownerId: ben.id, ownerName: 'Ben', members: [{ id: anna.id, userName: 'Anna' }, cleo] });
+
+      // Codex-Implementierungsreview F-002: Der Abruf darf nicht als gestartet gelten, solange die Sperre ihn verhindert
+      it('Rolle verloren und zurückerhalten, während ein POST läuft: Status wird nach dem Request geladen', async () => {
+        const { fixture, component } = await inviteView(null);
+        component.createInvitation();
+        const post = last('create');
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        groupMembers.set(wgMembers());
+        fixture.detectChanges();
+        const gets = calls('get').length;
+        expect(component.saving()).toBeTrue();
+
+        await reply(post, ok(invitation()), fixture); // veraltet: Generation ist seit dem Rollenverlust weiter
+        fixture.detectChanges();
+
+        expect(calls('get').length).toBe(gets + 1);
+        await reply(last('get'), ok(invitation()), fixture);
+        expect(component.invitationState()).toBe('loaded');
+        expect(component.invitation()?.code).toBe('K7MX-9P4R');
+      });
+
+      it('Rollenverlust (Live-Event): zurück zur Liste, Status verworfen, keine Einladungsaktionen mehr', async () => {
+        const { fixture, component, el } = await inviteView(invitation());
+
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+
+        expect(component.view()).toBe('list');
+        expect(component.invitation()).toBeNull();
+        expect(el.querySelector('.btn-invite')).toBeNull();
+        expect(el.querySelector('.invitation-section')).toBeNull();
+      });
+
+      it('Rollenverlust während der Alert noch erzeugt wird: Alert nie angezeigt, kein DELETE, Sperre frei (Codex-Review 2 F-001)', async () => {
+        const { fixture, component } = await inviteView(invitation());
+        const dialog = controlledAlert();
+
+        const revoking = component.revokeInvitation();
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        dialog.create();
+        await revoking;
+
+        expect(dialog.alert.present).not.toHaveBeenCalled();
+        expect(dialog.alert.remove).toHaveBeenCalledTimes(1);
+        expect(calls('revoke')).toEqual([]);
+        expect(component.revokePending()).toBeFalse();
+      });
+
+      it('Rollenverlust bei offenem Alert: Alert schließt, Bestätigen bewirkt keinen DELETE', async () => {
+        const { fixture, component } = await inviteView(invitation());
+        const dialog = controlledAlert();
+
+        const revoking = component.revokeInvitation();
+        dialog.create();
+        await settle();
+        expect(dialog.alert.present).toHaveBeenCalled();
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        await revoking;
+
+        expect(dialog.alert.dismiss).toHaveBeenCalled();
+        expect(calls('revoke')).toEqual([]);
+      });
+
+      it('Sitzungswechsel zwischen Bestätigung und Request: kein DELETE', async () => {
+        const { component } = await inviteView(invitation());
+        const dialog = controlledAlert();
+
+        const revoking = component.revokeInvitation();
+        dialog.create();
+        await settle();
+        sessionNo++;
+        dialog.close('confirm');
+        await revoking;
+
+        expect(calls('revoke')).toEqual([]);
+      });
+
+      it('Status-GET ausstehend, dann Rollenverlust: Antwort wird nicht übernommen', async () => {
+        const { fixture, component, el } = await adminSheet();
+        const pending = last('get');
+
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        await reply(pending, ok(invitation()), fixture);
+
+        expect(component.invitation()).toBeNull();
+        expect(component.view()).toBe('list');
+        expect(el.querySelector('.invitation-section')).toBeNull();
+      });
+
+      it('POST ausstehend, dann Rollenverlust: Fehler ohne Toast und ohne Wirkung', async () => {
+        const { fixture, component } = await inviteView(null);
+        const creating = component.createInvitation();
+
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        await reply(last('create'), failed, fixture);
+        await creating;
+
+        expect(toastKeys()).toEqual([]);
+        expect(component.invitation()).toBeNull();
+      });
+
+      it('POST-/DELETE-Ergebnis nach dem Schließen oder nach Sitzungswechsel: kein Toast, kein State-Update (F-002)', async () => {
+        const a = await inviteView(null);
+        const creating = a.component.createInvitation();
+        a.fixture.destroy();
+        await reply(last('create'), failed);
+        await creating;
+
+        const b = await inviteView(invitation());
+        const revoking = b.component.revokeInvitation();
+        await settle();
+        sessionNo++;
+        await reply(last('revoke'), 'error', b.fixture);
+        await revoking;
+
+        const c = await inviteView(null);
+        const created = c.component.createInvitation();
+        c.fixture.destroy();
+        await reply(last('create'), ok(invitation()));
+        await created;
+
+        expect(toastKeys()).toEqual([]);
+        expect(b.component.invitation()).toEqual(invitation());
+        expect(c.component.invitation()).toBeNull();
+      });
+    });
+
+    describe('Antwortreihenfolge (Codex-Review 1 F-001, Review 3)', () => {
+      it('(a) älteres GET nach erfolgreichem Widerruf setzt die Einladung nicht wieder ein', async () => {
+        const { fixture, component, el } = await adminSheet(invitation());
+        component.openInvite();
+        const olderGet = last('get');
+
+        const revoking = component.revokeInvitation();
+        await settle();
+        await reply(last('revoke'), 'ok', fixture);
+        await revoking;
+        await reply(olderGet, ok(invitation()), fixture);
+
+        expect(component.invitation()).toBeNull();
+        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+      });
+
+      it('(b) älteres GET (204) nach erfolgreicher Erstellung überschreibt die neue Einladung nicht', async () => {
+        const { fixture, component, el } = await inviteView(null);
+        component.openInvite();
+        const olderGet = last('get');
+
+        const creating = component.createInvitation();
+        await reply(last('create'), ok(invitation()), fixture);
+        await creating;
+        await reply(olderGet, ok(null), fixture);
+
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+      });
+
+      it('(e) bestätigter Stand + laufendes GET + fehlgeschlagener Widerruf: Einladung bleibt, kein Spinner', async () => {
+        const { fixture, component, el } = await adminSheet(invitation());
+        component.openInvite();
+        const olderGet = last('get');
+
+        const revoking = component.revokeInvitation();
+        await settle();
+        await reply(last('revoke'), 'error', fixture);
+        await revoking;
+        await reply(olderGet, ok(null), fixture);
+
+        expect(component.invitationState()).toBe('loaded');
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+        expect(toastKeys()).toEqual(['groups.invitation.revoke_error']);
+      });
+
+      it('(f) ohne bestätigten Stand + laufendes GET + fehlgeschlagene Mutation: „Erneut versuchen“ statt Dauer-Spinner', async () => {
+        const { fixture, component, el } = await adminSheet();
+        component.openInvite();
+        fixture.detectChanges();
+        const olderGet = last('get');
+        expect(component.invitationState()).toBe('loading');
+
+        const creating = component.createInvitation();
+        await reply(last('create'), failed, fixture);
+        await creating;
+        await reply(olderGet, ok(invitation()), fixture);
+
+        expect(component.invitationState()).toBe('error');
+        expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+        expect(text(el, '.invite-body .load-error p')).toBe('groups.invitation.load_error');
+      });
+    });
+
+    describe('Ablauf während das Sheet offen ist', () => {
+      beforeEach(() => {
+        jasmine.clock().install();
+        jasmine.clock().mockDate(REFERENCE_NOON);
+      });
+      afterEach(() => jasmine.clock().uninstall());
+
+      /** Microtasks abarbeiten; `settle()` nutzt setTimeout und hängt mit installierter Uhr. */
+      const flushMicrotasks = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+
+      it('Restgültigkeit tickt; nach dem Ablauf „Neue Einladung erstellen“ statt Code (ersetzt per POST)', async () => {
+        // 61 min: „2 Stunden“ (aufgerundet), nach einem Tick genau 1 h, nach weiteren 60 min abgelaufen
+        const expiresAt = new Date(REFERENCE_NOON.getTime() + 61 * INVITATION_TICK_MS).toISOString();
+        const { fixture, component, el } = create();
+        answer(0, wgMembers());
+        await flushMicrotasks();
+        fixture.detectChanges();
+        last('get').resolve(ok(invitation({ expiresAt })));
+        await flushMicrotasks();
+        component.openInvite();
+        last('get').resolve(ok(invitation({ expiresAt })));
+        await flushMicrotasks();
+        fixture.detectChanges();
+        expect(text(el, '.invite-validity span')).toBe('groups.invitation.validity.hours');
+
+        jasmine.clock().tick(INVITATION_TICK_MS);
+        fixture.detectChanges();
+        expect(text(el, '.invite-validity span')).toBe('groups.invitation.validity.one_hour');
+
+        jasmine.clock().tick(60 * INVITATION_TICK_MS);
+        fixture.detectChanges();
+        expect(el.querySelector('.invite-code')).toBeNull();
+        expect(text(el, '.invite-expired')).toBe('groups.invitation.expired');
+        expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
+
+        (el.querySelector('.btn-create-invitation') as HTMLElement).click();
+        expect(calls('create').length).toBe(1);
+        last('create').resolve(ok(invitation()));
+        await flushMicrotasks();
+        fixture.detectChanges();
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        fixture.destroy();
+      });
+
+      /** Admin-Sheet in der Einladungsansicht, Status-GETs mit `status` beantwortet (Uhr installiert). */
+      async function inviteAtClock(status: GroupInvitationDto | null) {
+        const sheet = create();
+        answer(0, wgMembers());
+        await flushMicrotasks();
+        sheet.fixture.detectChanges();
+        last('get').resolve(ok(status));
+        await flushMicrotasks();
+        sheet.component.openInvite();
+        last('get').resolve(ok(status));
+        await flushMicrotasks();
+        sheet.fixture.detectChanges();
+        return sheet;
+      }
+
+      // Codex-Implementierungsreview F-001: `now` stammt sonst vom Öffnen bzw. letzten Tick
+      it('Einladung Sekunden nach dem Öffnen erstellt: „Noch 7 Tage“, nicht aufgerundet 8', async () => {
+        const { fixture, component } = await inviteAtClock(null);
+        jasmine.clock().tick(10_000);
+        component.createInvitation();
+        jasmine.clock().tick(500); // Server erzeugt die Einladung nach dem Tipp
+        const createdAt = Date.now();
+        last('create').resolve(ok(invitation({
+          createdAt: new Date(createdAt).toISOString(), expiresAt: new Date(createdAt + 7 * 24 * 60 * 60_000).toISOString(),
+        })));
+        await flushMicrotasks();
+        fixture.detectChanges();
+
+        expect(component.validity()).toEqual({ key: 'groups.invitation.validity.days', params: { count: 7 } });
+        fixture.destroy();
+      });
+
+      it('Teilen zwischen zwei Ticks: Restgültigkeit zum Zeitpunkt des Teilens', async () => {
+        const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        // 60,5 min ab jetzt: beim Laden „2 Stunden“ (aufgerundet); 45 s später < 60 min → „weniger als eine Stunde“ (E4)
+        const expiresAt = new Date(REFERENCE_NOON.getTime() + 60.5 * 60_000).toISOString();
+        const { fixture, component } = await inviteAtClock(invitation({ expiresAt }));
+        expect(component.validity()!.key).toBe('groups.invitation.validity.hours');
+
+        jasmine.clock().tick(45_000);
+        await component.shareInvitation();
+
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_text',
+          jasmine.objectContaining({ validity: 'groups.invitation.validity.less_than_hour' }));
+        fixture.destroy();
+      });
+
+      it('nach dem Schließen tickt die Uhr nicht mehr (Intervall beendet)', async () => {
+        const { fixture, component } = create();
+        const before = component.now();
+        fixture.destroy();
+        jasmine.clock().tick(3 * INVITATION_TICK_MS);
+        expect(component.now()).toBe(before);
+      });
+    });
+  });
+
   describe('Gruppe verschwindet (Codex F-002)', () => {
-    for (const view of ['list', 'add'] as MembersSheetView[]) {
+    for (const view of ['list', 'add', 'invite'] as MembersSheetView[]) {
       it(`schließt in der Ansicht „${view}“ mit GROUP_GONE_ROLE`, async () => {
         const { fixture, component } = await loaded();
         component.view.set(view);
@@ -601,6 +1428,35 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(add.bottom).toBeLessThanOrEqual(el.querySelector('.member-list')!.getBoundingClientRect().top + 0.5);
     });
 
+    // Codex-Implementierungsreview 2 F-003: Statusfehler als Kachel, Touch-Ziel ≥ 44 px auch bei normaler Schrift
+    it('Statusfehler-Kachel (normale Schrift): mindestens 44 px hoch, innerhalb der Breite, Text und Icon sichtbar', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', de);
+      translate.use('de');
+      const sheet = create();
+      answer(loads.length - 1, wgMembers());
+      await settle();
+      sheet.fixture.detectChanges();
+      invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'error' });
+      await settle();
+      const { fixture, el } = sheet;
+      Object.assign(el.style, { position: 'fixed', bottom: '0', left: '0', width: `${WIDTH}px`, display: 'block' });
+      fixture.detectChanges();
+      await ionicReady(el);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+
+      const tile = el.querySelector('.invitation-status-error')!.getBoundingClientRect();
+      expect(tile.height).toBeGreaterThanOrEqual(44);
+      expect(tile.right).toBeLessThanOrEqual(WIDTH + 0.5);
+      expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+      const label = el.querySelector('.invitation-status-error-text')!.getBoundingClientRect();
+      const icon = el.querySelector('.invitation-status-error ion-icon[slot="end"]')!.getBoundingClientRect();
+      expect(label.width).toBeGreaterThan(0);
+      expect(icon.width).toBeGreaterThan(0);
+      expect(icon.left).toBeGreaterThanOrEqual(label.right - 0.5);
+      expect(icon.right).toBeLessThanOrEqual(WIDTH + 0.5);
+    });
+
     // Abbrechen bei offener Tastatur: Die Liste erscheint sofort, 'keyboardWillHide' entfernt den Offset erst danach.
     // Mit Offset wäre die Liste kurz bis zu 90vh hoch (Flackern über die ganze Seite) – nur die Eingabe nutzt ihn.
     describe('Tastatur-Offset', () => {
@@ -705,6 +1561,124 @@ describe('MembersSheetComponent (DIV-80)', () => {
           }
         });
       }
+
+      // DIV-126 Phase 4 (AK5): Einladung bei 200 % Schrift, mit den echten Texten (es hat die längsten)
+      describe('Einladung (DIV-126)', () => {
+        const active: GroupInvitationDto = { code: 'K7MX-9P4R', createdAt: '2025-06-15T10:00:00Z', expiresAt: '2999-01-01T00:00:00Z' };
+        const answerGet = (inv: GroupInvitationDto | null) => {
+          const call = invitationCalls.filter(c => c.kind === 'get').pop()!;
+          call.resolve({ status: 'ok', invitation: inv });
+        };
+        const useLanguage = (lang: 'de' | 'es') => {
+          const translate = TestBed.inject(TranslateService);
+          translate.setTranslation(lang, lang === 'de' ? de : es);
+          translate.use(lang);
+        };
+        const withinWidth = (el: HTMLElement, selectors: string[]) => {
+          expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+          for (const sel of selectors) {
+            const r = el.querySelector(sel)!.getBoundingClientRect();
+            expect(r.width).withContext(sel).toBeGreaterThan(0);
+            expect(r.left).withContext(sel).toBeGreaterThanOrEqual(-0.5);
+            expect(r.right).withContext(sel).toBeLessThanOrEqual(WIDTH + 0.5);
+          }
+        };
+        async function adminList(inv: GroupInvitationDto | null, name = 'WG') {
+          const sheet = create(WG, name);
+          answer(loads.length - 1, wgMembers());
+          await settle();
+          sheet.fixture.detectChanges();
+          answerGet(inv);
+          await settle();
+          return sheet;
+        }
+        async function invite(inv: GroupInvitationDto | null, name = 'WG') {
+          const sheet = await adminList(inv, name);
+          sheet.component.openInvite();
+          answerGet(inv);
+          await settle();
+          return sheet;
+        }
+
+        for (const lang of ['de', 'es'] as const) {
+          it(`Liste (${lang}): „Personen einladen“, „Mitglied hinzufügen“ und Statuszeile ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await adminList(active);
+            await at200(el, fixture);
+            withinWidth(el, ['.btn-invite', '.btn-add-member', '.invitation-status', '.invitation-status-code']);
+          });
+
+          it(`aktive Einladung (${lang}): Code vollständig, Kopieren ≥ 44 px, Teilen und Deaktivieren innerhalb der Breite`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await invite(active);
+            await at200(el, fixture);
+
+            withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity',
+              '.btn-share-invitation', '.invite-hint', '.btn-revoke-invitation']);
+            const code = el.querySelector('.invite-code') as HTMLElement;
+            expect(code.textContent!.trim()).toBe('K7MX-9P4R');
+            expect(code.scrollWidth).toBeLessThanOrEqual(code.clientWidth);
+            // einzeilig: nicht mitten im Code umgebrochen
+            const codeStyle = getComputedStyle(code);
+            const oneLine = parseFloat(codeStyle.lineHeight) || parseFloat(codeStyle.fontSize) * 1.5;
+            expect(code.getBoundingClientRect().height).toBeLessThanOrEqual(oneLine + 1);
+            const copy = el.querySelector('.btn-copy-code')!.getBoundingClientRect();
+            expect(copy.width).toBeGreaterThanOrEqual(44);
+            expect(copy.height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`Statusfehler (${lang}): Kachel ≥ 44 px, ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const sheet = create();
+            answer(loads.length - 1, wgMembers());
+            await settle();
+            sheet.fixture.detectChanges();
+            invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'error' });
+            await settle();
+            await at200(sheet.el, sheet.fixture);
+            withinWidth(sheet.el, ['.invitation-status-error', '.invitation-status-error-text']);
+            expect(sheet.el.querySelector('.invitation-status-error')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`keine aktive Einladung (${lang}): Einleitung, „Einladung erstellen“ und Hinweis ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, el } = await invite(null);
+            await at200(el, fixture);
+            withinWidth(el, ['.invite-intro', '.btn-create-invitation', '.invite-hint']);
+          });
+        }
+
+        it('Gruppenname mit 200 Zeichen in der Einladungsansicht: Untertitel höchstens zwei Zeilen, Code-Karte sichtbar', async () => {
+          const frame = window.frameElement as HTMLElement | null;
+          const frameHeight = frame?.style.height ?? '';
+          try {
+            if (frame) frame.style.height = '711px'; // 90vh = 640 px
+            useLanguage('de');
+            const longName = 'Wohngemeinschaft '.repeat(12).slice(0, 200);
+            const { fixture, el } = await invite(active, longName);
+            await at200(el, fixture);
+
+            const subtitle = el.querySelector('.sheet-subtitle') as HTMLElement;
+            const lineHeight = parseFloat(getComputedStyle(subtitle).fontSize) * 1.5;
+            expect(subtitle.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+            expect(subtitle.textContent!.trim()).toBe(longName.trim());
+            const body = el.querySelector('.sheet-body')!.getBoundingClientRect();
+            const card = el.querySelector('.invite-code-card')!.getBoundingClientRect();
+            expect(card.top).toBeGreaterThanOrEqual(body.top - 0.5);
+            expect(card.top).toBeLessThan(body.bottom);
+            expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
+            // Rest der Ansicht per Scroll im Body erreichbar, der Kopf bleibt stehen
+            const bodyEl = el.querySelector('.sheet-body') as HTMLElement;
+            bodyEl.scrollTop = bodyEl.scrollHeight;
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const revoke = el.querySelector('.btn-revoke-invitation')!.getBoundingClientRect();
+            expect(revoke.bottom).toBeLessThanOrEqual(el.querySelector('.sheet-body')!.getBoundingClientRect().bottom + 0.5);
+            expect(revoke.top).toBeGreaterThanOrEqual(body.top - 0.5);
+          } finally {
+            if (frame) frame.style.height = frameHeight;
+          }
+        });
+      });
 
       it('„Mitglied hinzufügen“: Feld und beide Buttons erreichbar, kein Überlauf', async () => {
         const { fixture, component, el } = await loaded();

@@ -12,7 +12,7 @@ export interface MembersSheetState {
   groupName: string;
   /** Request läuft (Hinzufügen, Entfernen, Admin wechseln): Sheet ist gegen Schließen gesperrt. */
   saving: WritableSignal<boolean>;
-  /** Interner View-State (FA4): Mitgliederliste oder „Mitglied hinzufügen“ – im selben Sheet, kein zweites. */
+  /** Interner View-State (FA4): Mitgliederliste, „Mitglied hinzufügen“ oder „Personen einladen“ (DIV-126) – im selben Sheet, kein zweites. */
   view: WritableSignal<MembersSheetView>;
 }
 
@@ -24,7 +24,8 @@ let sheetSeq = 0;
  * `canDismiss` in dieser Reihenfolge (Ionic prüft es auch beim programmatischen dismiss(); nie wartend):
  * 1. Gruppe verschwunden (`GROUP_GONE_ROLE`): immer schließen – Vorrang vor Speichern und Ansicht (Codex F-002),
  * 2. während eines Requests: nicht schließen,
- * 3. Ansicht „Mitglied hinzufügen“: Hardware-Back/Backdrop führen zurück zur Liste (außer X = `MEMBERS_SHEET_CLOSE_ROLE`),
+ * 3. Ansicht „Mitglied hinzufügen“ oder „Personen einladen“ (DIV-126): Hardware-Back/Backdrop führen zurück zur Liste
+ *    (außer X = `MEMBERS_SHEET_CLOSE_ROLE`),
  * 4. sonst schließen.
  */
 export function membersSheetModalOptions(state: MembersSheetState): ModalOptions {
@@ -37,7 +38,7 @@ export function membersSheetModalOptions(state: MembersSheetState): ModalOptions
     canDismiss: async (_data?: unknown, role?: string) => {
       if (role === GROUP_GONE_ROLE) return true;
       if (state.saving()) return false;
-      if (state.view() === 'add' && role !== MEMBERS_SHEET_CLOSE_ROLE) {
+      if (state.view() !== 'list' && role !== MEMBERS_SHEET_CLOSE_ROLE) {
         state.view.set('list');
         return false;
       }
