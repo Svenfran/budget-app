@@ -6,7 +6,7 @@ import { User } from './auth/user';
 import { WebSocketService } from './service/websocket.service';
 import { GroupService } from './service/group.service';
 import { Group } from './model/group';
-import { AlertController, isPlatform, LoadingController, ModalController, NavController, Platform } from '@ionic/angular';
+import { AlertController, isPlatform, LoadingController, MenuController, ModalController, NavController, Platform } from '@ionic/angular';
 import { App } from '@capacitor/app';
 import { Keyboard } from '@capacitor/keyboard';
 import { PluginListenerHandle } from '@capacitor/core';
@@ -26,6 +26,9 @@ import { ShoppinglistService } from './domains/shoppinglist/service/shoppinglist
 import { isLongBackground, ResyncThrottle } from './service/resync-throttle';
 import { KeyboardOffset, offsetMinusViewportShift, visibleAreaInsets } from './service/keyboard-offset';
 import { openGroupFormSheet } from './groupoverview/group-form-sheet/group-form-sheet-options';
+import { openGroupJoinSheet } from './components/group-join-sheet/group-join-sheet-options';
+import { groupSelectGuard } from './components/group-select-sheet/group-select-sheet-options';
+import { openAfterMenuClose } from './components/side-menu-action';
 
 @Component({
   selector: 'app-root',
@@ -65,6 +68,7 @@ export class AppComponent implements OnDestroy {
     private loadingCtrl: LoadingController,
     private alertCtrl: AlertController,
     private modalCtrl: ModalController,
+    private menuCtrl: MenuController,
     private platform: Platform,
     private navCtrl: NavController,
     private categoryService: CategoryService,
@@ -95,9 +99,20 @@ export class AppComponent implements OnDestroy {
     return foundGroup?.memberCount! > 0;
   }
 
-  /** Seitenmenü „Gruppe hinzufügen“: dasselbe Bottom Sheet wie in der Gruppenübersicht, mit Währungsauswahl (DIV-77). */
+  /**
+   * Seitenmenü „Gruppe erstellen“: dasselbe Bottom Sheet wie in der Gruppenübersicht, mit Währungsauswahl (DIV-77); erst
+   * nach geschlossenem Menü (DIV-127). Kontext beim Tipp erfassen, vor dem ersten await (openAfterMenuClose).
+   */
   onCreateGroup() {
-    return openGroupFormSheet(this.modalCtrl, { mode: 'create', saving: signal(false) });
+    const isCurrent = groupSelectGuard(this.groupService);
+    return openAfterMenuClose(this.menuCtrl, isCurrent,
+      ctx => openGroupFormSheet(this.modalCtrl, { mode: 'create', saving: signal(false) }, ctx));
+  }
+
+  /** Seitenmenü „Gruppe beitreten“ (DIV-127): Beitritts-Sheet erst nach geschlossenem Menü, Kontext beim Tipp. */
+  onJoinGroup() {
+    const isCurrent = groupSelectGuard(this.groupService);
+    return openAfterMenuClose(this.menuCtrl, isCurrent, ctx => openGroupJoinSheet(this.modalCtrl, ctx, this.translate));
   }
 
   onCreateCategory() {

@@ -32,8 +32,9 @@
         "groups": {
             "header": "GRUPPEN",
             "all": "Meine Gruppen",
-            "edit": "Gruppen bearbeiten",
-            "create": "Gruppe hinzufügen",
+            "edit": "Gruppen verwalten",
+            "create": "Gruppe erstellen",
+            "join": "Gruppe beitreten",
             "no_groups": "Keine Gruppen vorhanden."
         },
         "categories": {
