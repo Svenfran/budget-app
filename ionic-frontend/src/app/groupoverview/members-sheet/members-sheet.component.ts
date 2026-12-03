@@ -103,8 +103,15 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   readonly revokePending = signal(false);
   /** Teilen-Dialog offen: sperrt einen zweiten Tipp auf „Einladung teilen“, nicht das Schließen des Sheets. */
   readonly sharing = signal(false);
-  /** Einladungsaktionen gesperrt (Request läuft oder Widerruf in Bestätigung). */
-  readonly invitationBusy = computed(() => this.saving() || this.revokePending());
+  /**
+   * „Zum Admin machen“/„Mitglied entfernen“ läuft (ab dem Tipp: Saldo-Abfrage, Bestätigung, Request) – wie `revokePending`
+   * gegen einen zweiten Dialog vor oder während der Bestätigung; sperrt nicht das Schließen.
+   */
+  readonly memberActionPending = signal(false);
+  /** Einladungsaktionen gesperrt (Request läuft, Widerruf oder Mitglieder-Aktion in Bestätigung). */
+  readonly invitationBusy = computed(() => this.saving() || this.revokePending() || this.memberActionPending());
+  /** Mitglieder-Aktionen gesperrt: wie `invitationBusy`, so ist nie mehr als ein Bestätigungsdialog offen. */
+  readonly memberActionsBusy = this.invitationBusy;
   readonly invitationExpired = computed(() => {
     const invitation = this.invitation();
     return !!invitation && isInvitationExpired(invitation.expiresAt, this.now());
@@ -248,10 +255,15 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
 
   /** „Zum Admin machen“ (E1): erst nach Bestätigung; der bisherige Admin verliert danach seine Admin-Rechte. */
   async makeAdmin(member: UserDto) {
-    if (this.closed || this.saving()) return;
-    const confirmed = await this.confirm('alerts.group.change_owner', { memberName: this.memberText(member), group: this.groupName });
-    if (!confirmed || this.closed || this.saving()) return;
-    await this.run(() => this.groupService.changeGroupOwner({ newOwner: { id: member.id, userName: member.userName }, groupId: this.groupId }));
+    if (this.closed || this.memberActionsBusy()) return;
+    this.memberActionPending.set(true);
+    try {
+      const confirmed = await this.confirm('alerts.group.change_owner', { memberName: this.memberText(member), group: this.groupName });
+      if (!confirmed || this.closed || this.saving()) return;
+      await this.run(() => this.groupService.changeGroupOwner({ newOwner: { id: member.id, userName: member.userName }, groupId: this.groupId }));
+    } finally {
+      this.memberActionPending.set(false);
+    }
   }
 
   /**
@@ -260,18 +272,23 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
    * zu blockieren. Saldo 0, unbekannt oder nicht ladbar: der bisherige Alert.
    */
   async removeMember(member: UserDto) {
-    if (this.closed || this.saving()) return;
-    const balance = await this.openBalance(member.id);
-    if (this.closed) return;
-    const own = member.id === this.userId();
-    const key = balance === null ? 'alerts.group.remove_member'
-      : own ? 'alerts.group.leave_open_balance' : 'alerts.group.remove_member_open_balance';
-    const params: Record<string, string> = { memberName: this.memberText(member), group: this.groupName };
-    if (balance !== null) params['balance'] = this.currencyPipe.transform(balance, this.currencyCode());
-    const confirmed = await this.confirm(key, params);
-    if (!confirmed || this.closed || this.saving()) return;
-    const ok = await this.run(() => this.groupService.removeMemberFromGroup({ id: this.groupId, name: this.groupName, member }));
-    if (ok && member.id === this.userId()) this.closeWith(MEMBERS_SHEET_LEFT_ROLE);
+    if (this.closed || this.memberActionsBusy()) return;
+    this.memberActionPending.set(true);
+    try {
+      const balance = await this.openBalance(member.id);
+      if (this.closed) return;
+      const own = member.id === this.userId();
+      const key = balance === null ? 'alerts.group.remove_member'
+        : own ? 'alerts.group.leave_open_balance' : 'alerts.group.remove_member_open_balance';
+      const params: Record<string, string> = { memberName: this.memberText(member), group: this.groupName };
+      if (balance !== null) params['balance'] = this.currencyPipe.transform(balance, this.currencyCode());
+      const confirmed = await this.confirm(key, params);
+      if (!confirmed || this.closed || this.saving()) return;
+      const ok = await this.run(() => this.groupService.removeMemberFromGroup({ id: this.groupId, name: this.groupName, member }));
+      if (ok && member.id === this.userId()) this.closeWith(MEMBERS_SHEET_LEFT_ROLE);
+    } finally {
+      this.memberActionPending.set(false);
+    }
   }
 
   /** Button „Mitglied hinzufügen“: wechselt im selben Sheet zur Eingabe (FA4). */

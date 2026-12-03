@@ -58,7 +58,7 @@
             <!-- Admin-Kennzeichnung: kleines, getöntes Label (Text, nicht nur Farbe) statt kräftigem ion-badge -->
             <span *ngIf="isOwner(member)" slot="end" class="admin-badge">{{ 'groups.members_sheet.admin_badge' | translate }}</span>
             <ion-button *ngIf="hasActions(member)" slot="end" fill="clear" color="medium" class="member-menu-button"
-                        (click)="openMemberMenu($event, member)" [disabled]="saving()"
+                        (click)="openMemberMenu($event, member)" [disabled]="memberActionsBusy()"
                         [attr.aria-label]="'groups.members_sheet.member_actions' | translate: { memberName: memberText(member) }">
               <ion-icon name="ellipsis-vertical" slot="icon-only"></ion-icon>
             </ion-button>

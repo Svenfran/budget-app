@@ -332,6 +332,120 @@ describe('MembersSheetComponent (DIV-80)', () => {
     });
   });
 
+  // DIV-126 Zusatzphase: Sperre ab dem Tipp wie beim Deaktivieren der Einladung (revokePending)
+  describe('Doppeltipp-Schutz „Zum Admin machen“ / „Mitglied entfernen“', () => {
+    /** Alert, dessen Erstellung und Schließen der Test steuert. */
+    function controlledAlert() {
+      let created!: (alert: unknown) => void;
+      let dismissed!: (value: { role: string }) => void;
+      const alert = {
+        present: jasmine.createSpy('present').and.resolveTo(),
+        remove: jasmine.createSpy('remove'),
+        dismiss: jasmine.createSpy('dismiss').and.callFake(async () => { dismissed({ role: 'backdrop' }); return true; }),
+        onDidDismiss: () => new Promise<{ role: string }>(resolve => dismissed = resolve),
+      };
+      alertCreate.and.returnValue(new Promise(resolve => created = resolve));
+      return { create: () => created(alert), close: (role: string) => dismissed({ role }) };
+    }
+
+    it('„Zum Admin machen“: zweiter Tipp während Alert-Erstellung, offenem Alert und Request → ein Alert, ein Request', async () => {
+      let done!: (ok: boolean) => void;
+      changeGroupOwner.and.returnValue(new Promise(resolve => done = resolve));
+      const { component } = await loaded();
+      const dialog = controlledAlert();
+
+      const first = component.makeAdmin(ben);
+      expect(component.memberActionPending()).toBeTrue();
+      await component.makeAdmin(cleo);
+      dialog.create();
+      await settle();
+      await component.makeAdmin(cleo);
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+
+      dialog.close('confirm');
+      await settle();
+      await component.makeAdmin(cleo);
+      done(true);
+      await first;
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(changeGroupOwner).toHaveBeenCalledOnceWith({ newOwner: { id: ben.id, userName: ben.userName }, groupId: WG });
+      expect(component.memberActionPending()).toBeFalse();
+    });
+
+    it('„Mitglied entfernen“: zweiter Tipp nach der Saldo-Abfrage, während der Alert noch erzeugt wird → ein Alert, ein Request', async () => {
+      const { component } = await loaded();
+      const dialog = controlledAlert();
+
+      const first = component.removeMember(cleo);
+      await settle(); // Saldo geladen, `saving` wieder false, Alert in Erstellung
+      expect(component.saving()).toBeFalse();
+      await component.removeMember(ben);
+      dialog.create();
+      await settle();
+      await component.removeMember(ben);
+      dialog.close('confirm');
+      await first;
+
+      expect(loadUserBalances).toHaveBeenCalledTimes(1);
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(removeMemberFromGroup).toHaveBeenCalledTimes(1);
+      expect(removeMemberFromGroup.calls.mostRecent().args[0].member).toEqual(cleo);
+    });
+
+    it('während der Bestätigung: ⋮ und Einladungsaktionen gesperrt, kein zweiter Dialog; Schließen bleibt möglich', async () => {
+      const { fixture, component, el } = await loaded();
+      invitationCalls.filter(c => c.kind === 'get').pop()!.resolve({ status: 'ok', invitation: null });
+      await settle();
+      const dialog = controlledAlert();
+
+      const pending = component.makeAdmin(ben);
+      fixture.detectChanges();
+      expect((el.querySelector('.member-menu-button') as HTMLIonButtonElement).disabled).toBeTrue();
+      expect((el.querySelector('.btn-invite') as HTMLIonButtonElement).disabled).toBeTrue();
+      expect((el.querySelector('.btn-close') as HTMLIonButtonElement).disabled).toBeFalse();
+      await component.revokeInvitation();
+      await component.removeMember(cleo);
+      expect(loadUserBalances).not.toHaveBeenCalled();
+
+      dialog.create();
+      await settle();
+      dialog.close('cancel');
+      await pending;
+      fixture.detectChanges();
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(changeGroupOwner).not.toHaveBeenCalled();
+      expect(component.memberActionPending()).toBeFalse();
+      expect((el.querySelector('.member-menu-button') as HTMLIonButtonElement).disabled).toBeFalse();
+    });
+
+    it('während „Einladung deaktivieren“ bestätigt wird: keine Mitglieder-Aktion', async () => {
+      const { component } = await loaded();
+      component.revokePending.set(true);
+
+      await component.makeAdmin(ben);
+      await component.removeMember(cleo);
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(loadUserBalances).not.toHaveBeenCalled();
+    });
+
+    it('Abbruch bzw. Fehler geben die Sperre frei', async () => {
+      const { component } = await loaded();
+      alertRole = 'cancel';
+      await component.removeMember(cleo);
+      expect(component.memberActionPending()).toBeFalse();
+
+      alertRole = 'confirm';
+      changeGroupOwner.and.rejectWith(new Error('boom'));
+      spyOn(console, 'error');
+      await component.makeAdmin(ben);
+      expect(component.memberActionPending()).toBeFalse();
+      expect(component.saving()).toBeFalse();
+    });
+  });
+
   describe('Warnung bei offenem Saldo (DIV-109, AK5)', () => {
     const saldo = (userId: number, diff: number) => ({ userId, userName: 'x', sum: 0, diff });
     const betrag = (diff: number) =>
