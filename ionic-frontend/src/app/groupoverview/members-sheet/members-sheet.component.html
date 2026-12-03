@@ -137,13 +137,23 @@
         <ng-container *ngIf="activeInvitation() as active">
           <p class="invite-intro">{{ 'groups.invitation.intro_active' | translate }}</p>
           <div class="invite-code-card">
-            <span class="invite-code-label">{{ 'groups.invitation.code_label' | translate }}</span>
-            <span class="invite-code">{{ active.code }}</span>
+            <div class="invite-code-text">
+              <span class="invite-code-label">{{ 'groups.invitation.code_label' | translate }}</span>
+              <span class="invite-code">{{ active.code }}</span>
+            </div>
+            <ion-button fill="clear" color="medium" class="btn-copy-code" (click)="copyCode()"
+                        [attr.aria-label]="'groups.invitation.btn_copy' | translate">
+              <ion-icon name="copy-outline" slot="icon-only"></ion-icon>
+            </ion-button>
           </div>
           <p class="invite-validity" *ngIf="validity() as v">
             <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
             <span>{{ v.key | translate: v.params }}</span>
           </p>
+          <ion-button expand="block" class="btn-share-invitation" (click)="shareInvitation()" [disabled]="sharing()">
+            <ion-icon name="share-social-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.btn_share' | translate }}
+          </ion-button>
         </ng-container>
 
         <!-- Abgelaufen, während das Sheet offen war: ersetzen -->

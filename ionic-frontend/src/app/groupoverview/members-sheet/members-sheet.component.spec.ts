@@ -20,6 +20,7 @@ import { OverviewService } from 'src/app/domains/overview/service/overview.servi
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService, InvitationRequestOptions } from 'src/app/service/group-invitation.service';
+import { ShareService } from 'src/app/service/share.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 
 /** Offener Request an den GroupInvitationService-Fake (DIV-126). */
@@ -47,6 +48,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
   let sessionNo: number;
   /** Offene Requests an den GroupInvitationService-Fake (DIV-126), Antwort per `reply`. */
   let invitationCalls: InvitationCall[];
+  let shareService: jasmine.SpyObj<ShareService>;
 
   const MODAL_ID = 'members-sheet-3';
   const anna = aLoggedInUser({ name: 'Anna' });
@@ -111,6 +113,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
     alerts = alertServiceSpy();
     sessionNo = 1;
     invitationCalls = [];
+    shareService = jasmine.createSpyObj<ShareService>('ShareService', ['copy', 'share']);
+    shareService.copy.and.resolveTo(true);
+    shareService.share.and.resolveTo('shared');
     const invitationRequest = (kind: InvitationCall['kind']) =>
       (groupId: number, options: InvitationRequestOptions = {}) =>
         new Promise(resolve => invitationCalls.push({ kind, groupId, options, resolve }));
@@ -126,6 +131,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         { provide: AuthService, useValue: auth },
         { provide: OverviewService, useValue: { loadUserBalances } },
         { provide: AlertService, useValue: alerts },
+        { provide: ShareService, useValue: shareService },
         {
           provide: GroupInvitationService, useValue: {
             getActiveInvitation: jasmine.createSpy('getActiveInvitation').and.callFake(invitationRequest('get')),
@@ -690,6 +696,111 @@ describe('MembersSheetComponent (DIV-80)', () => {
         (el.querySelector('.btn-retry-invite') as HTMLElement).click();
         await reply(last('get'), ok(null), fixture);
         expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+      });
+    });
+
+    describe('Kopieren und Teilen (AK2, AK6)', () => {
+      it('Kopieren: nur der Code in die Zwischenablage, Toast „Code kopiert“; Fehler → copy_error', async () => {
+        const { el } = await inviteView(invitation());
+        const button = el.querySelector('.btn-copy-code') as HTMLElement;
+        // Ionic überträgt aria-label vom Host auf den inneren nativen Button
+        const label = button.getAttribute('aria-label') ?? button.shadowRoot?.querySelector('button')?.getAttribute('aria-label');
+        expect(label).toBe('groups.invitation.btn_copy');
+
+        button.click();
+        await settle();
+        expect(shareService.copy).toHaveBeenCalledOnceWith('K7MX-9P4R');
+        expect(toastKeys()).toEqual(['groups.invitation.copied']);
+
+        shareService.copy.and.resolveTo(false);
+        button.click();
+        await settle();
+        expect(toastKeys()).toEqual(['groups.invitation.copied', 'groups.invitation.copy_error']);
+      });
+
+      it('Teilen: Titel und Text mit Gruppe, Code und Restgültigkeit (E6), kein Link; Fallback = nur der Code', async () => {
+        const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        const { el } = await inviteView(invitation());
+
+        (el.querySelector('.btn-share-invitation') as HTMLElement).click();
+        await settle();
+
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_title', { group: 'WG' });
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_text',
+          { group: 'WG', code: 'K7MX-9P4R', validity: 'groups.invitation.validity.days' });
+        expect(translate).toHaveBeenCalledWith('groups.invitation.validity.days', jasmine.objectContaining({ count: jasmine.any(Number) }));
+        const request = shareService.share.calls.mostRecent().args[0];
+        expect(request).toEqual({
+          title: 'groups.invitation.share_title', text: 'groups.invitation.share_text',
+          dialogTitle: 'groups.invitation.share_dialog_title', fallbackCopyText: 'K7MX-9P4R',
+        });
+        expect(JSON.stringify(request)).not.toContain('http');
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('Ergebnisse: abgebrochen → kein Toast, kopiert (kein Teilen möglich) → „Code kopiert“, Fehler → share_error', async () => {
+        const { component } = await inviteView(invitation());
+
+        shareService.share.and.resolveTo('cancelled');
+        await component.shareInvitation();
+        expect(toastKeys()).toEqual([]);
+
+        shareService.share.and.resolveTo('copied');
+        await component.shareInvitation();
+        shareService.share.and.resolveTo('error');
+        await component.shareInvitation();
+        expect(toastKeys()).toEqual(['groups.invitation.copied', 'groups.invitation.share_error']);
+      });
+
+      it('zweiter Tipp, während der Teilen-Dialog offen ist: kein zweiter Aufruf; das Sheet bleibt schließbar', async () => {
+        let done!: (outcome: 'shared') => void;
+        shareService.share.and.returnValue(new Promise(resolve => done = resolve));
+        const { fixture, component, el } = await inviteView(invitation());
+
+        const first = component.shareInvitation();
+        await component.shareInvitation();
+        fixture.detectChanges();
+        expect(shareService.share).toHaveBeenCalledTimes(1);
+        expect((el.querySelector('.btn-share-invitation') as HTMLIonButtonElement).disabled).toBeTrue();
+        expect(component.saving()).toBeFalse();
+
+        done('shared');
+        await first;
+        expect(component.sharing()).toBeFalse();
+      });
+
+      it('Ergebnis erst nach Schließen oder Sitzungswechsel: kein Toast (Codex-Review 2, optional)', async () => {
+        let shared!: (outcome: 'copied' | 'error') => void;
+        let copied!: (ok: boolean) => void;
+
+        const a = await inviteView(invitation());
+        shareService.share.and.returnValue(new Promise(resolve => shared = resolve));
+        const sharing = a.component.shareInvitation();
+        a.fixture.destroy();
+        shared('copied');
+        await sharing;
+
+        const b = await inviteView(invitation());
+        shareService.share.and.returnValue(new Promise(resolve => shared = resolve));
+        const sharing2 = b.component.shareInvitation();
+        sessionNo++;
+        shared('error');
+        await sharing2;
+
+        const c = await inviteView(invitation());
+        shareService.copy.and.returnValue(new Promise(resolve => copied = resolve));
+        const copying = c.component.copyCode();
+        c.fixture.destroy();
+        copied(false);
+        await copying;
+
+        expect(toastKeys()).toEqual([]);
+      });
+
+      it('abgelaufene Einladung: weder Kopieren noch Teilen', async () => {
+        const { el } = await inviteView(invitation({ expiresAt: '2000-01-01T00:00:00Z' }));
+        expect(el.querySelector('.btn-copy-code')).toBeNull();
+        expect(el.querySelector('.btn-share-invitation')).toBeNull();
       });
     });
 

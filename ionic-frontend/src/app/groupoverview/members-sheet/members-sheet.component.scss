@@ -97,7 +97,7 @@
 }
 
 .invitation-status {
-  --background: var(--ion-color-step-50, var(--ion-color-light));
+  --background: var(--ion-color-step-75, var(--ion-color-light));
   --border-radius: 10px;
   --padding-start: 12px;
 
@@ -144,11 +144,27 @@
 // Code-Karte: Code groß, nie gekürzt; nur Theme-Variablen (Dark/Light)
 .invite-code-card {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 14px 16px;
   border-radius: 10px;
-  background: var(--ion-color-step-50, var(--ion-color-light));
+  background: var(--ion-color-step-75, var(--ion-color-light));
+
+  .invite-code-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  // Kopieren: Touch-Fläche mindestens 44 px
+  .btn-copy-code {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+  }
 
   .invite-code-label {
     color: var(--ion-color-medium);
@@ -179,6 +195,7 @@
 
 .btn-create-invitation,
 .btn-revoke-invitation,
+.btn-share-invitation,
 .btn-retry-invite {
   white-space: normal;
 }
@@ -262,7 +279,7 @@
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--ion-color-step-50, var(--ion-color-light));
+  background: var(--ion-color-step-75, var(--ion-color-light));
   color: var(--ion-color-medium);
   font-size: 0.9em;
 

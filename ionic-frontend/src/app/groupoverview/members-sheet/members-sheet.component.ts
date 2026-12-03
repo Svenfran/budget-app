@@ -16,6 +16,7 @@ import { DEFAULT_CURRENCY } from 'src/app/constants/currency';
 import { labelText, MemberLabel, memberLabels } from 'src/app/service/member-label';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService } from 'src/app/service/group-invitation.service';
+import { ShareService } from 'src/app/service/share.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
@@ -100,6 +101,8 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   readonly now = signal(new Date());
   /** Widerruf läuft (ab dem Tipp, auch während der Bestätigung): sperrt Einladungsaktionen, nicht das Schließen. */
   readonly revokePending = signal(false);
+  /** Teilen-Dialog offen: sperrt einen zweiten Tipp auf „Einladung teilen“, nicht das Schließen des Sheets. */
+  readonly sharing = signal(false);
   /** Einladungsaktionen gesperrt (Request läuft oder Widerruf in Bestätigung). */
   readonly invitationBusy = computed(() => this.saving() || this.revokePending());
   readonly invitationExpired = computed(() => {
@@ -149,6 +152,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     private overviewService: OverviewService,
     private invitationService: GroupInvitationService,
     private alertService: AlertService,
+    private shareService: ShareService,
   ) {
     // Gruppe für den Nutzer verschwunden (Löschung, eigene Entfernung – auch per Live-Event): Sheet schließen
     effect(() => {
@@ -402,6 +406,48 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       }
     } finally {
       this.revokePending.set(false);
+    }
+  }
+
+  /**
+   * Kopiert nur den Code (Anzeigeformat `XXXX-XXXX`). Lokale Aktion ohne Request; der Toast erscheint nur, wenn Sheet und
+   * Sitzung noch dieselben sind (Codex-Review 2, optional).
+   */
+  async copyCode() {
+    const active = this.activeInvitation();
+    if (this.closed || !active) return;
+    const sameSession = this.groupService.sessionGuard();
+    const copied = await this.shareService.copy(active.code);
+    if (this.closed || !sameSession()) return;
+    this.showToast(copied ? 'groups.invitation.copied' : 'groups.invitation.copy_error');
+  }
+
+  /**
+   * Natives Teilen (E6): Text mit Gruppenname, Code und Restgültigkeit, ohne Link (AK6). Ohne Teilen-Möglichkeit kopiert
+   * der ShareService nur den Code; ein Abbruch bleibt still. Toasts nur bei unverändertem Kontext.
+   */
+  async shareInvitation() {
+    const active = this.activeInvitation();
+    const validity = this.validity();
+    if (this.closed || this.sharing() || !active || !validity) return;
+    const sameSession = this.groupService.sessionGuard();
+    this.sharing.set(true);
+    try {
+      const outcome = await this.shareService.share({
+        title: this.translate.instant('groups.invitation.share_title', { group: this.groupName }),
+        text: this.translate.instant('groups.invitation.share_text', {
+          group: this.groupName,
+          code: active.code,
+          validity: this.translate.instant(validity.key, validity.params),
+        }),
+        dialogTitle: this.translate.instant('groups.invitation.share_dialog_title'),
+        fallbackCopyText: active.code,
+      });
+      if (this.closed || !sameSession()) return;
+      if (outcome === 'copied') this.showToast('groups.invitation.copied');
+      else if (outcome === 'error') this.showToast('groups.invitation.share_error');
+    } finally {
+      this.sharing.set(false);
     }
   }
 
