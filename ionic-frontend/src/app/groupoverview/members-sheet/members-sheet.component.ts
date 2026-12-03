@@ -168,12 +168,16 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       this.closeWith(GROUP_GONE_ROLE);
     });
     // Einladungsstatus (DIV-126): laden, sobald der Nutzer als Admin feststeht; bei Admin-Verlust (z. B. Live-Event
-    // `change-owner`) verwerfen und zur Liste zurück – Nicht-Admins senden keinen Request.
+    // `change-owner`) verwerfen und zur Liste zurück – Nicht-Admins senden keinen Request. Läuft gerade eine Aktion,
+    // wird der Abruf nach deren Ende nachgeholt (Codex-Implementierungsreview F-002: Rolle verloren und zurückerhalten,
+    // während ein Request lief) – der Effect beobachtet dafür auch `invitationBusy`.
     effect(() => {
       const admin = this.isAdmin();
+      const busy = this.invitationBusy();
       untracked(() => {
         if (this.closed) return;
         if (admin && !this.invitationStarted) {
+          if (busy) return;
           this.invitationStarted = true;
           this.loadInvitation();
         } else if (!admin && this.invitationStarted) {
@@ -361,8 +365,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     const result = await this.invitationService.getActiveInvitation(this.groupId, { isCurrent });
     if (result.status === 'stale' || !isCurrent()) return;
     if (result.status === 'ok') {
-      this.invitation.set(result.invitation);
-      this.invitationState.set('loaded');
+      this.applyInvitation(result.invitation);
     } else if (this.invitationState() !== 'loaded') {
       this.invitationState.set('error');
     }
@@ -379,8 +382,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       const result = await this.invitationService.createInvitation(this.groupId, { isCurrent });
       if (result.status === 'stale' || !isCurrent()) return;
       if (result.status === 'ok') {
-        this.invitation.set(result.invitation);
-        this.invitationState.set('loaded');
+        this.applyInvitation(result.invitation);
       } else {
         this.settleAfterFailedMutation();
         this.showToast('groups.invitation.create_error');
@@ -444,6 +446,9 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
    * der ShareService nur den Code; ein Abbruch bleibt still. Toasts nur bei unverändertem Kontext.
    */
   async shareInvitation() {
+    if (this.closed || this.sharing()) return;
+    // Restgültigkeit zum Zeitpunkt des Teilens, nicht des letzten Minuten-Ticks (Codex-Implementierungsreview F-001)
+    this.now.set(new Date());
     const active = this.activeInvitation();
     const validity = this.validity();
     if (this.closed || this.sharing() || !active || !validity) return;
@@ -466,6 +471,17 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     } finally {
       this.sharing.set(false);
     }
+  }
+
+  /**
+   * Bestätigten Einladungsstand übernehmen. `now` wird mitgesetzt (Codex-Implementierungsreview F-001): sonst rechnet die
+   * Restgültigkeit bis zum nächsten Tick mit einem älteren „jetzt“, und eine frisch erstellte 7-Tage-Einladung erscheint
+   * aufgerundet als „Noch 8 Tage gültig“.
+   */
+  private applyInvitation(invitation: GroupInvitationDto | null) {
+    this.now.set(new Date());
+    this.invitation.set(invitation);
+    this.invitationState.set('loaded');
   }
 
   /** Gehört ein Einladungsergebnis noch zu diesem Sheet, dieser Sitzung, der Admin-Rolle und dem neuesten Request? */

@@ -991,6 +991,27 @@ describe('MembersSheetComponent (DIV-80)', () => {
       const ownerBen = () =>
         wgMembers({ ownerId: ben.id, ownerName: 'Ben', members: [{ id: anna.id, userName: 'Anna' }, cleo] });
 
+      // Codex-Implementierungsreview F-002: Der Abruf darf nicht als gestartet gelten, solange die Sperre ihn verhindert
+      it('Rolle verloren und zurückerhalten, während ein POST läuft: Status wird nach dem Request geladen', async () => {
+        const { fixture, component } = await inviteView(null);
+        component.createInvitation();
+        const post = last('create');
+        groupMembers.set(ownerBen());
+        fixture.detectChanges();
+        groupMembers.set(wgMembers());
+        fixture.detectChanges();
+        const gets = calls('get').length;
+        expect(component.saving()).toBeTrue();
+
+        await reply(post, ok(invitation()), fixture); // veraltet: Generation ist seit dem Rollenverlust weiter
+        fixture.detectChanges();
+
+        expect(calls('get').length).toBe(gets + 1);
+        await reply(last('get'), ok(invitation()), fixture);
+        expect(component.invitationState()).toBe('loaded');
+        expect(component.invitation()?.code).toBe('K7MX-9P4R');
+      });
+
       it('Rollenverlust (Live-Event): zurück zur Liste, Status verworfen, keine Einladungsaktionen mehr', async () => {
         const { fixture, component, el } = await inviteView(invitation());
 
@@ -1206,6 +1227,53 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await flushMicrotasks();
         fixture.detectChanges();
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        fixture.destroy();
+      });
+
+      /** Admin-Sheet in der Einladungsansicht, Status-GETs mit `status` beantwortet (Uhr installiert). */
+      async function inviteAtClock(status: GroupInvitationDto | null) {
+        const sheet = create();
+        answer(0, wgMembers());
+        await flushMicrotasks();
+        sheet.fixture.detectChanges();
+        last('get').resolve(ok(status));
+        await flushMicrotasks();
+        sheet.component.openInvite();
+        last('get').resolve(ok(status));
+        await flushMicrotasks();
+        sheet.fixture.detectChanges();
+        return sheet;
+      }
+
+      // Codex-Implementierungsreview F-001: `now` stammt sonst vom Öffnen bzw. letzten Tick
+      it('Einladung Sekunden nach dem Öffnen erstellt: „Noch 7 Tage“, nicht aufgerundet 8', async () => {
+        const { fixture, component } = await inviteAtClock(null);
+        jasmine.clock().tick(10_000);
+        component.createInvitation();
+        jasmine.clock().tick(500); // Server erzeugt die Einladung nach dem Tipp
+        const createdAt = Date.now();
+        last('create').resolve(ok(invitation({
+          createdAt: new Date(createdAt).toISOString(), expiresAt: new Date(createdAt + 7 * 24 * 60 * 60_000).toISOString(),
+        })));
+        await flushMicrotasks();
+        fixture.detectChanges();
+
+        expect(component.validity()).toEqual({ key: 'groups.invitation.validity.days', params: { count: 7 } });
+        fixture.destroy();
+      });
+
+      it('Teilen zwischen zwei Ticks: Restgültigkeit zum Zeitpunkt des Teilens', async () => {
+        const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        // 60,5 min ab jetzt: beim Laden „2 Stunden“ (aufgerundet); 45 s später < 60 min → „weniger als eine Stunde“ (E4)
+        const expiresAt = new Date(REFERENCE_NOON.getTime() + 60.5 * 60_000).toISOString();
+        const { fixture, component } = await inviteAtClock(invitation({ expiresAt }));
+        expect(component.validity()!.key).toBe('groups.invitation.validity.hours');
+
+        jasmine.clock().tick(45_000);
+        await component.shareInvitation();
+
+        expect(translate).toHaveBeenCalledWith('groups.invitation.share_text',
+          jasmine.objectContaining({ validity: 'groups.invitation.validity.less_than_hour' }));
         fixture.destroy();
       });
 
