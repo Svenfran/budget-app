@@ -180,7 +180,10 @@ ion-modal.date-picker-modal ion-datetime {
   font-size: 0.875rem;
   font-weight: 600;
 
-  ion-icon {
+  // Gruppen-Icon vor dem Namen (DIV-127) und Chevron danach: eigene Klassen, beide schrumpfen nie – nur der Name wird
+  // per Ellipsis gekürzt
+  .page-title__group-icon,
+  .page-title__chevron {
     flex-shrink: 0;
     color: var(--ion-color-primary);
     font-size: 1em;

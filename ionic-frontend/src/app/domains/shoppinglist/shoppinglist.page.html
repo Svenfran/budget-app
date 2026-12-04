@@ -9,8 +9,9 @@
           [attr.aria-label]="('domains.shoppinglists.title' | translate) + ', ' + ('global.change_group' | translate: { name: activeGroup.name })">
         <span class="page-title__text">{{ 'domains.shoppinglists.title' | translate }}</span>
         <span class="page-title__group group-name">
+          <ion-icon class="page-title__group-icon" [name]="activeGroupIcon()" aria-hidden="true"></ion-icon>
           <span class="page-title__group-name">{{ activeGroup.name }}</span>
-          <ion-icon name="chevron-down-outline" aria-hidden="true"></ion-icon>
+          <ion-icon class="page-title__chevron" name="chevron-down-outline" aria-hidden="true"></ion-icon>
         </span>
       </button>
     </ion-title>

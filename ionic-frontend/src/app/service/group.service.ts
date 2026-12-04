@@ -22,6 +22,7 @@ import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
+import { groupIcon } from '../components/group-select-sheet/group-select-items';
 
 @Injectable({
   providedIn: 'root'
@@ -49,6 +50,9 @@ export class GroupService {
    * Gruppe ohne Währung; der nächste Abgleich mit der Seitenleiste ersetzt sie.
    */
   public activeCurrency = computed(() => this.activeGroup().currencyCode ?? DEFAULT_CURRENCY);
+  /** Icon der aktiven Gruppe für den Header-Chip (DIV-127), gleiche Regel wie Auswahl-Sheet und Seitenmenü. */
+  public activeGroupIcon = computed(() =>
+    groupIcon(this.groupOverviewList().find(group => group.id === this.activeGroupId())?.memberCount));
   public groupMembershipHistory: WritableSignal<Zeitraum[]> = signal<Zeitraum[]>([]);
   public groupMembers: WritableSignal<GroupMembers> = signal<GroupMembers>(Init.DEFAULT_GROUP_MEMBERS);
   public groupMembersWithOwner = computed(() => [{id: this.groupMembers().ownerId, userName: this.groupMembers().ownerName }, ...this.groupMembers().members]);

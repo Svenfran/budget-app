@@ -45,6 +45,8 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   /** Gerade gesendeter Eintrag je Liste: dieselbe Eingabe wird bis zur Antwort nicht erneut gesendet (DIV-84). */
   private pendingItemInputs: { [listId: number]: Set<string> } = {};
   public activeGroup = this.groupService.activeGroup();
+  /** Gruppen-Icon im Header-Chip (DIV-127). */
+  public activeGroupIcon = this.groupService.activeGroupIcon;
   /** Drag & Drop startet nach Antippen und kurzem Halten (DIV-1, E1); Wert am Gerät abgestimmt (Phase 4a). */
   public dragStartDelay = { touch: 300, mouse: 0 };
   /** Ende des letzten Drags: ein direkt folgender Click gehört zur Geste und wird ignoriert. */

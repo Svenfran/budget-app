@@ -34,6 +34,8 @@ export interface PeriodRange {
 export class OverviewPage implements OnInit {
 
   public activeGroup = this.groupService.activeGroup();
+  /** Gruppen-Icon im Header-Chip (DIV-127). */
+  public activeGroupIcon = this.groupService.activeGroupIcon;
   /** Währung aller Beträge der Übersicht (DIV-77) */
   public currency = this.groupService.activeCurrency;
   // Monthly

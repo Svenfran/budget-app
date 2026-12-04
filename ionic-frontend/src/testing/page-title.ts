@@ -27,10 +27,12 @@ export function pageTitleButton(root: HTMLElement): HTMLButtonElement {
 
 /**
  * Aufbau und Zugänglichkeit: echter Button, Titel, voller Gruppenname im DOM (Kürzung nur per CSS), exaktes
- * `aria-label` (Seite + Wechselhinweis), `aria-haspopup`, dekorativer Chevron.
+ * `aria-label` (Seite + Wechselhinweis), `aria-haspopup`, dekoratives Gruppen-Icon (DIV-127; `groupIcon` optional, sonst
+ * nur dekorativ geprüft) und dekorativer Chevron – beide über eigene Klassen, nicht über die Reihenfolge.
  */
 export function expectPageTitleButton(
-  root: HTMLElement, expected: { title: string; groupName: string; ariaLabel: string },
+  root: HTMLElement,
+  expected: { title: string; groupName: string; ariaLabel: string; groupIcon?: 'people-outline' | 'person-outline' },
 ): void {
   const button = pageTitleButton(root);
   expect(button).withContext('Titel-Button').toBeTruthy();
@@ -39,7 +41,11 @@ export function expectPageTitleButton(
   expect(button.querySelector('.page-title__group-name')!.textContent!.trim()).toBe(expected.groupName);
   expect(button.getAttribute('aria-haspopup')).toBe('dialog');
   expect(button.getAttribute('aria-label')).toBe(expected.ariaLabel);
-  const chevron = button.querySelector('.page-title__group ion-icon')!;
+  const icon = button.querySelector('.page-title__group .page-title__group-icon') as HTMLIonIconElement | null;
+  expect(icon).withContext('Gruppen-Icon').toBeTruthy();
+  if (expected.groupIcon) expect(icon!.name).withContext('Gruppen-Icon').toBe(expected.groupIcon);
+  expect(icon!.getAttribute('aria-hidden')).toBe('true');
+  const chevron = button.querySelector('.page-title__group .page-title__chevron')!;
   expect(chevron.getAttribute('name')).toBe('chevron-down-outline');
   expect(chevron.getAttribute('aria-hidden')).toBe('true');
 }
@@ -113,8 +119,8 @@ export function expectPageTitleLayout(root: HTMLElement, expected: { actions: nu
 }
 
 /**
- * Langer Gruppenname: per CSS-Ellipsis gekürzt (Überlauf und berechnete Styles), im DOM vollständig; der Chevron
- * bleibt neben dem gekürzten Namen sichtbar.
+ * Langer Gruppenname: per CSS-Ellipsis gekürzt (Überlauf und berechnete Styles), im DOM vollständig; Gruppen-Icon und
+ * Chevron bleiben neben dem gekürzten Namen sichtbar und in der Button-Box, Reihenfolge Icon → Name → Chevron.
  */
 export function expectGroupNameEllipsis(root: HTMLElement, groupName: string): void {
   const button = pageTitleButton(root);
@@ -125,7 +131,14 @@ export function expectGroupNameEllipsis(root: HTMLElement, groupName: string): v
   expect(style.textOverflow).toBe('ellipsis');
   expect(style.overflow).toBe('hidden');
   expect(style.whiteSpace).toBe('nowrap');
-  const chevron = button.querySelector('.page-title__group ion-icon')!.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  const icon = button.querySelector('.page-title__group-icon')!.getBoundingClientRect();
+  const chevron = button.querySelector('.page-title__chevron')!.getBoundingClientRect();
+  const nameBox = name.getBoundingClientRect();
+  expect(icon.width).withContext('Gruppen-Icon sichtbar').toBeGreaterThan(0);
+  expect(icon.left).withContext('Gruppen-Icon in der Button-Box').toBeGreaterThanOrEqual(box.left);
   expect(chevron.width).withContext('Chevron sichtbar').toBeGreaterThan(0);
-  expect(chevron.right).withContext('Chevron in der Button-Box').toBeLessThanOrEqual(button.getBoundingClientRect().right);
+  expect(chevron.right).withContext('Chevron in der Button-Box').toBeLessThanOrEqual(box.right);
+  expect(icon.right).withContext('Icon vor dem Namen').toBeLessThanOrEqual(nameBox.left + 0.5);
+  expect(nameBox.right).withContext('Chevron nach dem Namen').toBeLessThanOrEqual(chevron.left + 0.5);
 }

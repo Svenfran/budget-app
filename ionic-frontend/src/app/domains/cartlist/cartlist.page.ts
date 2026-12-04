@@ -42,6 +42,8 @@ export class CartlistPage implements OnInit {
   public cartList = this.cartService.cartList;
   public initCartList = this.cartService.initCartList;
   public activeGroup = this.groupService.activeGroup();
+  /** Gruppen-Icon im Header-Chip (DIV-127). */
+  public activeGroupIcon = this.groupService.activeGroupIcon;
   /** Währung aller Beträge der Liste (DIV-77) */
   public currency = this.groupService.activeCurrency;
   public filterTerm = signal<string>('');

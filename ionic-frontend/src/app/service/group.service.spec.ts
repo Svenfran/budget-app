@@ -469,6 +469,22 @@ describe('GroupService', () => {
     });
   });
 
+  describe('activeGroupIcon (DIV-127)', () => {
+    it('folgt Mitgliederzahl der Übersicht und aktiver Gruppe; ohne Übersichtseintrag person-outline', () => {
+      service.setActiveGroup(aGroup({ id: 1, name: 'WG' }));
+      expect(service.activeGroupIcon()).withContext('Übersicht leer').toBe('person-outline');
+
+      service.groupOverviewList.set([aGroupOverview({ id: 1, memberCount: 2 }), aGroupOverview({ id: 2, memberCount: 0 })]);
+      expect(service.activeGroupIcon()).toBe('people-outline');
+
+      service.setActiveGroup(aGroup({ id: 2, name: 'Allein' }));
+      expect(service.activeGroupIcon()).withContext('Gruppenwechsel').toBe('person-outline');
+
+      service.groupOverviewList.set([aGroupOverview({ id: 2, memberCount: 1 })]);
+      expect(service.activeGroupIcon()).withContext('Mitglied beigetreten').toBe('people-outline');
+    });
+  });
+
   describe('addJoinedGroup (DIV-127)', () => {
     const overviewUrl = `${api}/overview`;
     const sideNavUrl = `${api}/sidenav`;

@@ -29,6 +29,7 @@ import { openGroupFormSheet } from './groupoverview/group-form-sheet/group-form-
 import { openGroupJoinSheet } from './components/group-join-sheet/group-join-sheet-options';
 import { groupSelectGuard } from './components/group-select-sheet/group-select-sheet-options';
 import { openAfterMenuClose } from './components/side-menu-action';
+import { groupIcon, GroupIcon } from './components/group-select-sheet/group-select-items';
 
 @Component({
   selector: 'app-root',
@@ -94,9 +95,9 @@ export class AppComponent implements OnDestroy {
     this.groupService.setActiveGroup(group);
   }
 
-  groupHasMembers(group: Group): boolean {
-    const foundGroup = this.groupOverviewList().find(gr => gr.id === group.id);
-    return foundGroup?.memberCount! > 0;
+  /** Icon der Gruppe im Seitenmenü: dieselbe Regel wie Auswahl-Sheet und Header-Chip (`groupIcon`, DIV-127). */
+  groupIconOf(group: Group): GroupIcon {
+    return groupIcon(this.groupOverviewList().find(gr => gr.id === group.id)?.memberCount);
   }
 
   /**

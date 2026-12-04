@@ -19,7 +19,7 @@ import { fakeModal } from 'src/testing/fake-modal';
 import {
   expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
 } from 'src/testing/page-title';
-import { aCart, aCategory, aGroup, aLoggedInUser, aUser } from 'src/testing/test-data';
+import { aCart, aCategory, aGroup, aGroupOverview, aLoggedInUser, aUser } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { OverviewService } from '../overview/service/overview.service';
 import { Cart } from './model/cart';
@@ -1253,7 +1253,31 @@ describe('CartlistPage – Header (DIV-79)', () => {
     // Titel und Gruppe bilden einen Button; das aria-label nennt Seite und Aktion (gemeinsame Prüfung der drei Tabs)
     expectPageTitleButton(root(), {
       title: 'Ausgaben', groupName: longName, ariaLabel: `Ausgaben, Gruppe wechseln, aktuell: ${longName}`,
+      groupIcon: 'person-outline',
     });
+  });
+
+  // DIV-127 (E4): Gruppen-Icon im Chip nach derselben Regel wie Auswahl-Sheet und Seitenmenü; aria-label unverändert
+  it('Gruppen-Icon im Chip folgt der Mitgliederzahl der aktiven Gruppe (DIV-127)', async () => {
+    groupService.groupOverviewList.set([aGroupOverview({ id: 3, memberCount: 2 })]);
+    fixture.detectChanges();
+    await ionicReady(root());
+
+    expectPageTitleButton(root(), {
+      title: 'Ausgaben', groupName: longName, ariaLabel: `Ausgaben, Gruppe wechseln, aktuell: ${longName}`,
+      groupIcon: 'people-outline',
+    });
+  });
+
+  it('320 px, langer Name mit Emojis: gekürzt, Icon und Chevron sichtbar, 44px Tippfläche (DIV-127)', async () => {
+    const emojiName = '🏔️ Urlaub Norwegen 2025 – Hütte am Fjord mit allen Freunden 🎉🎉';
+    groupService.groupOverviewList.set([aGroupOverview({ id: 3, memberCount: 4 })]);
+    groupService.setActiveGroup(aGroup({ id: 3, name: emojiName }));
+    await renderPageAt(fixture, 320, 568);
+
+    expectPageTitleLayout(root(), { actions: 2 });
+    expectGroupNameEllipsis(root(), emojiName);
+    expect(groupButton().getAttribute('aria-label')).toBe(`Ausgaben, Gruppe wechseln, aktuell: ${emojiName}`);
   });
 
   // DIV-116: der Gruppen-Button öffnet die Gruppenauswahl (Bottom Sheet) statt zur Gruppenübersicht zu navigieren
@@ -1327,7 +1351,8 @@ describe('CartlistPage – Header (DIV-79)', () => {
         expect(getComputedStyle(chip).backgroundColor).toBe(`rgba(${primaryRgb}, 0.14)`);
         expect(getComputedStyle(chip).borderTopLeftRadius).not.toBe('0px');
         expect(getComputedStyle(groupButton().querySelector('.page-title__group-name')!).color).toBe(`rgb(${primaryRgb})`);
-        expect(getComputedStyle(chip.querySelector('ion-icon')!).color).toBe(`rgb(${primaryRgb})`);
+        expect(getComputedStyle(chip.querySelector('.page-title__chevron')!).color).toBe(`rgb(${primaryRgb})`);
+        expect(getComputedStyle(chip.querySelector('.page-title__group-icon')!).color).toBe(`rgb(${primaryRgb})`);
       });
     }
   });

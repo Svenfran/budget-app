@@ -547,4 +547,58 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
       expect(modalCtrl.dismiss).not.toHaveBeenCalled();
     });
   });
+
+  // Plan Phase 4 (N4): schmaler Screen, langer Gruppenname mit Emojis
+  describe('Layout bei 320 px', () => {
+    const WIDTH = 320;
+    const longName = '🏔️ Urlaub Norwegen 2025 – Hütte am Fjord mit allen Freunden und Familien 🎉 '.repeat(3).trim();
+
+    async function renderSized() {
+      await render();
+      Object.assign(el().style, { position: 'fixed', top: '0', left: '0', width: `${WIDTH}px` });
+      await update();
+      await new Promise(requestAnimationFrame);
+    }
+
+    /** Sichtbar und horizontal im Sheet; `fixed` (Kopf, Footer) zusätzlich vertikal im Viewport. */
+    const inside = (selector: string, fixed = true) => {
+      const box = (el().querySelector(selector) as HTMLElement).getBoundingClientRect();
+      expect(box.width).withContext(`${selector} sichtbar`).toBeGreaterThan(0);
+      expect(box.left).withContext(`${selector} links`).toBeGreaterThanOrEqual(-0.5);
+      expect(box.right).withContext(`${selector} rechts`).toBeLessThanOrEqual(WIDTH + 0.5);
+      if (fixed) {
+        expect(box.top).withContext(`${selector} oben im Viewport`).toBeGreaterThanOrEqual(-0.5);
+        expect(box.bottom).withContext(`${selector} unten im Viewport`).toBeLessThanOrEqual(window.innerHeight + 0.5);
+      }
+      return box;
+    };
+
+    it('Schritt 1: Feld und „Einladung prüfen“ vollständig sichtbar, kein horizontaler Überlauf', async () => {
+      await renderSized();
+
+      expect(el().scrollWidth).toBeLessThanOrEqual(WIDTH);
+      inside('ion-input.invitation-code-input');
+      expect(inside('ion-button.btn-check').height).withContext('Tippfläche').toBeGreaterThanOrEqual(36);
+      inside('ion-button.btn-close');
+    });
+
+    it('Schritt 2: langer Name mit Emojis bricht um (voll im DOM), Abbrechen und Beitreten sichtbar', async () => {
+      await renderSized();
+      await toPreview(preview({ groupName: longName }));
+      await new Promise(requestAnimationFrame);
+
+      expect(el().scrollWidth).toBeLessThanOrEqual(WIDTH);
+      expect(text('.preview-group-name')).toBe(longName);
+      // Name und Details liegen im scrollenden Mittelteil; Kopf und Footer bleiben im Bild
+      const name = inside('.preview-group-name', false);
+      const lineHeight = parseFloat(getComputedStyle(el().querySelector('.preview-group-name')!).lineHeight) || 24;
+      expect(name.height).withContext('bricht um').toBeGreaterThan(lineHeight * 1.5);
+      inside('.preview-details', false);
+      const body = el().querySelector('.preview-body') as HTMLElement;
+      expect(body.scrollHeight).withContext('Mittelteil scrollt').toBeGreaterThan(body.clientHeight);
+      for (const selector of ['.btn-back', '.btn-close', 'ion-button.btn-cancel', 'ion-button.btn-join']) {
+        inside(selector);
+      }
+    });
+  });
 });
