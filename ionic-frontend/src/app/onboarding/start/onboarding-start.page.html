@@ -23,9 +23,20 @@
               <span class="use-case-description">{{ useCaseText(useCase.key, 'description') | translate }}</span>
             </ion-radio>
           </ion-item>
+          <!-- Vierte Option (DIV-128): kein Anwendungsfall, sondern Beitritt per Einladungscode -->
+          <ion-item lines="none" class="use-case-card join-card"
+                    [class.selected]="joining()" [disabled]="saving()">
+            <ion-icon slot="start" [name]="joinOption.icon" aria-hidden="true"></ion-icon>
+            <ion-radio [value]="joinOption.key" justify="space-between" labelPlacement="start">
+              <span class="use-case-title">{{ joinOption.title | translate }}</span>
+              <span class="use-case-description">{{ joinOption.description | translate }}</span>
+            </ion-radio>
+          </ion-item>
         </ion-radio-group>
 
-        <!-- Kein <form>-Element: Enter erstellt über onSubmit(), das während der Anlage gesperrt ist. -->
+        <!-- Gruppe anlegen (Anwendungsfälle). Kein <form>-Element: Enter erstellt über onSubmit(), das während der Anlage
+             gesperrt ist. -->
+        <ng-container *ngIf="!joining(); else joinSection">
         <div [formGroup]="form">
           <ion-item lines="none" class="onboarding-field">
             <ion-input formControlName="name" class="group-name-input" type="text" enterkeyhint="done"
@@ -58,6 +69,44 @@
           <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
           {{ 'onboarding.start.submit' | translate }}
         </ion-button>
+        </ng-container>
+
+        <!-- Gruppe beitreten (DIV-128): Feld und Vorschau sind die gemeinsamen Bausteine des Beitritts-Sheets (DIV-127);
+             Buttons am Ende des Inhalts (nicht fixiert), damit die Tastatur auf kleinen Displays nichts verdeckt. -->
+        <ng-template #joinSection>
+          <div class="join-section" *ngIf="joinFlow() as flow">
+            <ng-container *ngIf="flow.step() === 'code'">
+              <app-group-join-code-field [flow]="flow"></app-group-join-code-field>
+              <ion-button expand="block" shape="round" class="btn-check" (click)="flow.checkCode()"
+                          [disabled]="flow.checking() || saving()">
+                <ion-spinner *ngIf="flow.checking()" name="crescent" slot="start"></ion-spinner>
+                {{ 'groups.join.btn_check' | translate }}
+              </ion-button>
+            </ng-container>
+
+            <ng-container *ngIf="flow.step() === 'preview' && flow.preview()">
+              <app-group-join-preview class="join-preview" [flow]="flow"></app-group-join-preview>
+              <div class="join-actions">
+                <ng-container *ngIf="!flow.alreadyMember(); else backOnly">
+                  <ion-button fill="outline" color="medium" shape="round" class="btn-cancel" (click)="flow.back()"
+                              [disabled]="saving()">
+                    {{ 'groups.join.btn_cancel' | translate }}
+                  </ion-button>
+                  <ion-button shape="round" class="btn-join" (click)="flow.join()" [disabled]="saving()">
+                    <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+                    {{ 'onboarding.start.join.submit' | translate }}
+                  </ion-button>
+                </ng-container>
+                <ng-template #backOnly>
+                  <ion-button fill="outline" color="medium" shape="round" class="btn-back" (click)="flow.back()"
+                              [disabled]="saving()">
+                    {{ 'groups.join.btn_back' | translate }}
+                  </ion-button>
+                </ng-template>
+              </div>
+            </ng-container>
+          </div>
+        </ng-template>
       </ion-col>
     </ion-row>
   </ion-grid>

@@ -76,6 +76,13 @@ export class GroupService {
   private onboardingLeaveCount = 0;
   /** Navigationen innerhalb des 0-Gruppen-Zustands (`navigateInOnboarding`), schon beim Veranlassen gezählt. */
   private onboardingNavCount = 0;
+  /**
+   * Token der gerade laufenden Navigation aus dem 0-Gruppen-Zustand (`leaveNoGroupsState`, DIV-128): Bis sie abgeschlossen
+   * ist, zeigt der Router noch die Onboarding-URL. Ein in dieser Zeit antwortender Gruppenabruf soll dann nicht selbst zur
+   * Übersicht navigieren und so das Ziel des Austritts (z. B. die Ausgabenliste nach Anlage oder Beitritt) überschreiben.
+   */
+  private leaveNavigation: number | null = null;
+  private leaveNavigationSeq = 0;
   /** Sitzung, für die die Gruppenliste schon erfolgreich geladen wurde (`sideNavLoaded`, Start-Guard; DIV-112). */
   private sideNavLoadedSession: number | null = null;
   /**
@@ -248,9 +255,24 @@ export class GroupService {
   leaveNoGroupsState(url: string): Promise<boolean> {
     this.onboardingLeaveCount++;
     this.hasNoGroups.set(false);
+    const token = ++this.leaveNavigationSeq;
+    this.leaveNavigation = token;
     const navigated = this.router.navigateByUrl(url, { replaceUrl: true }).catch(() => false);
+    // nur das eigene Token freigeben: ein späterer Austritt (z. B. explizit nach einem automatischen) bleibt geschützt
+    navigated.then(() => {
+      if (this.leaveNavigation === token) this.leaveNavigation = null;
+    });
     this.clearWelcomePendingInBackground();
     return navigated;
+  }
+
+  /**
+   * Automatischer Austritt nach einem Gruppenabruf mit Gruppen nötig? Noch im 0-Gruppen-Zustand bzw. auf einer
+   * Onboarding-Seite – außer ein Austritt navigiert gerade (DIV-128, Codex-Review F-004): dann bleibt dessen Ziel.
+   */
+  private shouldLeaveOnboardingAutomatically(): boolean {
+    if (this.leaveNavigation !== null) return false;
+    return this.hasNoGroups() || this.router.url.includes(INIT_VALUES.ONBOARDING);
   }
 
   private clearWelcomePendingInBackground(): void {
@@ -337,7 +359,7 @@ export class GroupService {
 
           if (groups.length === 0) {
             this.enterNoGroupsState();
-          } else if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.ONBOARDING)) {
+          } else if (this.shouldLeaveOnboardingAutomatically()) {
             // Mitgliedschaft erst jetzt bekannt (z. B. Aufnahme vor dem WebSocket-Connect), Onboarding schon offen:
             // verlassen wie beim stillen Abgleich, sonst hinge der Nutzer dort fest (Codex-Implementierungsreview F-001)
             this.leaveNoGroupsState('/domains/tabs/overview');
@@ -391,7 +413,7 @@ export class GroupService {
       this.updateActiveGroup(groups, activeGroup);
     }
 
-    if (this.hasNoGroups() || this.router.url.includes(INIT_VALUES.ONBOARDING)) {
+    if (this.shouldLeaveOnboardingAutomatically()) {
       this.leaveNoGroupsState('/domains/tabs/overview');
     } else {
       this.clearWelcomePendingInBackground();
