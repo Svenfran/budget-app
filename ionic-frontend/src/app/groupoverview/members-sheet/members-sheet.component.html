@@ -128,7 +128,7 @@
 
       <div class="load-state load-error" *ngIf="invitationState() === 'error'" role="alert">
         <p>{{ 'groups.invitation.load_error' | translate }}</p>
-        <ion-button fill="outline" class="btn-retry-invite" (click)="loadInvitation()" [disabled]="invitationBusy()">
+        <ion-button fill="outline" class="btn-retry-invite" (click)="retryInvite()" [disabled]="invitationBusy()">
           <ion-icon name="refresh-outline" slot="start"></ion-icon>
           {{ 'groups.members_sheet.btn_retry' | translate }}
         </ion-button>
