@@ -114,7 +114,9 @@ export class GroupJoinSheetComponent implements OnDestroy {
       { isCurrent: this.isCurrent });
     if (seq !== this.previewSeq || this.closed) return;
     this.checking.set(false);
-    if (result.status === 'stale') return;
+    // Kontext erneut prüfen: Er kann zwischen Auflösen des Promise und dieser Fortsetzung ungültig geworden sein, bevor
+    // der Kontext-Effect das Sheet geschlossen hat (Codex-Implementierungsreview F-002)
+    if (result.status === 'stale' || !this.isCurrent()) return;
     if (result.status === 'error') {
       this.error.set(joinError(result.error, 'preview'));
       return;
@@ -145,7 +147,8 @@ export class GroupJoinSheetComponent implements OnDestroy {
     const result = await this.invitationService.acceptInvitation(formatInvitationCode(code), { isCurrent: this.isCurrent });
     // zuerst zurücksetzen: canDismiss liest dasselbe Signal und würde das Schließen nach Erfolg sonst blockieren
     this.saving.set(false);
-    if (this.closed || result.status === 'stale') return;
+    // Kontext erneut prüfen (wie in checkCode, F-002): keine Gruppe einer beendeten Sitzung übernehmen oder speichern
+    if (this.closed || result.status === 'stale' || !this.isCurrent()) return;
 
     if (result.status === 'ok') {
       this.unknownOutcomeCode = null;
@@ -173,10 +176,7 @@ export class GroupJoinSheetComponent implements OnDestroy {
       case 'already_member':
         this.alreadyMember.set(true);
         // Ein früherer Versuch hatte einen unbekannten Ausgang: Die Aufnahme ist offenbar committet, Gruppe nachladen
-        if (afterUnknownOutcome && this.isCurrent()) {
-          this.groupService.getGroupsForSideNav({ silent: true });
-          this.groupService.getGroupsForOverview({ silent: true });
-        }
+        if (afterUnknownOutcome) this.groupService.reloadAfterConfirmedJoin();
         break;
       default:
         this.error.set(error);

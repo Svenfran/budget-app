@@ -595,6 +595,18 @@ export class GroupService {
   }
 
   /**
+   * Gruppen still nachladen, nachdem ein Beitritt mit zunächst unbekanntem Ausgang (Status 0/5xx) sich als committet
+   * erwiesen hat (DIV-127: erneuter Versuch liefert „bereits Mitglied“). Die Mitgliedschaft ist bestätigt geändert:
+   * `markGroupsChanged()` verwirft ältere, noch laufende Sidenav-Abrufe, die sonst die nachgeladene Gruppe wieder
+   * entfernen könnten (Codex-Implementierungsreview DIV-127, F-001); die Übersicht schützt `overviewRequestSeq`.
+   */
+  reloadAfterConfirmedJoin(): void {
+    this.markGroupsChanged();
+    this.getGroupsForSideNav({ silent: true });
+    this.getGroupsForOverview({ silent: true });
+  }
+
+  /**
    * Lädt die Mitgliedschaftszeiträume des Nutzers in der Gruppe. Wertet von `options` nur `isCurrent` aus (Standard:
    * Sitzungsprüfung, DIV-60); `silent` wird ignoriert, weil kein Aufrufer es braucht – ein Fehler leert die Liste.
    */

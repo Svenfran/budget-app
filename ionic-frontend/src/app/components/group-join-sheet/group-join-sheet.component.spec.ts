@@ -27,8 +27,7 @@ function groupServiceFake() {
       return () => session() === start;
     },
     addJoinedGroup: jasmine.createSpy('addJoinedGroup'),
-    getGroupsForSideNav: jasmine.createSpy('getGroupsForSideNav'),
-    getGroupsForOverview: jasmine.createSpy('getGroupsForOverview'),
+    reloadAfterConfirmedJoin: jasmine.createSpy('reloadAfterConfirmedJoin'),
   };
 }
 type GroupServiceFake = ReturnType<typeof groupServiceFake>;
@@ -403,8 +402,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
 
       expect(text('.preview-already-member')).toBe('groups.join.already_member');
       expect(exists('ion-button.btn-join')).toBeFalse();
-      expect(service.getGroupsForSideNav).not.toHaveBeenCalled();
-      expect(service.getGroupsForOverview).not.toHaveBeenCalled();
+      expect(service.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
     });
 
     it('Antwort stale: nichts übernommen, kein Toast, Sheet bleibt', async () => {
@@ -426,8 +424,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
         await join({ status: 'error', error: first });
         await join({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
 
-        expect(service.getGroupsForSideNav).toHaveBeenCalledOnceWith({ silent: true });
-        expect(service.getGroupsForOverview).toHaveBeenCalledOnceWith({ silent: true });
+        expect(service.reloadAfterConfirmedJoin).toHaveBeenCalledTimes(1);
         expect(text('.preview-already-member')).toBe('groups.join.already_member');
       });
     }
@@ -439,8 +436,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
       await check('ABCD-EFGH', { status: 'ok', preview: preview() });
       await join({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
 
-      expect(service.getGroupsForSideNav).not.toHaveBeenCalled();
-      expect(service.getGroupsForOverview).not.toHaveBeenCalled();
+      expect(service.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
     });
 
     it('anderes Ergebnis dazwischen (500 → 429 → 403): kein Abgleich', async () => {
@@ -449,7 +445,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
       await join({ status: 'error', error: httpError(429) });
       await join({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
 
-      expect(service.getGroupsForSideNav).not.toHaveBeenCalled();
+      expect(service.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
     });
 
     it('Kontext inzwischen ungültig: Sheet geschlossen, kein Abgleich', async () => {
@@ -462,8 +458,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
       respond({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
       await second;
 
-      expect(service.getGroupsForSideNav).not.toHaveBeenCalled();
-      expect(service.getGroupsForOverview).not.toHaveBeenCalled();
+      expect(service.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
     });
   });
 
@@ -482,6 +477,52 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
       fixture.detectChanges();
 
       expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, JOIN_CONTEXT_LOST_ROLE, MODAL_ID);
+    });
+
+    // Regression Codex-Implementierungsreview F-002: Der Service hat bei gültigem Kontext mit `ok` aufgelöst, die Sitzung
+    // endet vor der Fortsetzung im Sheet, der Kontext-Effect ist noch nicht gelaufen (kein detectChanges)
+    describe('Sitzungswechsel zwischen Antwort und Fortsetzung, vor dem Kontext-Effect', () => {
+      it('Beitritt: Gruppe weder übernommen noch gespeichert, kein Toast, kein Erfolgs-Schließen', async () => {
+        await toPreview();
+        const respond = pending<InvitationAcceptResult>(acceptInvitation);
+        const joining = component.join();
+
+        respond({ status: 'ok', group: joined });
+        service.session.update(v => v + 1);
+        await joining;
+
+        expect(service.addJoinedGroup).not.toHaveBeenCalled();
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        expect(modalCtrl.dismiss).not.toHaveBeenCalledWith(undefined, JOIN_SUCCESS_ROLE, MODAL_ID);
+        expect(saving()).toBeFalse();
+      });
+
+      it('Beitritt mit „bereits Mitglied“ nach unbekanntem Ausgang: kein Nachladen', async () => {
+        await toPreview();
+        await join({ status: 'error', error: httpError(0) });
+        const respond = pending<InvitationAcceptResult>(acceptInvitation);
+        const joining = component.join();
+
+        respond({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
+        service.session.update(v => v + 1);
+        await joining;
+
+        expect(service.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
+      });
+
+      it('Vorschau: bleibt bei der Codeeingabe, keine Vorschau übernommen', async () => {
+        type('K7MX-9P4R');
+        const respond = pending<InvitationPreviewResult>(previewInvitation);
+        const checking = component.checkCode();
+
+        respond({ status: 'ok', preview: preview() });
+        service.session.update(v => v + 1);
+        await checking;
+
+        expect(component.step()).toBe('code');
+        expect(component.preview()).toBeNull();
+        expect(component.checking()).toBeFalse();
+      });
     });
 
     it('Logout während des Beitritts: schließt sofort, spätere Antwort ohne State und Toast', async () => {

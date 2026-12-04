@@ -596,6 +596,55 @@ describe('GroupService', () => {
     });
   });
 
+  // Regression Codex-Implementierungsreview DIV-127, F-001: Beitritt mit unbekanntem Ausgang, danach „bereits Mitglied“
+  describe('reloadAfterConfirmedJoin (DIV-127)', () => {
+    const overviewUrl = `${api}/overview`;
+    const sideNavUrl = `${api}/sidenav`;
+    const wg = aGroup({ id: 1, name: 'WG' });
+    const urlaub = aGroup({ id: 42, name: 'Urlaub Norwegen' });
+
+    it('lädt Seitenleiste und Übersicht still nach', fakeAsync(() => {
+      service.reloadAfterConfirmedJoin();
+
+      http.expectOne(sideNavUrl).flush([wg, urlaub]);
+      http.expectOne(overviewUrl).flush([anOverview(wg), anOverview(urlaub)]);
+      flushMicrotasks();
+
+      expect(ids(service.groupsSideNav())).toEqual([1, 42]);
+      expect(ids(service.groupOverviewList())).toEqual([1, 42]);
+      expect(navigate).not.toHaveBeenCalled();
+    }));
+
+    it('ein vor dem Commit gestarteter Resync, der zuletzt antwortet, entfernt die Gruppe nicht wieder', fakeAsync(() => {
+      service.groupsSideNav.set([wg]);
+      service.groupOverviewList.set([anOverview(wg)]);
+      // Resync vor dem Beitritt: Sein Stand kennt Gruppe 42 noch nicht
+      service.getGroupsForSideNav({ silent: true });
+      service.getGroupsForOverview({ silent: true });
+      const olderSideNav = http.expectOne(sideNavUrl);
+      const olderOverview = http.expectOne(overviewUrl);
+
+      service.reloadAfterConfirmedJoin();
+      const [newerSideNav] = http.match(sideNavUrl);
+      const [newerOverview] = http.match(overviewUrl);
+      newerSideNav.flush([wg, urlaub]);
+      newerOverview.flush([anOverview(wg), anOverview(urlaub)]);
+      flushMicrotasks();
+      expect(ids(service.groupsSideNav())).toEqual([1, 42]);
+
+      olderSideNav.flush([wg]);
+      olderOverview.flush([anOverview(wg)]);
+      flushMicrotasks();
+
+      expect(ids(service.groupsSideNav())).withContext('ältere Sidenav-Antwort verworfen').toEqual([1, 42]);
+      expect(ids(service.groupOverviewList())).withContext('ältere Übersichtsantwort verworfen').toEqual([1, 42]);
+      // die verworfene Sidenav-Antwort lädt neu (Verhalten von getGroupsForSideNav)
+      http.expectOne(sideNavUrl).flush([wg, urlaub]);
+      flushMicrotasks();
+      expect(ids(service.groupsSideNav())).toEqual([1, 42]);
+    }));
+  });
+
   describe('getGroupsForOverview – letzter Abruf gewinnt (DIV-127)', () => {
     const overviewUrl = `${api}/overview`;
 
