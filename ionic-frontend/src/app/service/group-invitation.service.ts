@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { environment } from 'src/environments/environment';
 import { GroupInvitationDto } from '../groupoverview/model/group-invitation-dto';
+import { GroupInvitationPreviewDto } from '../groupoverview/model/group-invitation-preview-dto';
+import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
 import { GroupService } from './group.service';
 
 /** Optionen der Einladungs-Requests (DIV-126). */
@@ -29,13 +31,30 @@ export type InvitationCreateResult =
 export type InvitationRevokeResult = 'ok' | 'error' | 'stale';
 
 /**
- * Einladungscode einer Gruppe verwalten (DIV-126, Backend DIV-125): Status lesen, erstellen, widerrufen – nur der
- * Gruppenadmin; das Backend prüft verbindlich (403 sonst).
+ * Ergebnis von `previewInvitation` (DIV-127). `error` trägt die Fehlerantwort unverändert, damit das Beitritts-Sheet sie
+ * über `joinError` (Code bzw. Status) auswerten kann.
+ */
+export type InvitationPreviewResult =
+  | { status: 'ok'; preview: GroupInvitationPreviewDto }
+  | { status: 'error'; error: unknown }
+  | { status: 'stale' };
+
+/** Ergebnis von `acceptInvitation` (DIV-127): die beigetretene Gruppe unverändert inkl. Owner (`userDto`). */
+export type InvitationAcceptResult =
+  | { status: 'ok'; group: JoinedGroupDto }
+  | { status: 'error'; error: unknown }
+  | { status: 'stale' };
+
+/**
+ * Einladungscodes (Backend DIV-125):
+ * - Admin (DIV-126): Code einer Gruppe lesen, erstellen, widerrufen – nur der Gruppenadmin; das Backend prüft
+ *   verbindlich (403 sonst). Fehlercodes werden bewusst nicht ausgewertet: jeder Fehler ergibt `error`.
+ * - Beitreten (DIV-127): Vorschau und Beitritt per Code für jeden angemeldeten Nutzer; `error` trägt die Fehlerantwort
+ *   für die Auswertung im Beitritts-Sheet (`joinError`).
  *
- * Kein eigener State: Den Einladungsstatus hält das Mitglieder-Sheet, weil er nur dort erscheint und nicht live
- * synchronisiert wird. Die Methoden weisen nie zurück und zeigen **keine Toasts** – das Sheet meldet Fehler erst, nachdem
- * es geprüft hat, dass das Ergebnis noch zu seinem Kontext gehört. Fehlercodes werden bewusst nicht ausgewertet: jeder
- * Fehler ergibt `error`.
+ * Kein eigener State: Den Einladungsstatus hält das Mitglieder-Sheet, die Vorschau das Beitritts-Sheet; die Übernahme
+ * der beigetretenen Gruppe macht `GroupService.addJoinedGroup`. Die Methoden weisen nie zurück und zeigen **keine
+ * Toasts** – die Sheets melden Fehler erst, nachdem sie geprüft haben, dass das Ergebnis noch zu ihrem Kontext gehört.
  */
 @Injectable({
   providedIn: 'root'
@@ -43,6 +62,7 @@ export type InvitationRevokeResult = 'ok' | 'error' | 'stale';
 export class GroupInvitationService {
 
   private readonly groupsUrl = `${environment.apiBaseUrl}/api/groups`;
+  private readonly invitationsUrl = `${environment.apiBaseUrl}/api/invitations`;
 
   constructor(private http: HttpClient, private groupService: GroupService) {}
 
@@ -84,6 +104,40 @@ export class GroupInvitationService {
         error: (err) => {
           console.error('Error revoking group invitation:', err);
           resolve(isCurrent() ? 'error' : 'stale');
+        },
+      }));
+  }
+
+  /**
+   * Vorschau der Gruppe zu einem Code (`POST /api/invitations/preview`, Code nur im Body). Erwartet den normalisierten
+   * Code im Anzeigeformat (`formatInvitationCode`); das Backend normalisiert zusätzlich selbst.
+   */
+  previewInvitation(code: string, options: InvitationRequestOptions = {}): Promise<InvitationPreviewResult> {
+    const isCurrent = options.isCurrent ?? this.groupService.sessionGuard();
+    return new Promise(resolve => this.http
+      .post<GroupInvitationPreviewDto>(`${this.invitationsUrl}/preview`, { code })
+      .subscribe({
+        next: (preview) => resolve(isCurrent() ? { status: 'ok', preview } : { status: 'stale' }),
+        error: (error) => {
+          console.error('Error previewing group invitation:', error);
+          resolve(isCurrent() ? { status: 'error', error } : { status: 'stale' });
+        },
+      }));
+  }
+
+  /**
+   * Beitritt zur Gruppe des Codes (`POST /api/invitations/accept`). Ändert keinen State – die beigetretene Gruppe
+   * übernimmt der Aufrufer über `GroupService.addJoinedGroup`, nur bei `ok`.
+   */
+  acceptInvitation(code: string, options: InvitationRequestOptions = {}): Promise<InvitationAcceptResult> {
+    const isCurrent = options.isCurrent ?? this.groupService.sessionGuard();
+    return new Promise(resolve => this.http
+      .post<JoinedGroupDto>(`${this.invitationsUrl}/accept`, { code })
+      .subscribe({
+        next: (group) => resolve(isCurrent() ? { status: 'ok', group } : { status: 'stale' }),
+        error: (error) => {
+          console.error('Error accepting group invitation:', error);
+          resolve(isCurrent() ? { status: 'error', error } : { status: 'stale' });
         },
       }));
   }

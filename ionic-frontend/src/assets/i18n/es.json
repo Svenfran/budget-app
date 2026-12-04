@@ -32,8 +32,9 @@
         "groups": {
             "header": "GRUPOS",
             "all": "Mis grupos",
-            "edit": "Editar grupos",
-            "create": "Agregar grupo",
+            "edit": "Gestionar grupos",
+            "create": "Crear grupo",
+            "join": "Unirse a un grupo",
             "no_groups": "No hay grupos disponibles."
         },
         "categories": {
@@ -570,6 +571,7 @@
         "select_sheet": {
             "title": "Seleccionar grupo",
             "create": "Crear grupo nuevo",
+            "join": "Unirse a un grupo",
             "manage": "Gestionar grupos"
         },
         "form_sheet": {
@@ -641,6 +643,34 @@
                 "one_hour": "Válido 1 hora más",
                 "less_than_hour": "Caduca en menos de una hora",
                 "expired": "Caducado"
+            }
+        },
+        "join": {
+            "title": "Unirse a un grupo",
+            "intro": "Introduce el código de invitación que has recibido.",
+            "code_label": "Código de invitación",
+            "code_placeholder": "XXXX-XXXX",
+            "btn_check": "Comprobar invitación",
+            "invited": "Te han invitado",
+            "owner": "Admin: {{name}}",
+            "currency": "Moneda: {{currency}}",
+            "members": "Miembros: {{count}}",
+            "question": "¿Quieres unirte a este grupo?",
+            "btn_cancel": "Cancelar",
+            "btn_join": "Unirse",
+            "btn_close": "Cerrar",
+            "btn_back": "Atrás",
+            "joined": "Te has unido a «{{group}}».",
+            "already_member": "Ya eres miembro de este grupo.",
+            "error": {
+                "format": "El código debe tener 8 caracteres (p. ej. K7MX-9P4R).",
+                "invalid": "Este código no es válido.",
+                "expired": "Esta invitación ha caducado o se ha desactivado. Pide un código nuevo.",
+                "too_many": "Demasiados intentos. Inténtalo de nuevo más tarde.",
+                "too_many_wait": "Demasiados intentos. Inténtalo de nuevo en {{minutes}} min.",
+                "offline": "Sin conexión. Comprueba tu conexión a internet e inténtalo de nuevo.",
+                "preview_failed": "No se ha podido comprobar la invitación.",
+                "join_failed": "No se ha podido unir al grupo."
             }
         }
     },

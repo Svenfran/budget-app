@@ -407,6 +407,37 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
         'widerrufener Einladung' || 410    | 'INVITATION_EXPIRED'
     }
 
+    // DIV-127: Legacy-Pins zu I1/I2 (Groovydoc CartControllerApiSpec) auch für den Beitritt
+    def "Beitritt ohne X-Error-Format mit #fall: #status mit dem Legacy-Text '#text'"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def code = json(erstellen(wg.group.id, wg.owner)).code as String
+        if (fall == 'widerrufener Einladung') {
+            widerrufen(wg.group.id, wg.owner)
+            flushAndClear() // siehe Vorschau-Feature: gemeinsamer Persistence Context der Requests eines Features
+        } else if (fall == 'abgelaufener Einladung') {
+            testClock.advance(Duration.ofDays(7))
+        }
+        LOG.info('Szenario: Gruppe {} mit Einladung, Fall {}; Cleo {} tritt ohne X-Error-Format bei', wg.group.id, fall,
+                cleo.id)
+
+        when:
+        def response = beitreten(cleo, fall == 'unbekanntem Code' ? 'ZZZZ-ZZZZ' : code)
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == status
+        response.contentAsString == text
+        0 * notificationService._
+
+        where:
+        fall                     || status | text
+        'unbekanntem Code'       || 404    | 'Invalid invitation code'
+        'abgelaufener Einladung' || 410    | 'Invitation expired or revoked'
+        'widerrufener Einladung' || 410    | 'Invitation expired or revoked'
+    }
+
     def "Beitritt nach 20 Vorschauen: 429 mit Retry-After (gemeinsames Budget)"() {
         given:
         def wg = fixtures.group()

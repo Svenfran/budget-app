@@ -1,7 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { environment } from 'src/environments/environment';
 import { GroupInvitationDto } from 'src/app/groupoverview/model/group-invitation-dto';
+import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-invitation-preview-dto';
+import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
 import { alertServiceSpy, provideServiceTesting } from 'src/testing/test-providers';
 import { AlertService } from './alert.service';
 import { GroupInvitationService } from './group-invitation.service';
@@ -173,6 +176,141 @@ describe('GroupInvitationService (DIV-126)', () => {
       session++;
       http.expectOne(url).flush(null, { status: 204, statusText: 'No Content' });
       expect(await result).toBe('stale');
+    });
+  });
+});
+
+describe('GroupInvitationService – Beitreten (DIV-127)', () => {
+  let service: GroupInvitationService;
+  let http: HttpTestingController;
+  let alerts: jasmine.SpyObj<AlertService>;
+  let session: number;
+
+  const previewUrl = `${environment.apiBaseUrl}/api/invitations/preview`;
+  const acceptUrl = `${environment.apiBaseUrl}/api/invitations/accept`;
+  const preview: GroupInvitationPreviewDto = {
+    groupName: 'Urlaub Norwegen', ownerName: 'Montse', currencyCode: 'NOK', memberCount: 1,
+    expiresAt: '2025-06-22T10:00:00Z', alreadyMember: false,
+  };
+  // Antwort wie GroupSideNavDto des Backends, inkl. Owner und leerer E-Mail
+  const joinedResponse = {
+    id: 42, name: 'Urlaub Norwegen', dateCreated: '2025-06-15T10:00:00.000+00:00', currencyCode: 'NOK',
+    userDto: { id: 9, userName: 'Montse', userEmail: null },
+  };
+  const invalid = { code: 'INVITATION_INVALID', message: 'Invalid invitation code' };
+  const notFound = { status: 404, statusText: 'Not Found' };
+
+  beforeEach(() => {
+    session = 1;
+    alerts = alertServiceSpy();
+    TestBed.configureTestingModule({
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AlertService, useValue: alerts },
+        {
+          provide: GroupService,
+          useValue: { sessionGuard: () => { const started = session; return () => session === started; } },
+        },
+      ],
+    });
+    service = TestBed.inject(GroupInvitationService);
+    http = TestBed.inject(HttpTestingController);
+    spyOn(console, 'error');
+  });
+
+  afterEach(() => {
+    http.verify();
+    expect(alerts.showToast).not.toHaveBeenCalled();
+    expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+  });
+
+  describe('previewInvitation', () => {
+    it('POST mit dem Code nur im Body → ok mit der Vorschau', async () => {
+      const result = service.previewInvitation('K7MX-9P4R');
+      const req = http.expectOne(previewUrl);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ code: 'K7MX-9P4R' });
+      expect(req.request.urlWithParams).not.toContain('K7MX');
+      req.flush(preview);
+      expect(await result).toEqual({ status: 'ok', preview });
+    });
+
+    it('Fehler → error mit der unveränderten Fehlerantwort (für joinError)', async () => {
+      const result = service.previewInvitation('K7MX-9P4R');
+      http.expectOne(previewUrl).flush(invalid, notFound);
+      const outcome = await result;
+      expect(outcome.status).toBe('error');
+      const error = (outcome as { error: HttpErrorResponse }).error;
+      expect(error.status).toBe(404);
+      expect(error.error).toEqual(invalid);
+    });
+
+    it('Netzwerkfehler → error mit Status 0', async () => {
+      const result = service.previewInvitation('K7MX-9P4R');
+      http.expectOne(previewUrl).error(new ProgressEvent('error'));
+      expect(((await result) as { error: HttpErrorResponse }).error.status).toBe(0);
+    });
+
+    it('Erfolg und Fehler nach isCurrent = false → stale', async () => {
+      let current = true;
+      const ok = service.previewInvitation('K7MX-9P4R', { isCurrent: () => current });
+      const failed = service.previewInvitation('K7MX-9P4R', { isCurrent: () => current });
+      current = false;
+      const [first, second] = http.match(previewUrl);
+      first.flush(preview);
+      second.flush(invalid, notFound);
+      expect(await ok).toEqual({ status: 'stale' });
+      expect(await failed).toEqual({ status: 'stale' });
+    });
+
+    it('Standard: Sitzungswechsel während des Requests → stale', async () => {
+      const result = service.previewInvitation('K7MX-9P4R');
+      session++;
+      http.expectOne(previewUrl).flush(preview);
+      expect(await result).toEqual({ status: 'stale' });
+    });
+  });
+
+  describe('acceptInvitation', () => {
+    it('POST mit dem Code im Body → ok mit der Gruppe unverändert inkl. Owner (userDto)', async () => {
+      const result = service.acceptInvitation('K7MX-9P4R');
+      const req = http.expectOne(acceptUrl);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ code: 'K7MX-9P4R' });
+      req.flush(joinedResponse);
+      const outcome = await result;
+      expect(outcome.status).toBe('ok');
+      const group = (outcome as { group: JoinedGroupDto }).group;
+      expect(group.id).toBe(42);
+      expect(group.userDto).toEqual(jasmine.objectContaining({ id: 9, userName: 'Montse' }));
+    });
+
+    it('403 MEMBER_ALREADY_EXISTS → error mit der Fehlerantwort', async () => {
+      const result = service.acceptInvitation('K7MX-9P4R');
+      http.expectOne(acceptUrl).flush({ code: 'MEMBER_ALREADY_EXISTS', message: 'Member already exists' },
+        { status: 403, statusText: 'Forbidden' });
+      const outcome = await result;
+      expect(outcome.status).toBe('error');
+      expect((outcome as { error: HttpErrorResponse }).error.error.code).toBe('MEMBER_ALREADY_EXISTS');
+    });
+
+    it('Erfolg und Fehler nach isCurrent = false → stale', async () => {
+      let current = true;
+      const ok = service.acceptInvitation('K7MX-9P4R', { isCurrent: () => current });
+      const failed = service.acceptInvitation('K7MX-9P4R', { isCurrent: () => current });
+      current = false;
+      const [first, second] = http.match(acceptUrl);
+      first.flush(joinedResponse);
+      second.flush(invalid, notFound);
+      expect(await ok).toEqual({ status: 'stale' });
+      expect(await failed).toEqual({ status: 'stale' });
+    });
+
+    it('Standard: Sitzungswechsel während des Requests → stale', async () => {
+      const result = service.acceptInvitation('K7MX-9P4R');
+      session++;
+      http.expectOne(acceptUrl).flush(joinedResponse);
+      expect(await result).toEqual({ status: 'stale' });
     });
   });
 });

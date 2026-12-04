@@ -32,8 +32,9 @@
         "groups": {
             "header": "GRUPPEN",
             "all": "Meine Gruppen",
-            "edit": "Gruppen bearbeiten",
-            "create": "Gruppe hinzufügen",
+            "edit": "Gruppen verwalten",
+            "create": "Gruppe erstellen",
+            "join": "Gruppe beitreten",
             "no_groups": "Keine Gruppen vorhanden."
         },
         "categories": {
@@ -570,6 +571,7 @@
         "select_sheet": {
             "title": "Gruppe auswählen",
             "create": "Neue Gruppe erstellen",
+            "join": "Gruppe beitreten",
             "manage": "Gruppen verwalten"
         },
         "form_sheet": {
@@ -641,6 +643,34 @@
                 "one_hour": "Noch 1 Stunde gültig",
                 "less_than_hour": "Läuft in weniger als einer Stunde ab",
                 "expired": "Abgelaufen"
+            }
+        },
+        "join": {
+            "title": "Gruppe beitreten",
+            "intro": "Gib den Einladungscode ein, den du erhalten hast.",
+            "code_label": "Einladungscode",
+            "code_placeholder": "XXXX-XXXX",
+            "btn_check": "Einladung prüfen",
+            "invited": "Du wurdest eingeladen",
+            "owner": "Admin: {{name}}",
+            "currency": "Währung: {{currency}}",
+            "members": "Mitglieder: {{count}}",
+            "question": "Möchtest du dieser Gruppe beitreten?",
+            "btn_cancel": "Abbrechen",
+            "btn_join": "Beitreten",
+            "btn_close": "Schließen",
+            "btn_back": "Zurück",
+            "joined": "Du bist „{{group}}“ beigetreten.",
+            "already_member": "Du bist bereits Mitglied dieser Gruppe.",
+            "error": {
+                "format": "Der Code muss 8 Zeichen haben (z. B. K7MX-9P4R).",
+                "invalid": "Dieser Code ist ungültig.",
+                "expired": "Diese Einladung ist abgelaufen oder wurde deaktiviert. Bitte um einen neuen Code.",
+                "too_many": "Zu viele Versuche. Bitte versuche es später erneut.",
+                "too_many_wait": "Zu viele Versuche. Bitte versuche es in {{minutes}} Min. erneut.",
+                "offline": "Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.",
+                "preview_failed": "Die Einladung konnte nicht geprüft werden.",
+                "join_failed": "Der Beitritt ist fehlgeschlagen."
             }
         }
     },

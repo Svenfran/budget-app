@@ -2,14 +2,15 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, Input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { IonicModule, ModalController } from '@ionic/angular';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { openGroupFormSheet } from 'src/app/groupoverview/group-form-sheet/group-form-sheet-options';
 import { GroupService } from 'src/app/service/group.service';
+import { openGroupJoinSheet } from '../group-join-sheet/group-join-sheet-options';
 import { GroupSelectItem, groupSelectItems } from './group-select-items';
 
 /**
  * Bottom Sheet „Gruppe auswählen“ (DIV-116): Gruppen des Nutzers (live aus `GroupService`), aktive Gruppe markiert,
- * darunter „Neue Gruppe erstellen“ und „Gruppen verwalten“. Schreibt nur über `GroupService.setActiveGroup`, stellt
+ * darunter „Neue Gruppe erstellen“, „Gruppe beitreten“ (DIV-127) und „Gruppen verwalten“. Schreibt nur über `GroupService.setActiveGroup`, stellt
  * keine Requests. Standalone wie `EmptyStateComponent`, damit es ohne Shared-Module aus allen Tabs geöffnet werden kann;
  * geöffnet wird es über `openGroupSelectSheet` (group-select-sheet-options.ts).
  *
@@ -33,6 +34,7 @@ export class GroupSelectSheetComponent {
   private groupService = inject(GroupService);
   private modalCtrl = inject(ModalController);
   private router = inject(Router);
+  private translate = inject(TranslateService);
   private closed = false;
 
   readonly items = computed(() => groupSelectItems(
@@ -58,6 +60,11 @@ export class GroupSelectSheetComponent {
   async createGroup(): Promise<void> {
     if (!(await this.closeAs('create')) || !this.isCurrent()) return;
     await openGroupFormSheet(this.modalCtrl, { mode: 'create', saving: signal(false) }, this.isCurrent);
+  }
+
+  async joinGroup(): Promise<void> {
+    if (!(await this.closeAs('join')) || !this.isCurrent()) return;
+    await openGroupJoinSheet(this.modalCtrl, this.isCurrent, this.translate);
   }
 
   async manageGroups(): Promise<void> {

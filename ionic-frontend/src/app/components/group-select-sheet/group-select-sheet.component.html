@@ -1,5 +1,8 @@
-<!-- Aufbau nach der Referenzgrafik (DIV-116): Überschrift, scrollende Gruppenliste, Trennlinie, zwei Aktionen.
-     Header und Trennlinie: gemeinsamer Basis-Style (src/theme/bottom-sheet.scss). -->
+<!-- Aufbau nach der Referenzgrafik (DIV-116): Überschrift, scrollende Gruppenliste, Trennlinie, Aktionen
+     (Erstellen, Beitreten (DIV-127), Verwalten).
+     Header und Trennlinie: gemeinsamer Basis-Style (src/theme/bottom-sheet.scss). Eigener Wrapper für die Spalte: der
+     Host ist die .ion-page des Modals, deren globaler Basis-Style `display: block` setzt. -->
+<div class="group-select-sheet">
 <div class="sheet-header">
   <h2>{{ 'groups.select_sheet.title' | translate }}</h2>
 </div>
@@ -25,8 +28,13 @@
     <ion-icon slot="start" name="add" color="primary" aria-hidden="true"></ion-icon>
     <ion-label>{{ 'groups.select_sheet.create' | translate }}</ion-label>
   </ion-item>
+  <ion-item button [detail]="false" class="action-join" (click)="joinGroup()">
+    <ion-icon slot="start" name="enter-outline" color="primary" aria-hidden="true"></ion-icon>
+    <ion-label>{{ 'groups.select_sheet.join' | translate }}</ion-label>
+  </ion-item>
   <ion-item button [detail]="false" class="action-manage" (click)="manageGroups()">
     <ion-icon slot="start" name="settings-outline" color="primary" aria-hidden="true"></ion-icon>
     <ion-label>{{ 'groups.select_sheet.manage' | translate }}</ion-label>
   </ion-item>
 </ion-list>
+</div>

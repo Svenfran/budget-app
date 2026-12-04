@@ -1,5 +1,23 @@
 import { aGroup, aGroupOverview } from 'src/testing/test-data';
-import { groupSelectItems } from './group-select-items';
+import { groupIcon, groupSelectItems } from './group-select-items';
+
+// Gemeinsame Icon-Regel für Auswahl-Sheet, Seitenmenü und Header-Chip (DIV-127); deckt damit auch die Seitenmenü-
+// Icons ab (AppComponent hat keine Spec)
+describe('groupIcon (DIV-127)', () => {
+  it('Gruppe ohne weitere Mitglieder → person-outline', () => {
+    expect(groupIcon(0)).toBe('person-outline');
+  });
+
+  it('Gruppe mit Mitgliedern → people-outline', () => {
+    expect(groupIcon(1)).toBe('people-outline');
+    expect(groupIcon(12)).toBe('people-outline');
+  });
+
+  it('Mitgliederzahl unbekannt (Übersicht noch nicht geladen) → person-outline', () => {
+    expect(groupIcon(undefined)).toBe('person-outline');
+    expect(groupIcon(null)).toBe('person-outline');
+  });
+});
 
 describe('groupSelectItems (DIV-116)', () => {
   const haushalt = aGroup({ name: 'Haushalt' });

@@ -2,8 +2,23 @@
 // Nur Theme-Variablen: Dark/Light folgt dem color-theme.
 :host {
   display: block;
+}
+
+// Spalte mit Höhengrenze (DIV-127, dritte Aktion „Gruppe beitreten“): Kopf und Aktionen behalten ihre Höhe, nur die
+// Gruppenliste schrumpft, damit bei geringer Höhe (Querformat, große Schrift) Titel und alle Aktionen sichtbar bleiben.
+.group-select-sheet {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100vh - var(--ion-safe-area-top, 0px));
   // oben Platz für den Griff des Sheets, unten für die Gestenleiste
   padding: 20px 12px calc(8px + var(--ion-safe-area-bottom, 0px));
+}
+
+.sheet-header,
+.sheet-divider,
+.group-select-actions {
+  flex: none;
 }
 
 .sheet-header {
@@ -23,6 +38,8 @@ ion-item {
 
 // Nur die Gruppenliste scrollt; Kopf und Aktionen bleiben auch auf kleinen Displays sichtbar.
 .group-select-list {
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 50vh;
   overflow-y: auto;
   overscroll-behavior: contain;

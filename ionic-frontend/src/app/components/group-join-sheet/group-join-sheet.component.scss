@@ -1,0 +1,162 @@
+// Aufbau wie „Gruppe hinzufügen“ (group-form-sheet.component.scss). Nur Ionic-Theme-Variablen: Dark/Light folgt dem
+// color-theme automatisch. Modal, Header und Aktionsbereich: gemeinsamer Basis-Style in src/theme/bottom-sheet.scss.
+
+// Inhaltshohes Sheet: höchstens 90 % der Höhe; Kopf und Footer fest, nur der Mittelteil scrollt. `--keyboard-offset`
+// (AppComponent.initKeyboardOffset) hebt Feld und Footer über die Tastatur.
+.group-join-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(90vh - var(--keyboard-offset, 0px));
+  margin-bottom: var(--keyboard-offset, 0px);
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 20px 8px;
+}
+
+// Unter .sheet-top geschachtelt: die globalen Basisregeln (`ion-modal.bottom-sheet .sheet-…`) sind sonst spezifischer.
+.sheet-top {
+  flex: none;
+  padding: 8px 20px 0;
+
+  .sheet-header {
+    .sheet-title {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .btn-back {
+      flex-shrink: 0;
+      margin: -6px 0 0 -12px;
+    }
+
+    .btn-close {
+      flex-shrink: 0;
+      margin: -6px -12px 0 0;
+    }
+  }
+}
+
+.join-intro {
+  margin: 0 0 12px;
+}
+
+.join-field {
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --inner-padding-end: 8px;
+  margin-bottom: 8px;
+}
+
+.invitation-code-input {
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.field-error {
+  margin: -4px 0 8px 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+}
+
+// Vorschau: zentriert, langer Gruppenname (bis 200 Zeichen, Emojis) bricht um
+.preview-body {
+  text-align: center;
+
+  .field-error {
+    margin: 8px 0 0;
+  }
+}
+
+.preview-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(var(--ion-color-primary-rgb), 0.15);
+  color: var(--ion-color-primary);
+  font-size: 32px;
+}
+
+.preview-invited {
+  margin: 12px 0 4px;
+  color: var(--ion-color-medium);
+}
+
+.preview-group-name {
+  margin: 0 0 16px;
+  font-size: 1.4em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.preview-details {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+  max-width: 100%;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.3em;
+    color: var(--ion-color-medium);
+  }
+}
+
+.preview-question,
+.preview-already-member {
+  margin: 0;
+}
+
+.preview-already-member {
+  font-weight: 600;
+}
+
+// Footer außerhalb des scrollenden Mittelteils, daher immer erreichbar. Wie „Gruppe hinzufügen“: Nebenaktion links,
+// Hauptaktion doppelt so breit; bei großer Schrift umbrechend, die Hauptaktion landet dann oben (wrap-reverse).
+.sheet-footer {
+  flex: none;
+}
+
+.sheet-footer .sheet-actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+  padding: 8px 20px calc(8px + var(--ion-safe-area-bottom, 0px));
+
+  ion-button {
+    margin: 0;
+    white-space: normal;
+  }
+
+  .btn-cancel {
+    flex: 1 1 6em;
+  }
+
+  .btn-join {
+    flex: 2 1 12em;
+  }
+
+  .btn-check,
+  .btn-close-preview {
+    flex: 1 1 100%;
+  }
+}

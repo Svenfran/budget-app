@@ -32,8 +32,9 @@
         "groups": {
             "header": "GROUPS",
             "all": "My Groups",
-            "edit": "Edit Groups",
-            "create": "Add Group",
+            "edit": "Manage Groups",
+            "create": "Create Group",
+            "join": "Join Group",
             "no_groups": "No Groups available."
         },
         "categories": {
@@ -570,6 +571,7 @@
         "select_sheet": {
             "title": "Select group",
             "create": "Create new group",
+            "join": "Join group",
             "manage": "Manage groups"
         },
         "form_sheet": {
@@ -641,6 +643,34 @@
                 "one_hour": "Valid for 1 more hour",
                 "less_than_hour": "Expires in less than an hour",
                 "expired": "Expired"
+            }
+        },
+        "join": {
+            "title": "Join group",
+            "intro": "Enter the invitation code you received.",
+            "code_label": "Invitation code",
+            "code_placeholder": "XXXX-XXXX",
+            "btn_check": "Check invitation",
+            "invited": "You have been invited",
+            "owner": "Admin: {{name}}",
+            "currency": "Currency: {{currency}}",
+            "members": "Members: {{count}}",
+            "question": "Do you want to join this group?",
+            "btn_cancel": "Cancel",
+            "btn_join": "Join",
+            "btn_close": "Close",
+            "btn_back": "Back",
+            "joined": "You joined “{{group}}”.",
+            "already_member": "You are already a member of this group.",
+            "error": {
+                "format": "The code must have 8 characters (e.g. K7MX-9P4R).",
+                "invalid": "This code is invalid.",
+                "expired": "This invitation has expired or was deactivated. Please ask for a new code.",
+                "too_many": "Too many attempts. Please try again later.",
+                "too_many_wait": "Too many attempts. Please try again in {{minutes}} min.",
+                "offline": "No connection. Check your internet connection and try again.",
+                "preview_failed": "The invitation could not be checked.",
+                "join_failed": "Joining the group failed."
             }
         }
     },

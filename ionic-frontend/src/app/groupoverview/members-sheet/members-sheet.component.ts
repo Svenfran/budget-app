@@ -45,7 +45,8 @@ export const MEMBERS_SHEET_LEFT_ROLE = 'left';
  * - Verschwindet die Gruppe (gelöscht, Nutzer entfernt), schließt das Sheet mit GROUP_GONE_ROLE; spätere Ergebnisse
  *   bewirken nichts mehr (Codex F-002).
  * - Einladungen (DIV-126, nur Admin): „Personen einladen“ ist die dritte Ansicht (`'invite'`); die Liste zeigt die aktive
- *   Einladung. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
+ *   Einladung. Seit DIV-127 (Zusatzphase 6) zeigt die Ansicht direkt den Code (ohne gültige Einladung wird sie beim
+ *   Öffnen erstellt); nach dem Deaktivieren geht es zurück zur Liste. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
  *   einzige Quelle für „Antwort noch gültig?“: erhöht beim Start jedes Ladens, jeder Mutation, bei Admin-Verlust und
  *   beim Schließen – ältere Antworten überschreiben so nie einen neueren Stand. Toasts zu Aktionsfehlern zeigt das Sheet,
  *   und nur für noch gültige Ergebnisse.
@@ -344,11 +345,35 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.modalCtrl.dismiss(undefined, 'close', this.modalId);
   }
 
-  /** „Personen einladen“ bzw. Statuszeile: Einladungsansicht im selben Sheet, Status frisch laden (DIV-126). */
+  /**
+   * „Personen einladen“ bzw. Statuszeile: Einladungsansicht im selben Sheet (DIV-126) und direkt der Code (DIV-127,
+   * Zusatzphase 6): Ist eine gültige Einladung bestätigt, wird ihr Status frisch geladen; sonst wird sie gleich erstellt.
+   */
   openInvite() {
     if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
     this.view.set('invite');
-    this.loadInvitation();
+    this.showInvitationCode();
+  }
+
+  /** „Erneut versuchen“ in der Einladungsansicht: wie beim Öffnen laden bzw. erstellen. */
+  retryInvite() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    this.showInvitationCode();
+  }
+
+  /**
+   * Zeigt den Code ohne Zwischenschritt „Einladung erstellen“: Mit bestätigter gültiger Einladung nur Status neu laden
+   * (sie bleibt dabei sichtbar). Sonst (keine, abgelaufen, Status unbekannt/fehlerhaft) per POST erstellen – der POST ist
+   * idempotent (liefert eine noch aktive Einladung unverändert, ersetzt eine abgelaufene). Bis zur Antwort Spinner statt
+   * des Zustands „keine aktive Einladung“; ein Fehler zeigt „Erneut versuchen“.
+   */
+  private showInvitationCode() {
+    if (this.activeInvitation()) {
+      this.loadInvitation();
+      return;
+    }
+    this.invitationState.set('loading');
+    this.createInvitation(true);
   }
 
   /**
@@ -371,8 +396,11 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** „Einladung erstellen“ / „Neue Einladung erstellen“ (ersetzt eine abgelaufene serverseitig). */
-  async createInvitation() {
+  /**
+   * „Einladung erstellen“ / „Neue Einladung erstellen“ (ersetzt eine abgelaufene serverseitig). `onOpen`: Erstellen beim
+   * Öffnen der Ansicht – ein Fehler zeigt dort „Erneut versuchen“ in der Ansicht, ohne zusätzlichen Toast.
+   */
+  async createInvitation(onOpen = false) {
     if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
     const generation = ++this.invitationGeneration;
     const sameSession = this.groupService.sessionGuard();
@@ -385,7 +413,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
         this.applyInvitation(result.invitation);
       } else {
         this.settleAfterFailedMutation();
-        this.showToast('groups.invitation.create_error');
+        if (!onOpen) this.showToast('groups.invitation.create_error');
       }
     } finally {
       this.saving.set(false);
@@ -416,6 +444,8 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
         if (result === 'ok') {
           this.invitation.set(null);
           this.invitationState.set('loaded');
+          // zurück zur Mitgliederliste (DIV-127, Zusatzphase 6): ohne Code gäbe es in der Ansicht nichts mehr zu tun
+          this.view.set('list');
         } else {
           this.settleAfterFailedMutation();
           this.showToast('groups.invitation.revoke_error');

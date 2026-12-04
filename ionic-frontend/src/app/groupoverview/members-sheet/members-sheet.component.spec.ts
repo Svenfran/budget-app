@@ -652,9 +652,13 @@ describe('MembersSheetComponent (DIV-80)', () => {
       if (status !== undefined) await reply(last('get'), ok(status), sheet.fixture);
       return sheet;
     }
-    /** Einladungsansicht geöffnet, frisches GET mit `status` beantwortet. */
+    /**
+     * Einladungsansicht geöffnet, frisches GET mit `status` beantwortet. Seit DIV-127 (Zusatzphase 6) lädt das Öffnen nur
+     * mit bestätigter gültiger Einladung den Status (sonst POST). `null` heißt daher: Die Liste kannte eine Einladung, das
+     * Neuladen liefert keine mehr – der verbliebene Zustand „keine aktive Einladung“ mit „Einladung erstellen“.
+     */
     async function inviteView(status: GroupInvitationDto | null) {
-      const sheet = await adminSheet(status);
+      const sheet = await adminSheet(status ?? invitation());
       sheet.component.openInvite();
       await reply(last('get'), ok(status), sheet.fixture);
       return sheet;
@@ -761,8 +765,106 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(el.querySelector('.member-list')).toBeNull();
         expect(modalCtrl.dismiss).not.toHaveBeenCalled();
 
-        await reply(last('get'), ok(invitation()), fixture);
+        // Status noch unbekannt: Das Öffnen erstellt direkt (DIV-127, Zusatzphase 6)
+        await reply(last('create'), ok(invitation()), fixture);
         expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+      });
+
+      // DIV-127, Zusatzphase 6: kein Zwischenschritt „Einladung erstellen“
+      describe('direkt zum Code', () => {
+        it('keine aktive Einladung: Öffnen erstellt sofort – Spinner statt „Einladung erstellen“, danach Code', async () => {
+          const { fixture, component, el } = await adminSheet(null);
+
+          component.openInvite();
+          fixture.detectChanges();
+          expect(calls('create').map(call => call.groupId)).toEqual([WG]);
+          expect(calls('get').length).withContext('kein zusätzliches Status-GET').toBe(1);
+          expect(component.saving()).toBeTrue();
+          expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
+          expect(el.querySelector('.btn-create-invitation')).toBeNull();
+          expect(el.querySelector('.invite-intro')).toBeNull();
+
+          await reply(last('create'), ok(invitation()), fixture);
+          expect(component.saving()).toBeFalse();
+          expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+          expect(el.querySelector('.btn-share-invitation')).not.toBeNull();
+          expect(toastKeys()).toEqual([]);
+        });
+
+        it('gültige Einladung bekannt: Öffnen lädt nur den Status neu, kein POST', async () => {
+          const { component } = await adminSheet(invitation());
+
+          component.openInvite();
+          expect(calls('get').length).toBe(2);
+          expect(calls('create')).toEqual([]);
+        });
+
+        it('bekannte Einladung inzwischen abgelaufen: Öffnen erstellt neu (POST ersetzt sie)', async () => {
+          const { fixture, component, el } = await adminSheet(invitation({ expiresAt: '2000-01-01T00:00:00Z' }));
+
+          component.openInvite();
+          expect(calls('create').length).toBe(1);
+          await reply(last('create'), ok(invitation({ code: 'ABCD-EFGH' })), fixture);
+          expect(text(el, '.invite-code')).toBe('ABCD-EFGH');
+        });
+
+        it('Status-GET der Liste läuft noch: Öffnen erstellt; das ältere GET (204) überschreibt den Code nicht', async () => {
+          const { fixture, component, el } = await adminSheet();
+          const olderGet = last('get');
+
+          component.openInvite();
+          await reply(last('create'), ok(invitation()), fixture);
+          await reply(olderGet, ok(null), fixture);
+
+          expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        });
+
+        it('Statusfehler in der Liste: Öffnen erstellt trotzdem direkt', async () => {
+          const { fixture, component } = await adminSheet();
+          await reply(last('get'), failed, fixture);
+
+          component.openInvite();
+          expect(calls('create').length).toBe(1);
+          expect(calls('get').length).toBe(1);
+          await reply(last('create'), ok(invitation()), fixture);
+        });
+
+        it('Erstellen beim Öffnen fehlgeschlagen: „Erneut versuchen“ ohne Toast; erneuter Versuch erstellt', async () => {
+          const { fixture, component, el } = await adminSheet(null);
+          component.openInvite();
+          await reply(last('create'), failed, fixture);
+
+          expect(component.invitationState()).toBe('error');
+          expect(text(el, '.invite-body .load-error p')).toBe('groups.invitation.load_error');
+          expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+          expect(toastKeys()).toEqual([]);
+
+          (el.querySelector('.btn-retry-invite') as HTMLElement).click();
+          expect(calls('create').length).toBe(2);
+          expect(calls('get').length).withContext('Retry erstellt, lädt nicht nur').toBe(1);
+          await reply(last('create'), ok(invitation()), fixture);
+          expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        });
+
+        it('Doppeltipp auf „Personen einladen“: ein POST', async () => {
+          const { fixture, component } = await adminSheet(null);
+
+          component.openInvite();
+          component.openInvite();
+          expect(calls('create').length).toBe(1);
+          await reply(last('create'), ok(invitation()), fixture);
+        });
+
+        it('Schließen während des POST beim Öffnen: spätere Antwort ohne Wirkung und ohne Toast', async () => {
+          const { component, fixture } = await adminSheet(null);
+          component.openInvite();
+          fixture.destroy();
+          await reply(last('create'), ok(invitation()));
+
+          expect(component.invitation()).toBeNull();
+          expect(toastKeys()).toEqual([]);
+        });
       });
 
       it('aktive Einladung: Code, Restgültigkeit, Hinweis, „Einladung deaktivieren“ – keine QR-/Link-Option', async () => {
@@ -779,7 +881,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(el.textContent).not.toContain('http');
       });
 
-      it('keine aktive Einladung: Hinweis und „Einladung erstellen“; Erfolg zeigt den Code (explizite Erstellung)', async () => {
+      it('Neuladen liefert keine aktive Einladung mehr: Hinweis und „Einladung erstellen“ als Ausweg; Erfolg zeigt den Code', async () => {
         const { fixture, component, el } = await inviteView(null);
 
         expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
@@ -818,17 +920,13 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await reply(last('create'), ok(invitation()), fixture);
       });
 
-      it('Ladefehler ohne bestätigten Stand: Meldung mit „Erneut versuchen“', async () => {
-        const { fixture, component, el } = await adminSheet();
-        await reply(last('get'), failed, fixture);
+      it('Neuladen beim Öffnen fehlgeschlagen: bestätigte Einladung bleibt sichtbar, kein „Erneut versuchen“', async () => {
+        const { fixture, component, el } = await adminSheet(invitation());
         component.openInvite();
-        fixture.detectChanges();
         await reply(last('get'), failed, fixture);
 
-        expect(text(el, '.invite-body .load-error p')).toBe('groups.invitation.load_error');
-        (el.querySelector('.btn-retry-invite') as HTMLElement).click();
-        await reply(last('get'), ok(null), fixture);
-        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(el.querySelector('.btn-retry-invite')).toBeNull();
       });
     });
 
@@ -938,7 +1036,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
     });
 
     describe('Deaktivieren (AK3)', () => {
-      it('erst nach Bestätigung; Abbruch sendet nichts; Erfolg zeigt „keine aktive Einladung“, Ansicht bleibt offen', async () => {
+      it('erst nach Bestätigung; Abbruch sendet nichts; Erfolg führt zurück zur Mitgliederliste ohne Einladung', async () => {
         const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
         const { fixture, component, el } = await inviteView(invitation());
 
@@ -955,10 +1053,29 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await reply(last('revoke'), 'ok', fixture);
         await revoking;
 
-        expect(component.view()).toBe('invite');
-        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
-        expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
+        // DIV-127, Zusatzphase 6: zurück zur Liste, Statuszeile weg; erneutes „Personen einladen“ erstellt einen neuen Code
+        expect(component.view()).toBe('list');
+        expect(component.invitation()).toBeNull();
+        expect(el.querySelector('.member-list')).not.toBeNull();
+        expect(el.querySelector('.invitation-section')).toBeNull();
+        expect(el.querySelector('.btn-invite')).not.toBeNull();
         expect(toastKeys()).toEqual([]);
+
+        component.openInvite();
+        expect(calls('create').length).toBe(1);
+        await reply(last('create'), ok(invitation({ code: 'ABCD-EFGH' })), fixture);
+        expect(text(el, '.invite-code')).toBe('ABCD-EFGH');
+      });
+
+      it('Fehler beim Deaktivieren: bleibt in der Einladungsansicht', async () => {
+        const { fixture, component } = await inviteView(invitation());
+
+        const revoking = component.revokeInvitation();
+        await settle();
+        await reply(last('revoke'), 'error', fixture);
+        await revoking;
+
+        expect(component.view()).toBe('invite');
       });
 
       it('Fehler: Toast, Einladung bleibt angezeigt', async () => {
@@ -1152,12 +1269,13 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await reply(olderGet, ok(invitation()), fixture);
 
         expect(component.invitation()).toBeNull();
-        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(component.view()).toBe('list');
+        expect(el.querySelector('.invitation-section')).toBeNull();
       });
 
       it('(b) älteres GET (204) nach erfolgreicher Erstellung überschreibt die neue Einladung nicht', async () => {
         const { fixture, component, el } = await inviteView(null);
-        component.openInvite();
+        component.loadInvitation(); // Neuladen läuft, während „Einladung erstellen“ getippt wird
         const olderGet = last('get');
 
         const creating = component.createInvitation();
@@ -1253,7 +1371,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         answer(0, wgMembers());
         await flushMicrotasks();
         sheet.fixture.detectChanges();
-        last('get').resolve(ok(status));
+        last('get').resolve(ok(status ?? invitation())); // wie inviteView: `null` = Neuladen liefert keine mehr
         await flushMicrotasks();
         sheet.component.openInvite();
         last('get').resolve(ok(status));
@@ -1592,8 +1710,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
           await settle();
           return sheet;
         }
+        /** wie inviteView: `null` = Liste kannte eine Einladung, das Neuladen beim Öffnen liefert keine mehr */
         async function invite(inv: GroupInvitationDto | null, name = 'WG') {
-          const sheet = await adminList(inv, name);
+          const sheet = await adminList(inv ?? active, name);
           sheet.component.openInvite();
           answerGet(inv);
           await settle();
