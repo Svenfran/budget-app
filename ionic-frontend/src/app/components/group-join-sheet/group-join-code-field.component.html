@@ -1,0 +1,13 @@
+<!-- Kein <form>-Element: Enter prüft über checkCode(), das während der Prüfung gesperrt ist. -->
+<p class="join-intro">{{ 'groups.join.intro' | translate }}</p>
+<ion-item lines="none" class="join-field">
+  <ion-input class="invitation-code-input" type="text" autocapitalize="characters" autocomplete="off"
+             autocorrect="off" [spellcheck]="false" enterkeyhint="go" labelPlacement="stacked"
+             [maxlength]="maxLength" [label]="'groups.join.code_label' | translate"
+             [placeholder]="'groups.join.code_placeholder' | translate"
+             [value]="flow.code()" [disabled]="flow.checking()"
+             (ionInput)="onInput($event)" (keyup.enter)="flow.checkCode()"></ion-input>
+</ion-item>
+<p class="field-error error-format" *ngIf="flow.formatError()" role="alert">{{ 'groups.join.error.format' | translate }}</p>
+<!-- Nur in Schritt 1: Fehler der Vorschau-/Beitrittsphase stehen in der Vorschau (Ersteinrichtung: Feld bleibt darunter sichtbar) -->
+<p class="field-error error-request" *ngIf="flow.step() === 'code' && flow.error() as err" role="alert">{{ err.key | translate: err.params }}</p>

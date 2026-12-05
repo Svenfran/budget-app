@@ -793,7 +793,7 @@
         },
         "start": {
             "title": "¿Cómo quieres usar Divvy?",
-            "subtitle": "Elige cómo quieres empezar. Puedes crear más grupos en cualquier momento.",
+            "subtitle": "Elige cómo quieres empezar. Puedes crear más grupos o unirte a otros en cualquier momento.",
             "use_cases": {
                 "own": {
                     "title": "Gastos propios",
@@ -815,7 +815,11 @@
             "name_hint": "Puedes cambiar el nombre en cualquier momento.",
             "currency_hint": "Puedes cambiar la moneda más tarde en los ajustes del grupo.",
             "submit": "Crear grupo",
-            "profile": "Perfil"
+            "profile": "Perfil",
+            "join": {
+                "title": "Unirse a un grupo",
+                "description": "Unirse a un grupo existente con un código de invitación"
+            }
         }
     }
 }

@@ -120,6 +120,12 @@ ion-modal.date-picker-modal ion-datetime {
   font-weight: 600;
 }
 
+// Umrandete Buttons (fill="outline", z. B. „Abbrechen“ in den Sheets): schmalerer Rahmen als Ionics Material-Vorgabe
+// (2px), wirkt neben den gefüllten Buttons ruhiger.
+ion-button.button-outline {
+  --border-width: 1px;
+}
+
 // Zweizeiliger Seitentitel der Tabs (DIV-79): Titel und darunter die aktive Gruppe bilden zusammen einen Button zur
 // Gruppenübersicht. So ist die Touch-Fläche (≥ 44px) ohne Leerraum und ohne negativen Margin erreicht – den würde der
 // Wrapper von ion-title (Shadow DOM, nowrap/overflow: hidden, von außen nicht erreichbar) abschneiden (Codex-Review

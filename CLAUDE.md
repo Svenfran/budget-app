@@ -37,7 +37,8 @@ Project-specific details live in the sub-project files — read the relevant one
     Joining uses the existing `add-group-member` event. Details and the user/group lock order: `spring-backend/CLAUDE.md`.
     App side (DIV-126): the owner creates, shares and revokes the code in the members sheet (`ionic-frontend/CLAUDE.md`
     → Group invitations); any user joins by code via the join sheet (DIV-127, `ionic-frontend/CLAUDE.md` → Joining by
-    code). The joiner's other devices get no live event and see the group only after the next resync.
+    code), a user without groups also from the onboarding (DIV-128, `ionic-frontend/CLAUDE.md` → Onboarding). The
+    joiner's other devices get no live event and see the group only after the next resync.
 - **Backend URL**: frontend `src/config/config.ts` (dev, LAN IP on port 9090 = backend `dev` profile) / `config.prod.ts` (Railway) — both git-ignored, created from `src/config/config.example.ts`. New client origins must be added to the backend's `app.cors.allowed-origins`, not in code.
 - **DTO contract**: backend `dto/` classes ↔ frontend `model/*Dto` interfaces. There is no shared schema or code generation — a field change must be made on both sides by hand.
 - **WebSocket** (`/ws`, STOMP over SockJS): CONNECT needs the same credentials as REST (`Authorization: Bearer <access token>` + `DeviceId`; the session from `sid` must be active), the session principal is the userId. Backend `NotificationService` sends via `convertAndSendToUser(userId, "/notification/<action>")` to every group member **except the user who triggered the change** (that client updates its own state from the REST response); clients subscribe to `/user/notification/<action>` (no userId in the topic). Plus a global `/notification/health` broadcast (`{status}`) every 10 s. Clients may only subscribe to these destinations and never SEND.

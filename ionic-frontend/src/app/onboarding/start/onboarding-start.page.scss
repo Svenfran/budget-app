@@ -116,3 +116,14 @@
   margin-top: 12px;
   min-height: 48px;
 }
+
+// „Gruppe beitreten“ (DIV-128): gleiche Abstände wie der Erstellen-Bereich; Feld wie `.onboarding-field`
+// (Hintergrund über die vererbte Ionic-Variable, ohne ::ng-deep in den Baustein zu greifen).
+.join-section app-group-join-code-field {
+  --ion-item-background: var(--ion-color-light);
+}
+
+.btn-check {
+  margin-top: 12px;
+  min-height: 48px;
+}

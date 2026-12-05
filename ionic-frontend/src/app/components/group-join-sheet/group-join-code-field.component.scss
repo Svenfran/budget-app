@@ -1,0 +1,26 @@
+// Codefeld „Gruppe beitreten“ (DIV-127/128). Nur Ionic-Theme-Variablen: Dark/Light folgt dem color-theme automatisch.
+:host {
+  display: block;
+}
+
+.join-intro {
+  margin: 0 0 12px;
+}
+
+.join-field {
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --inner-padding-end: 8px;
+  margin-bottom: 8px;
+}
+
+.invitation-code-input {
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.field-error {
+  margin: -4px 0 8px 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+}

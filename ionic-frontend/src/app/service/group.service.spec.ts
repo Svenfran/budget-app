@@ -1693,6 +1693,86 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     expect(service.hasNoGroups()).toBeFalse();
   }));
 
+  // DIV-128, Codex-Review 2 F-004: Bis die Navigation eines Austritts abgeschlossen ist, zeigt der Router noch die
+  // Onboarding-URL. Ein in dieser Zeit antwortender Gruppenabruf darf das Ziel (Ausgabenliste) nicht durch die Übersicht
+  // ersetzen.
+  describe('laufender Austritt wird nicht überschrieben (DIV-128)', () => {
+    const CARTLIST = '/domains/tabs/cartlist';
+    const OVERVIEW = '/domains/tabs/overview';
+    /** Navigationen, die der Test einzeln abschließt. */
+    let navigations: { url: string; finish: (result: boolean) => void }[];
+
+    const navigatedTo = () => navigate.calls.allArgs().map(([url]) => url);
+
+    beforeEach(fakeAsync(() => {
+      spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/onboarding/start');
+      sideNav([]);
+      navigations = [];
+      navigate.and.callFake((url: string) => new Promise<boolean>(resolve => navigations.push({ url, finish: resolve })));
+      navigate.calls.reset();
+    }));
+
+    [
+      { label: 'regulärer Abruf', silent: false },
+      { label: 'stiller Abgleich', silent: true },
+    ].forEach(({ label, silent }) => {
+      it(`${label} während der Navigation zur Ausgabenliste: übernimmt die Gruppen, navigiert nicht`, fakeAsync(() => {
+        const group = aGroup({ id: 5, name: 'WG' });
+        service.leaveNoGroupsState(CARTLIST);
+
+        sideNav([group], silent);
+
+        expect(navigatedTo()).toEqual([CARTLIST]);
+        expect(service.groupsSideNav()).toEqual([group]);
+        expect(service.activeGroup().id).toBe(5);
+        expect(service.hasNoGroups()).toBeFalse();
+      }));
+    });
+
+    it('Navigation gescheitert: der nächste Abruf verlässt das Onboarding wieder (kein Festhängen)', fakeAsync(() => {
+      service.leaveNoGroupsState(CARTLIST);
+      navigations[0].finish(false);
+      flushMicrotasks();
+
+      sideNav([aGroup({ id: 5 })], true);
+
+      expect(navigatedTo()).toEqual([CARTLIST, OVERVIEW]);
+    }));
+
+    it('Navigation mit Fehler abgebrochen: das Token wird ebenfalls freigegeben', fakeAsync(() => {
+      navigate.and.callFake(() => Promise.reject(new Error('Guard-Fehler')));
+      service.leaveNoGroupsState(CARTLIST);
+      flushMicrotasks();
+      navigate.and.resolveTo(true);
+
+      sideNav([aGroup({ id: 5 })], true);
+
+      expect(navigatedTo()).toEqual([CARTLIST, OVERVIEW]);
+    }));
+
+    it('Navigation abgeschlossen: Verhalten wie bisher – ein späterer Abruf auf einer Onboarding-URL verlässt sie', fakeAsync(() => {
+      service.leaveNoGroupsState(CARTLIST);
+      navigations[0].finish(true);
+      flushMicrotasks();
+
+      sideNav([aGroup({ id: 5 })], true);
+
+      expect(navigatedTo()).toEqual([CARTLIST, OVERVIEW]);
+    }));
+
+    // Codex-Review 3 (optional, mit der Planfreigabe beschlossen): A gibt nur sein eigenes Token frei
+    it('überlappende Austritte: automatischer A läuft, expliziter B startet, A endet mit false – ein Abruf navigiert nicht', fakeAsync(() => {
+      service.leaveNoGroupsState(OVERVIEW);
+      service.leaveNoGroupsState(CARTLIST);
+      navigations[0].finish(false);
+      flushMicrotasks();
+
+      sideNav([aGroup({ id: 5 })], true);
+
+      expect(navigatedTo()).toEqual([OVERVIEW, CARTLIST]);
+    }));
+  });
+
   // Codex-Implementierungsreviews 2 und 3: Eine ältere Gruppenantwort (Erfolg oder Fehler) überschrieb eine inzwischen
   // bestätigte Gruppenänderung; verworfen wurde sie dann so, dass ein unvollständiger Stand als geladen galt. Jetzt:
   // veraltete Antwort ändert nichts, gilt nicht als geladen und löst einen neuen Abruf aus.

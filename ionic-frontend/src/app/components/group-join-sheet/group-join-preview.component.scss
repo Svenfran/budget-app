@@ -1,0 +1,69 @@
+// Vorschau „Gruppe beitreten“ (DIV-127/128): zentriert, langer Gruppenname (bis 200 Zeichen, Emojis) bricht um. Nur
+// Ionic-Theme-Variablen: Dark/Light folgt dem color-theme automatisch.
+:host {
+  display: block;
+  text-align: center;
+}
+
+.preview-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(var(--ion-color-primary-rgb), 0.15);
+  color: var(--ion-color-primary);
+  font-size: 32px;
+}
+
+.preview-invited {
+  margin: 12px 0 4px;
+  color: var(--ion-color-medium);
+}
+
+.preview-group-name {
+  margin: 0 0 16px;
+  font-size: 1.4em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.preview-details {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+  max-width: 100%;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.3em;
+    color: var(--ion-color-medium);
+  }
+}
+
+.preview-question,
+.preview-already-member {
+  margin: 0;
+}
+
+.preview-already-member {
+  font-weight: 600;
+}
+
+.field-error {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+}
