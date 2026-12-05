@@ -818,8 +818,7 @@
             "profile": "Profil",
             "join": {
                 "title": "Gruppe beitreten",
-                "description": "Mit einem Einladungscode einer bestehenden Gruppe beitreten",
-                "submit": "Gruppe beitreten"
+                "description": "Mit einem Einladungscode einer bestehenden Gruppe beitreten"
             }
         }
     }

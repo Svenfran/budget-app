@@ -1,7 +1,9 @@
-import { Component, computed, OnInit, signal, WritableSignal } from '@angular/core';
-import { MenuController } from '@ionic/angular';
+import { Component, computed, effect, OnInit, signal, untracked, WritableSignal } from '@angular/core';
+import { MenuController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { GroupJoinFlow } from 'src/app/components/group-join-sheet/group-join-flow';
+import { groupJoinPreviewSheetModalOptions } from 'src/app/components/group-join-sheet/group-join-preview-sheet.component';
+import { JOIN_CONTEXT_LOST_ROLE, JOIN_SUCCESS_ROLE } from 'src/app/components/group-join-sheet/group-join-sheet-roles';
 import {
   currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, toGroup,
 } from 'src/app/groupoverview/group-form-sheet/group-form';
@@ -23,9 +25,10 @@ export const AFTER_CREATE_URL = '/domains/tabs/cartlist';
  * möglich; ein stiller Abgleich der Gruppen verlässt die Seite, falls die Gruppe trotz Fehler angelegt wurde oder der
  * Nutzer inzwischen Mitglied einer Gruppe ist.
  *
- * Vierte Option „Gruppe beitreten“ (DIV-128): Code → Vorschau → Bestätigung inline über den gemeinsamen
- * `GroupJoinFlow` (wie das Beitritts-Sheet). Pro Seiteneintritt ein neuer Flow (Ionic verwendet die Seite z. B. nach
- * Profil → zurück wieder); ein erfolgreicher Beitritt derselben Sitzung wird auch nach dem Verlassen übernommen.
+ * Vierte Option „Gruppe beitreten“ (DIV-128) über den gemeinsamen `GroupJoinFlow` (wie das Beitritts-Sheet): Code
+ * inline, die Vorschau mit Bestätigung legt sich als Bottom Sheet darüber (`GroupJoinPreviewSheetComponent`, Entscheidung
+ * im Phasen-Review). Pro Seiteneintritt ein neuer Flow (Ionic verwendet die Seite z. B. nach Profil → zurück wieder);
+ * ein erfolgreicher Beitritt derselben Sitzung wird auch nach dem Verlassen übernommen.
  * „Bereits Mitglied“ heißt hier immer veralteter lokaler Stand: Hinweis und stiller Abgleich, der die Seite verlässt.
  */
 @Component({
@@ -56,15 +59,24 @@ export class OnboardingStartPage implements OnInit {
 
   /** Zuletzt gewählter Anwendungsfall: Grundlage des Namensvorschlags, auch während „Gruppe beitreten“ gewählt ist. */
   private lastUseCase: UseCaseKey = DEFAULT_USE_CASE;
+  /** Offenes Vorschau-Sheet bzw. eines, das gerade erzeugt wird. */
+  private previewSheet: HTMLIonModalElement | null = null;
+  private previewSheetOpening = false;
 
   constructor(
     private groupService: GroupService,
     private invitationService: GroupInvitationService,
     private alertService: AlertService,
     private menuCtrl: MenuController,
+    private modalCtrl: ModalController,
     private translate: TranslateService,
   ) {
     this.joinFlow = signal(this.createJoinFlow(''));
+    // Steht die Vorschau (nach „Einladung prüfen“ oder Enter im Feld), legt sich das Vorschau-Sheet darüber
+    effect(() => {
+      const flow = this.joinFlow();
+      if (flow.step() === 'preview') untracked(() => this.openPreviewSheet(flow));
+    });
   }
 
   ngOnInit() {
@@ -86,8 +98,10 @@ export class OnboardingStartPage implements OnInit {
 
   ionViewWillLeave() {
     this.menuCtrl.enable(true);
-    // Späte Antworten ändern keine Anzeige mehr; ein erfolgreicher Beitritt wird trotzdem übernommen
+    // Späte Antworten ändern keine Anzeige mehr; ein erfolgreicher Beitritt wird trotzdem übernommen. Das Sheet ist ein
+    // globales Overlay und schließt mit (auch während eines Beitritts).
     this.joinFlow().detach();
+    this.closePreviewSheet(JOIN_CONTEXT_LOST_ROLE);
   }
 
   get name() { return this.form.controls.name; }
@@ -164,8 +178,45 @@ export class OnboardingStartPage implements OnInit {
     this.groupService.addJoinedGroup(group);
     this.alertService.showToast(this.translate.instant('groups.join.joined', { group: group.name }));
     this.saving.set(true);
+    await this.closePreviewSheet(JOIN_SUCCESS_ROLE);
     const navigated = await this.groupService.leaveNoGroupsState(AFTER_CREATE_URL);
     if (!navigated) this.saving.set(false);
+  }
+
+  /**
+   * Vorschau-Sheet zum Flow öffnen (höchstens eins). Schließt der Nutzer es (X, Abbrechen, Backdrop, Hardware-Back),
+   * geht der Flow zurück zur Codeeingabe; der Code bleibt. Lässt es sich nicht öffnen, ebenfalls zurück.
+   */
+  private async openPreviewSheet(flow: GroupJoinFlow): Promise<void> {
+    if (this.previewSheet || this.previewSheetOpening || flow.isDetached) return;
+    this.previewSheetOpening = true;
+    try {
+      const modal = await this.modalCtrl.create(
+        groupJoinPreviewSheetModalOptions(flow, this.translate.instant('groups.join.title')));
+      // inzwischen verlassen oder Vorschau verworfen: nicht mehr zeigen
+      if (flow.isDetached || flow.step() !== 'preview') {
+        modal.remove();
+        return;
+      }
+      this.previewSheet = modal;
+      modal.onDidDismiss().then(({ role }) => {
+        if (this.previewSheet === modal) this.previewSheet = null;
+        if (role !== JOIN_SUCCESS_ROLE && flow.step() === 'preview') flow.back();
+      });
+      await modal.present();
+    } catch (err) {
+      console.error('Vorschau-Sheet konnte nicht geöffnet werden:', err);
+      this.previewSheet = null;
+      flow.back();
+    } finally {
+      this.previewSheetOpening = false;
+    }
+  }
+
+  private async closePreviewSheet(role: string): Promise<void> {
+    const modal = this.previewSheet;
+    this.previewSheet = null;
+    await modal?.dismiss(undefined, role);
   }
 
   private suggestion(key: UseCaseKey): string {

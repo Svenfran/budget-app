@@ -9,4 +9,5 @@
              (ionInput)="onInput($event)" (keyup.enter)="flow.checkCode()"></ion-input>
 </ion-item>
 <p class="field-error error-format" *ngIf="flow.formatError()" role="alert">{{ 'groups.join.error.format' | translate }}</p>
-<p class="field-error error-request" *ngIf="flow.error() as err" role="alert">{{ err.key | translate: err.params }}</p>
+<!-- Nur in Schritt 1: Fehler der Vorschau-/Beitrittsphase stehen in der Vorschau (Ersteinrichtung: Feld bleibt darunter sichtbar) -->
+<p class="field-error error-request" *ngIf="flow.step() === 'code' && flow.error() as err" role="alert">{{ err.key | translate: err.params }}</p>

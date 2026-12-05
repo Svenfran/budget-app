@@ -818,8 +818,7 @@
             "profile": "Profile",
             "join": {
                 "title": "Join group",
-                "description": "Join an existing group with an invitation code",
-                "submit": "Join group"
+                "description": "Join an existing group with an invitation code"
             }
         }
     }

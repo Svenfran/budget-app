@@ -1,10 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
-import { IonicModule, MenuController } from '@ionic/angular';
+import { IonicModule, MenuController, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { GroupJoinCodeFieldComponent } from 'src/app/components/group-join-sheet/group-join-code-field.component';
-import { GroupJoinPreviewComponent } from 'src/app/components/group-join-sheet/group-join-preview.component';
+import {
+  GroupJoinPreviewSheetComponent, PREVIEW_STEP_LEFT_ROLE,
+} from 'src/app/components/group-join-sheet/group-join-preview-sheet.component';
+import { JOIN_CONTEXT_LOST_ROLE, JOIN_SUCCESS_ROLE } from 'src/app/components/group-join-sheet/group-join-sheet-roles';
 import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-invitation-preview-dto';
 import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
 import { AlertService } from 'src/app/service/alert.service';
@@ -44,10 +47,33 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
   let invitations: { previewInvitation: jasmine.Spy; acceptInvitation: jasmine.Spy };
   let alerts: jasmine.SpyObj<AlertService>;
   let sessionCurrent: boolean;
+  let modalCtrl: jasmine.SpyObj<ModalController>;
+  let modals: ModalStub[];
 
   const suggestion = (key: string) => `onboarding.start.use_cases.${key}.default_name`;
   const el = (): HTMLElement => fixture.nativeElement;
   const createButton = () => el().querySelector('ion-button.btn-create') as HTMLIonButtonElement;
+
+  /** Vorschau-Sheet-Attrappe: dismiss löst onDidDismiss mit der Rolle aus (einmalig, wie Ionic). */
+  type ModalStub = {
+    present: jasmine.Spy; dismiss: jasmine.Spy; remove: jasmine.Spy; onDidDismiss: () => Promise<{ role?: string }>;
+  };
+  function modalStub(): ModalStub {
+    const closed = deferred<{ role?: string }>();
+    let open = true;
+    return {
+      present: jasmine.createSpy('present').and.resolveTo(),
+      dismiss: jasmine.createSpy('dismiss').and.callFake(async (_data?: unknown, role?: string) => {
+        if (!open) return false;
+        open = false;
+        closed.resolve({ role });
+        return true;
+      }),
+      remove: jasmine.createSpy('remove'),
+      onDidDismiss: () => closed.promise,
+    };
+  }
+  const lastModal = () => modals[modals.length - 1];
 
   /** addGroup bleibt offen, bis der Test das Ergebnis liefert. */
   function holdAddGroup(): (result: AddGroupResult) => void {
@@ -71,16 +97,24 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       acceptInvitation: jasmine.createSpy('acceptInvitation'),
     };
     alerts = alertServiceSpy();
+    modals = [];
+    modalCtrl = jasmine.createSpyObj<ModalController>('ModalController', ['create']);
+    modalCtrl.create.and.callFake(async () => {
+      const modal = modalStub();
+      modals.push(modal);
+      return modal as unknown as HTMLIonModalElement;
+    });
     TestBed.configureTestingModule({
       declarations: [OnboardingStartPage],
       imports: [
-        IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, GroupJoinCodeFieldComponent, GroupJoinPreviewComponent,
+        IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, GroupJoinCodeFieldComponent,
       ],
       providers: [
         ...provideServiceTesting(),
         { provide: GroupService, useValue: groupService },
         { provide: GroupInvitationService, useValue: invitations },
         { provide: AlertService, useValue: alerts },
+        { provide: ModalController, useValue: modalCtrl },
         { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
       ],
     });
@@ -270,7 +304,8 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     expect(groupService.getGroupsForSideNav).not.toHaveBeenCalled();
   });
 
-  // DIV-128: vierte Option „Gruppe beitreten“ – Ablauf über den gemeinsamen GroupJoinFlow, inline in der Ersteinrichtung
+  // DIV-128: vierte Option „Gruppe beitreten“ – Ablauf über den gemeinsamen GroupJoinFlow; Code inline, Vorschau als
+  // Bottom Sheet (dessen Inhalt prüft group-join-preview-sheet.component.spec.ts)
   describe('Gruppe beitreten (DIV-128)', () => {
     const preview = (overrides: Partial<GroupInvitationPreviewDto> = {}): GroupInvitationPreviewDto => ({
       groupName: 'Urlaub Norwegen', ownerName: 'Montse', currencyCode: 'NOK', memberCount: 3,
@@ -285,9 +320,14 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     const button = (selector: string) => el().querySelector(`ion-button.${selector}`) as HTMLIonButtonElement;
     let instant: jasmine.Spy;
 
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+
     async function update() {
       fixture.detectChanges();
       await ionicReady(el());
+      await flush();
     }
 
     async function selectJoin() {
@@ -311,6 +351,12 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       const d = deferred<InvitationAcceptResult>();
       invitations.acceptInvitation.and.returnValue(d.promise);
       return d.resolve;
+    }
+
+    /** Das Vorschau-Sheet wird durch den Nutzer bzw. selbst geschlossen. */
+    async function dismissSheet(role: string) {
+      await lastModal().dismiss(undefined, role);
+      await update();
     }
 
     beforeEach(async () => {
@@ -339,28 +385,30 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(text('.onboarding-subtitle')).toBe('onboarding.start.subtitle');
     });
 
-    it('formal ungültiger Code: Feldfehler, kein Request (AK4)', async () => {
+    it('formal ungültiger Code: Feldfehler, kein Request, kein Sheet (AK4)', async () => {
       page.joinFlow().onCodeInput('K7MX-9P4');
       await page.joinFlow().checkCode();
       await update();
 
       expect(invitations.previewInvitation).not.toHaveBeenCalled();
       expect(text('.error-format')).toBe('groups.join.error.format');
+      expect(modalCtrl.create).not.toHaveBeenCalled();
     });
 
-    it('gültiger Code wird normalisiert gesendet; Vorschau zeigt Name, Admin, Währung, Mitglieder (AK4)', async () => {
+    it('gültiger Code wird normalisiert gesendet; die Vorschau öffnet sich als Sheet mit dem Flow der Seite (AK4)', async () => {
       await toPreview();
 
       expect(invitations.previewInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', jasmine.anything());
-      expect(text('.preview-group-name')).toBe('Urlaub Norwegen');
-      expect(exists('.detail-owner')).toBeTrue();
-      expect(exists('.detail-currency')).toBeTrue();
-      expect(exists('.detail-members')).toBeTrue();
-      expect(text('ion-button.btn-join')).toBe('onboarding.start.join.submit');
+      expect(modalCtrl.create).toHaveBeenCalledTimes(1);
+      const options = modalCtrl.create.calls.mostRecent().args[0];
+      expect(options.component).toBe(GroupJoinPreviewSheetComponent);
+      expect(options.componentProps).toEqual(jasmine.objectContaining({ flow: page.joinFlow() }));
+      expect(lastModal().present).toHaveBeenCalled();
+      expect(button('btn-check').disabled).withContext('Prüfen gesperrt, solange die Vorschau offen ist').toBeTrue();
       expect(invitations.acceptInvitation).not.toHaveBeenCalled();
     });
 
-    it('„Gruppe beitreten“: Gruppe übernommen, Toast, Ausgabenliste; keine eigene Gruppe angelegt (AK4, AK6)', async () => {
+    it('Bestätigung: Gruppe übernommen, Toast, Sheet geschlossen, Ausgabenliste; keine eigene Gruppe (AK4, AK6)', async () => {
       await toPreview();
       invitations.acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
 
@@ -370,21 +418,21 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(groupService.addJoinedGroup).toHaveBeenCalledOnceWith(joined);
       expect(instant).toHaveBeenCalledWith('groups.join.joined', { group: 'Urlaub Norwegen' });
       expect(alerts.showToast).toHaveBeenCalledOnceWith('groups.join.joined');
+      expect(lastModal().dismiss).toHaveBeenCalledOnceWith(undefined, JOIN_SUCCESS_ROLE);
       expect(groupService.leaveNoGroupsState).toHaveBeenCalledOnceWith(AFTER_CREATE_URL);
       expect(groupService.addGroup).not.toHaveBeenCalled();
+      expect(page.joinFlow().step()).withContext('kein Zurück nach Erfolg').toBe('preview');
     });
 
-    it('während des Beitritts: Spinner, Karten und Buttons gesperrt, Doppeltipp ohne zweiten Request (AK8)', async () => {
+    it('während des Beitritts: Karten und Prüfen gesperrt, Doppeltipp ohne zweiten Request (AK8)', async () => {
       await toPreview();
       const settle = holdAccept();
 
       const first = page.joinFlow().join();
       await update();
       expect(page.saving()).toBeTrue();
-      expect(button('btn-join').disabled).toBeTrue();
-      expect(button('btn-cancel').disabled).toBeTrue();
-      expect(el().querySelector('ion-button.btn-join ion-spinner')).not.toBeNull();
       expect((el().querySelector('.use-case-card') as HTMLIonItemElement).disabled).toBeTrue();
+      expect(button('btn-check').disabled).toBeTrue();
 
       await page.joinFlow().join();
       page.select('own');
@@ -410,17 +458,30 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(page.saving()).withContext('Navigation gescheitert').toBeFalse();
     });
 
-    it('Abbrechen in der Vorschau: zurück zur Codeeingabe, Code bleibt, kein Request, kein State (AK7)', async () => {
-      await toPreview();
+    ['cancel', 'backdrop'].forEach(role => {
+      it(`Sheet geschlossen (${role}): zurück zur Codeeingabe, Code bleibt, kein Request, kein State (AK7)`, async () => {
+        await toPreview();
 
-      button('btn-cancel').click();
+        await dismissSheet(role);
+
+        expect(page.joinFlow().step()).toBe('code');
+        expect(page.joinFlow().code()).toBe('k7mx 9p4r');
+        expect(button('btn-check').disabled).toBeFalse();
+        expect(invitations.acceptInvitation).not.toHaveBeenCalled();
+        expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
+        expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
+      });
+    });
+
+    it('nach dem Schließen öffnet eine erneute Prüfung wieder ein Sheet', async () => {
+      await toPreview();
+      await dismissSheet('cancel');
+
+      invitations.previewInvitation.and.resolveTo({ status: 'ok', preview: preview() });
+      await page.joinFlow().checkCode();
       await update();
 
-      expect(page.joinFlow().step()).toBe('code');
-      expect(page.joinFlow().code()).toBe('k7mx 9p4r');
-      expect(invitations.acceptInvitation).not.toHaveBeenCalled();
-      expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
-      expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
+      expect(modalCtrl.create).toHaveBeenCalledTimes(2);
     });
 
     const previewFailures: [string, HttpErrorResponse, string][] = [
@@ -431,45 +492,63 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       ['zu viele Versuche (429)', httpError(429), 'groups.join.error.too_many'],
     ];
     previewFailures.forEach(([label, error, key]) => {
-      it(`Vorschau-Fehler ${label}: bleibt in der Ersteinrichtung mit Meldung, kein State (AK7)`, async () => {
+      it(`Vorschau-Fehler ${label}: Meldung am Feld, kein Sheet, kein State (AK7)`, async () => {
         await check('K7MX-9P4R', { status: 'error', error });
 
         expect(text('.error-request')).toBe(key);
         expect(page.joinFlow().step()).toBe('code');
+        expect(modalCtrl.create).not.toHaveBeenCalled();
         expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
         expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
       });
     });
 
-    const joinFailures: [string, HttpErrorResponse, string, string][] = [
-      ['ungültig (404)', httpError(404, 'INVITATION_INVALID'), 'groups.join.error.invalid', 'code'],
-      ['abgelaufen/widerrufen (410)', httpError(410, 'INVITATION_EXPIRED'), 'groups.join.error.expired', 'code'],
-      ['offline', httpError(0), 'groups.join.error.offline', 'preview'],
-      ['Serverfehler', httpError(500), 'groups.join.error.join_failed', 'preview'],
+    const backToCode: [string, HttpErrorResponse, string][] = [
+      ['ungültig (404)', httpError(404, 'INVITATION_INVALID'), 'groups.join.error.invalid'],
+      ['abgelaufen/widerrufen (410)', httpError(410, 'INVITATION_EXPIRED'), 'groups.join.error.expired'],
     ];
-    joinFailures.forEach(([label, error, key, step]) => {
-      it(`Beitritts-Fehler ${label}: bleibt in der Ersteinrichtung mit Meldung, kein State (AK7)`, async () => {
+    backToCode.forEach(([label, error, key]) => {
+      it(`Beitritts-Fehler ${label}: zurück zur Codeeingabe, Meldung am Feld bleibt nach dem Schließen (AK7)`, async () => {
+        await toPreview();
+        invitations.acceptInvitation.and.resolveTo({ status: 'error', error });
+
+        await page.joinFlow().join();
+        await dismissSheet(PREVIEW_STEP_LEFT_ROLE);
+
+        expect(page.joinFlow().step()).toBe('code');
+        expect(text('.error-request')).toBe(key);
+        expect(page.saving()).toBeFalse();
+        expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
+        expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
+      });
+    });
+
+    const stayInPreview: [string, HttpErrorResponse, string][] = [
+      ['offline', httpError(0), 'groups.join.error.offline'],
+      ['Serverfehler', httpError(500), 'groups.join.error.join_failed'],
+    ];
+    stayInPreview.forEach(([label, error, key]) => {
+      it(`Beitritts-Fehler ${label}: Vorschau bleibt mit Meldung (im Sheet), kein State (AK7)`, async () => {
         await toPreview();
         invitations.acceptInvitation.and.resolveTo({ status: 'error', error });
 
         await page.joinFlow().join();
         await update();
 
-        expect(text('.error-request')).toBe(key);
-        expect(page.joinFlow().step()).toBe(step);
-        expect(page.saving()).toBeFalse();
+        expect(page.joinFlow().step()).toBe('preview');
+        expect(page.joinFlow().error()?.key).toBe(key);
+        expect(exists('.error-request')).withContext('nicht doppelt am Feld').toBeFalse();
+        expect(lastModal().dismiss).not.toHaveBeenCalled();
         expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
-        expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
         expect(groupService.reloadAfterConfirmedJoin).not.toHaveBeenCalled();
       });
     });
 
-    it('Vorschau „bereits Mitglied“ (Variante B): Hinweis, kein Beitreten, stiller Abgleich genau einmal', async () => {
+    it('Vorschau „bereits Mitglied“ (Variante B): Sheet mit Hinweis, stiller Abgleich genau einmal', async () => {
       await toPreview(preview({ alreadyMember: true }));
 
-      expect(text('.preview-already-member')).toBe('groups.join.already_member');
-      expect(exists('ion-button.btn-join')).toBeFalse();
-      expect(text('ion-button.btn-back')).toBe('groups.join.btn_back');
+      expect(page.joinFlow().alreadyMember()).toBeTrue();
+      expect(modalCtrl.create).toHaveBeenCalledTimes(1);
       expect(groupService.reloadAfterConfirmedJoin).toHaveBeenCalledTimes(1);
     });
 
@@ -478,14 +557,13 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       invitations.acceptInvitation.and.resolveTo({ status: 'error', error: httpError(403, 'MEMBER_ALREADY_EXISTS') });
 
       await page.joinFlow().join();
-      await update();
 
-      expect(text('.preview-already-member')).toBe('groups.join.already_member');
+      expect(page.joinFlow().alreadyMember()).toBeTrue();
       expect(groupService.reloadAfterConfirmedJoin).toHaveBeenCalledTimes(1);
       expect(groupService.addJoinedGroup).not.toHaveBeenCalled();
     });
 
-    it('Optionswechsel während laufender Vorschau verwirft die späte Antwort (AK7)', async () => {
+    it('Optionswechsel während laufender Prüfung verwirft die späte Antwort, kein Sheet (AK7)', async () => {
       const answer = deferred<InvitationPreviewResult>();
       invitations.previewInvitation.and.returnValue(answer.promise);
       page.joinFlow().onCodeInput('K7MX-9P4R');
@@ -497,20 +575,16 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       await selectJoin();
 
       expect(page.joinFlow().step()).toBe('code');
-      expect(exists('.preview-group-name')).toBeFalse();
+      expect(modalCtrl.create).not.toHaveBeenCalled();
     });
 
-    it('Optionswechsel nach der Vorschau verwirft sie; zurück zu einem Anwendungsfall stellt dessen Vorschlag her (AK7, AK2)', async () => {
-      await toPreview();
-
+    it('zurück zu einem Anwendungsfall stellt dessen Vorschlag und „Gruppe erstellen“ her (AK2)', async () => {
       page.select('travel');
       await update();
+
       expect(page.name.value).toBe(suggestion('travel'));
       expect(exists('ion-button.btn-create')).toBeTrue();
-
-      await selectJoin();
-      expect(page.joinFlow().step()).toBe('code');
-      expect(page.joinFlow().preview()).toBeNull();
+      expect(exists('ion-input.invitation-code-input')).toBeFalse();
     });
 
     it('ein selbst eingegebener Name bleibt über den Wechsel zu „Gruppe beitreten“ und zurück erhalten', async () => {
@@ -547,8 +621,25 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(page.name.value).toBe(suggestion('household'));
     });
 
+    it('Sheet lässt sich nicht öffnen: zurück zur Codeeingabe', async () => {
+      spyOn(console, 'error');
+      modalCtrl.create.and.rejectWith(new Error('kaputt'));
+
+      await toPreview();
+
+      expect(page.joinFlow().step()).toBe('code');
+    });
+
     describe('Seite verlassen und wieder betreten (Review F-001/F-002)', () => {
-      it('Profil und zurück: Beitritt bedienbar, Code übernommen, eine alte Vorschau-Antwort erscheint nicht', async () => {
+      it('Verlassen schließt ein offenes Vorschau-Sheet (Kontextverlust)', async () => {
+        await toPreview();
+
+        page.ionViewWillLeave();
+
+        expect(lastModal().dismiss).toHaveBeenCalledOnceWith(undefined, JOIN_CONTEXT_LOST_ROLE);
+      });
+
+      it('Profil und zurück: Beitritt bedienbar, Code übernommen, eine alte Vorschau-Antwort öffnet kein Sheet', async () => {
         const answer = deferred<InvitationPreviewResult>();
         invitations.previewInvitation.and.returnValue(answer.promise);
         page.joinFlow().onCodeInput('K7MX-9P4R');
@@ -564,10 +655,12 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
         expect(page.joinFlow().checking()).toBeFalse();
         expect(page.joinFlow().code()).toBe('K7MX-9P4R');
         expect(button('btn-check').disabled).toBeFalse();
+        expect(modalCtrl.create).not.toHaveBeenCalled();
 
         invitations.previewInvitation.and.resolveTo({ status: 'ok', preview: preview() });
         await page.joinFlow().checkCode();
-        expect(page.joinFlow().step()).withContext('neue Prüfung möglich').toBe('preview');
+        await update();
+        expect(modalCtrl.create).withContext('neue Prüfung öffnet das Sheet').toHaveBeenCalledTimes(1);
       });
 
       it('laufender Beitritt beim Verlassen: nach der Rückkehr gesperrt; die alte ok-Antwort wird genau einmal übernommen', async () => {

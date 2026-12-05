@@ -71,40 +71,16 @@
         </ion-button>
         </ng-container>
 
-        <!-- Gruppe beitreten (DIV-128): Feld und Vorschau sind die gemeinsamen Bausteine des Beitritts-Sheets (DIV-127);
-             Buttons am Ende des Inhalts (nicht fixiert), damit die Tastatur auf kleinen Displays nichts verdeckt. -->
+        <!-- Gruppe beitreten (DIV-128): Codefeld (gemeinsamer Baustein mit dem Beitritts-Sheet) inline, Button am Ende des
+             Inhalts (nicht fixiert, Tastatur). Vorschau und Bestätigung öffnen sich danach als Bottom Sheet. -->
         <ng-template #joinSection>
           <div class="join-section" *ngIf="joinFlow() as flow">
-            <ng-container *ngIf="flow.step() === 'code'">
-              <app-group-join-code-field [flow]="flow"></app-group-join-code-field>
-              <ion-button expand="block" shape="round" class="btn-check" (click)="flow.checkCode()"
-                          [disabled]="flow.checking() || saving()">
-                <ion-spinner *ngIf="flow.checking()" name="crescent" slot="start"></ion-spinner>
-                {{ 'groups.join.btn_check' | translate }}
-              </ion-button>
-            </ng-container>
-
-            <ng-container *ngIf="flow.step() === 'preview' && flow.preview()">
-              <app-group-join-preview class="join-preview" [flow]="flow"></app-group-join-preview>
-              <div class="join-actions">
-                <ng-container *ngIf="!flow.alreadyMember(); else backOnly">
-                  <ion-button fill="outline" color="medium" shape="round" class="btn-cancel" (click)="flow.back()"
-                              [disabled]="saving()">
-                    {{ 'groups.join.btn_cancel' | translate }}
-                  </ion-button>
-                  <ion-button shape="round" class="btn-join" (click)="flow.join()" [disabled]="saving()">
-                    <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
-                    {{ 'onboarding.start.join.submit' | translate }}
-                  </ion-button>
-                </ng-container>
-                <ng-template #backOnly>
-                  <ion-button fill="outline" color="medium" shape="round" class="btn-back" (click)="flow.back()"
-                              [disabled]="saving()">
-                    {{ 'groups.join.btn_back' | translate }}
-                  </ion-button>
-                </ng-template>
-              </div>
-            </ng-container>
+            <app-group-join-code-field [flow]="flow"></app-group-join-code-field>
+            <ion-button expand="block" shape="round" class="btn-check" (click)="flow.checkCode()"
+                        [disabled]="flow.checking() || saving() || flow.step() !== 'code'">
+              <ion-spinner *ngIf="flow.checking()" name="crescent" slot="start"></ion-spinner>
+              {{ 'groups.join.btn_check' | translate }}
+            </ion-button>
           </div>
         </ng-template>
       </ion-col>

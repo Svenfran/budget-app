@@ -1,4 +1,4 @@
-import { computed, signal, WritableSignal } from '@angular/core';
+import { computed, Signal, signal, WritableSignal } from '@angular/core';
 import { isSupportedCurrency } from 'src/app/constants/currency';
 import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-invitation-preview-dto';
 import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
@@ -78,7 +78,12 @@ export class GroupJoinFlow {
   /** Normalisierter Code des letzten Beitrittsversuchs mit unbekanntem Ausgang (Status 0/5xx). */
   private unknownOutcomeCode: string | null = null;
 
-  constructor(private readonly options: GroupJoinFlowOptions) {}
+  /** Beitritt läuft (nur lesend; das Signal gehört dem Host). */
+  readonly saving: Signal<boolean>;
+
+  constructor(private readonly options: GroupJoinFlowOptions) {
+    this.saving = options.saving.asReadonly();
+  }
 
   get isDetached(): boolean {
     return this.detached;

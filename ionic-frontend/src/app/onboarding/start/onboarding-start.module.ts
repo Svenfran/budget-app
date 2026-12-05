@@ -4,7 +4,6 @@ import { ReactiveFormsModule } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
 import { GroupJoinCodeFieldComponent } from 'src/app/components/group-join-sheet/group-join-code-field.component';
-import { GroupJoinPreviewComponent } from 'src/app/components/group-join-sheet/group-join-preview.component';
 import { OnboardingStartPageRoutingModule } from './onboarding-start-routing.module';
 import { OnboardingStartPage } from './onboarding-start.page';
 
@@ -16,7 +15,6 @@ import { OnboardingStartPage } from './onboarding-start.page';
     TranslateModule,
     OnboardingStartPageRoutingModule,
     GroupJoinCodeFieldComponent,
-    GroupJoinPreviewComponent,
   ],
   declarations: [OnboardingStartPage]
 })
