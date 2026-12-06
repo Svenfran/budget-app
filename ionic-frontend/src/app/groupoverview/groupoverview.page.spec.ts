@@ -82,7 +82,7 @@ describe('GroupoverviewPage – Gruppe auswählen', () => {
     expect(groupService.activeGroupId()).toBe(wg.id);
   });
 
-  it('„+“ im Header öffnet das Sheet „Gruppe hinzufügen“, „Gruppe bearbeiten“ das Sheet mit der Gruppe (DIV-80)', async () => {
+  it('„+“ im Header öffnet das Sheet „Gruppe erstellen“, „Gruppe bearbeiten“ das Sheet mit der Gruppe (DIV-80)', async () => {
     // Modal nur als Stub: ein echtes Overlay würde spätere Layout-Tests verdecken
     const modal = { present: jasmine.createSpy('present').and.resolveTo(), querySelector: () => null };
     const create = spyOn(TestBed.inject(ModalController), 'create').and.resolveTo(modal as unknown as HTMLIonModalElement);

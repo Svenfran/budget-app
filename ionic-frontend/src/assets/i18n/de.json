@@ -543,7 +543,7 @@
         "empty": "Keine Kategorien vorhanden!"
     },
     "groups": {
-        "title": "Gruppen bearbeiten",
+        "title": "Gruppen verwalten",
         "header": "MEINE GRUPPEN",
         "empty": "Keine Gruppen vorhanden.",
         "group": {
@@ -553,7 +553,7 @@
         "menu": {
             "more_actions": "Weitere Aktionen",
             "members": "Mitglieder verwalten",
-            "members_hint": "Mitglieder anzeigen, Admin festlegen und Mitglieder hinzufügen",
+            "members_hint": "Mitglieder anzeigen, Admin festlegen und Personen einladen",
             "edit": "Gruppe bearbeiten",
             "edit_hint": "Name und Währung ändern",
             "delete": "Gruppe löschen",
@@ -561,12 +561,12 @@
         },
         "select_sheet": {
             "title": "Gruppe auswählen",
-            "create": "Neue Gruppe erstellen",
+            "create": "Gruppe erstellen",
             "join": "Gruppe beitreten",
             "manage": "Gruppen verwalten"
         },
         "form_sheet": {
-            "title_create": "Gruppe hinzufügen",
+            "title_create": "Gruppe erstellen",
             "title_edit": "Gruppe bearbeiten",
             "name_label": "Gruppenname",
             "name_required": "Bitte gib einen Gruppennamen ein.",

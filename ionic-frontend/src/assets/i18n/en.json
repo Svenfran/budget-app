@@ -31,16 +31,16 @@
         "group": "Group:",
         "groups": {
             "header": "GROUPS",
-            "all": "My Groups",
-            "edit": "Manage Groups",
-            "create": "Create Group",
-            "join": "Join Group",
-            "no_groups": "No Groups available."
+            "all": "My groups",
+            "edit": "Manage groups",
+            "create": "Create group",
+            "join": "Join group",
+            "no_groups": "No groups available."
         },
         "categories": {
             "header": "CATEGORIES",
-            "edit": "Edit Categories",
-            "create": "Add Category"
+            "edit": "Edit categories",
+            "create": "Add category"
         },
         "statistics": {
             "header": "STATISTICS",
@@ -543,7 +543,7 @@
         "empty": "No categories available!"
     },
     "groups": {
-        "title": "Edit groups",
+        "title": "Manage groups",
         "header": "MY GROUPS",
         "empty": "No groups available!",
         "group": {
@@ -553,7 +553,7 @@
         "menu": {
             "more_actions": "More actions",
             "members": "Manage members",
-            "members_hint": "Show members, set the admin and add members",
+            "members_hint": "Show members, set the admin and invite people",
             "edit": "Edit group",
             "edit_hint": "Change name and currency",
             "delete": "Delete group",
@@ -561,12 +561,12 @@
         },
         "select_sheet": {
             "title": "Select group",
-            "create": "Create new group",
+            "create": "Create group",
             "join": "Join group",
             "manage": "Manage groups"
         },
         "form_sheet": {
-            "title_create": "Add group",
+            "title_create": "Create group",
             "title_edit": "Edit group",
             "name_label": "Group name",
             "name_required": "Please enter a group name.",

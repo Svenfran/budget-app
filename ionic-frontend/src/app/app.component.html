@@ -19,9 +19,10 @@
         <ion-list-header>
           <ion-label color="medium">{{ 'navigation.groups.header' | translate }}</ion-label>
         </ion-list-header>
-        <ion-item button lines="none" (click)="isOpen = !isOpen" [class.active-parent]="isOpen" detail="false">
-          <ion-icon slot="start" name="chevron-up" *ngIf="!isOpen"></ion-icon>
-          <ion-icon slot="start" name="chevron-down" *ngIf="isOpen"></ion-icon>
+        <ion-item button lines="none" class="menu-groups-toggle" (click)="isOpen = !isOpen" [class.active-parent]="isOpen" detail="false">
+          <!-- Chevron zeigt die Richtung des nächsten Tipps (DIV-129): eingeklappt nach unten, aufgeklappt nach oben -->
+          <ion-icon slot="start" name="chevron-down" *ngIf="!isOpen"></ion-icon>
+          <ion-icon slot="start" name="chevron-up" *ngIf="isOpen"></ion-icon>
           <ion-label>{{ 'navigation.groups.all' | translate }} ({{ sideNavGroups().length }})</ion-label>
         </ion-item>
         <ion-list *ngIf="isOpen">
@@ -55,7 +56,7 @@
         </ion-item>
 
         <ion-menu-toggle menu="m1">
-          <ion-item lines="none" routerLink="/groupoverview" button>
+          <ion-item lines="none" class="menu-manage-groups" routerLink="/groupoverview" button>
             <ion-icon name="settings-outline" slot="start"></ion-icon>
             <ion-label>{{ 'navigation.groups.edit' | translate }}</ion-label>
           </ion-item>
