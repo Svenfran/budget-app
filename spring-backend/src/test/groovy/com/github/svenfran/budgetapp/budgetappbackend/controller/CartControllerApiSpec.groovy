@@ -36,9 +36,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <pre>
  * #   Frontend-Stelle                                Status Code                                  Legacy-Text (ohne Header)                  Test
  * M1  cart.service.ts (add/update/settlement add+update) 400 DATE_NOT_WITHIN_MEMBERSHIP (+userId)  'Date purchased is not within membership period'  CartControllerApiSpec
- * M2  group.service.ts addMemberErrorKey            404  USER_NOT_FOUND                        'User with email <E-Mail> not found'       GroupControllerApiSpec
- * M3  group.service.ts addMemberErrorKey            403  MEMBER_EQUALS_OWNER                   'New member equals group owner'            GroupControllerApiSpec
- * M4  group.service.ts addMemberErrorKey            403  MEMBER_ALREADY_EXISTS                 'Member already exists'                    GroupControllerApiSpec
  * M5  auth-error-message.ts (nur Registrierung)     400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  AuthenticationControllerApiSpec
  * M8  userprofile.service.ts changeUserName         400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 UserProfileControllerApiSpec
  * M9  userprofile.service.ts changeUserEmail        400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  UserProfileControllerApiSpec
@@ -74,6 +71,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * DIV-121: Der alte Reset (PUT /api/userprofile/password-reset, ehemals M10) ist stillgelegt und antwortet 410 ohne
  * Body; ältere App-Versionen können keinen Reset mehr auslösen. INVALID_PASSWORD (neues Passwort verletzt die
  * Passwortregel) wertet das Frontend nicht aus.
+ * DIV-129: Das direkte Hinzufügen per E-Mail ist stillgelegt (POST /api/groups/add-new-member antwortet 410 ohne Body,
+ * GroupControllerApiSpec). M2–M4 sind entfallen; ältere App-Versionen zeigen dort die allgemeine Fehlermeldung.
+ * MEMBER_EQUALS_OWNER existiert nicht mehr; MEMBER_ALREADY_EXISTS bleibt über I3.
  * U1/U2: Das Frontend wertet den Status 401 aus (geschützter Request → Refresh + Retry; Refresh → Session beenden),
  * nicht Code oder Text; fachliche 403 lösen keinen Refresh aus. Login-Fehler bleiben 403 mit leerem Body (DIV-64).
  * Alle übrigen gemappten Exceptions haben ebenfalls einen Code (ApiErrorCode, RestResponseEntityExceptionHandlerSpec),

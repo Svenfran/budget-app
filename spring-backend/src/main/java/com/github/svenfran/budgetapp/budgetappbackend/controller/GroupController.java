@@ -53,10 +53,14 @@ public class GroupController {
         return new ResponseEntity<>(newGroup, HttpStatus.CREATED);
     }
 
+    /**
+     * DIV-129: stillgelegt – fügte ohne Zustimmung per E-Mail hinzu. Antwortet ohne jede Wirkung 410 (leerer Body,
+     * Request-Body wird nicht gelesen); Beitritt nur noch per Einladungscode. Bleibt authentifiziert (ohne Anmeldung
+     * 401). Entfernen, sobald eine Mindest-App-Version erzwungen wird.
+     */
     @PostMapping("/groups/add-new-member")
-    public ResponseEntity<GroupMembersDto> addMemberToGroup(@RequestBody AddGroupMemberDto addGroupMemberDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException, MemberAlreadyExistsException, MemberEqualsOwnerException {
-        GroupMembersDto newGroup = groupService.addMemberToGroup(addGroupMemberDto);
-        return new ResponseEntity<>(newGroup, HttpStatus.CREATED);
+    public ResponseEntity<Void> addMemberToGroupRetired() {
+        return ResponseEntity.status(HttpStatus.GONE).build();
     }
 
     @PostMapping("/groups/remove-member-from-group")

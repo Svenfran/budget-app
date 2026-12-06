@@ -42,7 +42,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 42
+        gemappt.size() == 41
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -84,7 +84,6 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         InvalidPasswordResetCodeException                || PASSWORD_RESET_CODE_INVALID
         NotOwnerOfGroupException                         || NOT_GROUP_OWNER
         MemberAlreadyExistsException                     || MEMBER_ALREADY_EXISTS
-        MemberEqualsOwnerException                       || MEMBER_EQUALS_OWNER
         NotMemberOfGroupException                        || NOT_GROUP_MEMBER
         NotOwnerOrMemberOfGroupException                 || NOT_GROUP_OWNER_OR_MEMBER
         NotOwnerOfCartException                          || NOT_CART_OWNER

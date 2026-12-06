@@ -184,15 +184,6 @@
                 "cancel": "Cancelar",
                 "ok": "Eliminar"
             },
-            "add_member": {
-                "error_message_service": {
-                    "message_success": "Usuario agregado al grupo.",
-                    "message_no_exists": "El usuario no existe.",
-                    "message_already_member": "El usuario ya es miembro del grupo.",
-                    "message_admin_is_member": "El nuevo miembro y el creador del grupo son la misma persona.",
-                    "message_default": "Ocurrió un error al agregar al miembro."
-                }
-            },
             "remove_member": {
                 "header": "Eliminar miembro:",
                 "message": "¿Deseas eliminar al miembro \"{{memberName}}\" del grupo \"{{group}}\" incluyendo todos los gastos guardados?",
@@ -552,7 +543,7 @@
         "empty": "¡No hay categorías!"
     },
     "groups": {
-        "title": "Editar grupos",
+        "title": "Gestionar grupos",
         "header": "MIS GRUPOS",
         "empty": "No hay grupos.",
         "group": {
@@ -562,7 +553,7 @@
         "menu": {
             "more_actions": "Más acciones",
             "members": "Gestionar miembros",
-            "members_hint": "Ver miembros, definir el administrador y añadir miembros",
+            "members_hint": "Ver miembros, definir el administrador e invitar personas",
             "edit": "Editar grupo",
             "edit_hint": "Cambiar el nombre y la moneda",
             "delete": "Eliminar grupo",
@@ -570,12 +561,12 @@
         },
         "select_sheet": {
             "title": "Seleccionar grupo",
-            "create": "Crear grupo nuevo",
+            "create": "Crear grupo",
             "join": "Unirse a un grupo",
             "manage": "Gestionar grupos"
         },
         "form_sheet": {
-            "title_create": "Añadir grupo",
+            "title_create": "Crear grupo",
             "title_edit": "Editar grupo",
             "name_label": "Nombre del grupo",
             "name_required": "Introduce un nombre para el grupo.",
@@ -594,20 +585,14 @@
         },
         "members_sheet": {
             "title": "Gestionar miembros",
-            "add_title": "Añadir miembro",
-            "btn_add_member": "Añadir miembro",
             "section_members": "MIEMBROS",
             "admin_badge": "Admin",
             "no_members": "Todavía no hay más miembros.",
             "make_admin": "Hacer administrador",
             "remove": "Eliminar miembro",
             "member_actions": "Acciones para {{memberName}}",
-            "email_label": "Correo electrónico",
-            "btn_cancel": "Cancelar",
-            "btn_add": "Añadir",
             "btn_close": "Cerrar",
-            "email_invalid": "Introduce un correo electrónico válido.",
-            "admin_hint": "El administrador del grupo puede eliminar miembros, cambiar el administrador y añadir nuevos miembros.",
+            "admin_hint": "El administrador del grupo puede eliminar miembros, cambiar el administrador e invitar personas.",
             "load_error": "No se pudieron cargar los miembros.",
             "btn_retry": "Reintentar",
             "btn_invite": "Invitar personas",

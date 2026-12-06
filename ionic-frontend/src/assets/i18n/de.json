@@ -184,15 +184,6 @@
                 "cancel": "Abbrechen",
                 "ok": "Löschen"
             },
-            "add_member": {
-                "error_message_service": {
-                    "message_success": "Benutzer wurde zur Gruppe hinzugefügt.",
-                    "message_no_exists": "Benutzer existiert nicht.",
-                    "message_already_member": "Der Benutzer ist bereits Mitglied der Gruppe.",
-                    "message_admin_is_member": "Neues Mitglied und Gruppenersteller sind identisch.",
-                    "message_default": "Beim Hinzufügen des Mitglieds ist ein Fehler aufgetreten."
-                }
-            },
             "remove_member": {
                 "header": "Mitglied entfernen:",
                 "message": "Möchtest du das Mitglied \"{{memberName}}\" wirklich aus der Gruppe \"{{group}}\" entfernen inkl. aller gespeicherten Ausgaben?",
@@ -552,7 +543,7 @@
         "empty": "Keine Kategorien vorhanden!"
     },
     "groups": {
-        "title": "Gruppen bearbeiten",
+        "title": "Gruppen verwalten",
         "header": "MEINE GRUPPEN",
         "empty": "Keine Gruppen vorhanden.",
         "group": {
@@ -562,7 +553,7 @@
         "menu": {
             "more_actions": "Weitere Aktionen",
             "members": "Mitglieder verwalten",
-            "members_hint": "Mitglieder anzeigen, Admin festlegen und Mitglieder hinzufügen",
+            "members_hint": "Mitglieder anzeigen, Admin festlegen und Personen einladen",
             "edit": "Gruppe bearbeiten",
             "edit_hint": "Name und Währung ändern",
             "delete": "Gruppe löschen",
@@ -570,12 +561,12 @@
         },
         "select_sheet": {
             "title": "Gruppe auswählen",
-            "create": "Neue Gruppe erstellen",
+            "create": "Gruppe erstellen",
             "join": "Gruppe beitreten",
             "manage": "Gruppen verwalten"
         },
         "form_sheet": {
-            "title_create": "Gruppe hinzufügen",
+            "title_create": "Gruppe erstellen",
             "title_edit": "Gruppe bearbeiten",
             "name_label": "Gruppenname",
             "name_required": "Bitte gib einen Gruppennamen ein.",
@@ -594,20 +585,14 @@
         },
         "members_sheet": {
             "title": "Mitglieder verwalten",
-            "add_title": "Mitglied hinzufügen",
-            "btn_add_member": "Mitglied hinzufügen",
             "section_members": "MITGLIEDER",
             "admin_badge": "Admin",
             "no_members": "Noch keine weiteren Mitglieder.",
             "make_admin": "Zum Admin machen",
             "remove": "Mitglied entfernen",
             "member_actions": "Aktionen für {{memberName}}",
-            "email_label": "E-Mail-Adresse",
-            "btn_cancel": "Abbrechen",
-            "btn_add": "Hinzufügen",
             "btn_close": "Schließen",
-            "email_invalid": "Bitte gib eine gültige E-Mail-Adresse an.",
-            "admin_hint": "Der Gruppenadmin kann Mitglieder entfernen, den Admin wechseln und neue Mitglieder hinzufügen.",
+            "admin_hint": "Der Gruppenadmin kann Mitglieder entfernen, den Admin wechseln und Personen einladen.",
             "load_error": "Die Mitglieder konnten nicht geladen werden.",
             "btn_retry": "Erneut versuchen",
             "btn_invite": "Personen einladen",

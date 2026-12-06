@@ -31,16 +31,16 @@
         "group": "Group:",
         "groups": {
             "header": "GROUPS",
-            "all": "My Groups",
-            "edit": "Manage Groups",
-            "create": "Create Group",
-            "join": "Join Group",
-            "no_groups": "No Groups available."
+            "all": "My groups",
+            "edit": "Manage groups",
+            "create": "Create group",
+            "join": "Join group",
+            "no_groups": "No groups available."
         },
         "categories": {
             "header": "CATEGORIES",
-            "edit": "Edit Categories",
-            "create": "Add Category"
+            "edit": "Edit categories",
+            "create": "Add category"
         },
         "statistics": {
             "header": "STATISTICS",
@@ -183,15 +183,6 @@
                 "message": "Do you really want to delete the group \"{{groupName}}\"? All expenses, settlement payments, shopping lists, categories and other group data will be permanently removed.",
                 "cancel": "Cancel",
                 "ok": "Delete"
-            },
-            "add_member": {
-                "error_message_service": {
-                    "message_success": "User has been added to the group.",
-                    "message_no_exists": "User does not exist.",
-                    "message_already_member": "The user is already a member of the group.",
-                    "message_admin_is_member": "New member and group admin are identical.",
-                    "message_default": "An error occurred while adding the member. Please try again."
-                }
             },
             "remove_member": {
                 "header": "Remove member:",
@@ -552,7 +543,7 @@
         "empty": "No categories available!"
     },
     "groups": {
-        "title": "Edit groups",
+        "title": "Manage groups",
         "header": "MY GROUPS",
         "empty": "No groups available!",
         "group": {
@@ -562,7 +553,7 @@
         "menu": {
             "more_actions": "More actions",
             "members": "Manage members",
-            "members_hint": "Show members, set the admin and add members",
+            "members_hint": "Show members, set the admin and invite people",
             "edit": "Edit group",
             "edit_hint": "Change name and currency",
             "delete": "Delete group",
@@ -570,12 +561,12 @@
         },
         "select_sheet": {
             "title": "Select group",
-            "create": "Create new group",
+            "create": "Create group",
             "join": "Join group",
             "manage": "Manage groups"
         },
         "form_sheet": {
-            "title_create": "Add group",
+            "title_create": "Create group",
             "title_edit": "Edit group",
             "name_label": "Group name",
             "name_required": "Please enter a group name.",
@@ -594,20 +585,14 @@
         },
         "members_sheet": {
             "title": "Manage members",
-            "add_title": "Add member",
-            "btn_add_member": "Add member",
             "section_members": "MEMBERS",
             "admin_badge": "Admin",
             "no_members": "No other members yet.",
             "make_admin": "Make admin",
             "remove": "Remove member",
             "member_actions": "Actions for {{memberName}}",
-            "email_label": "Email address",
-            "btn_cancel": "Cancel",
-            "btn_add": "Add",
             "btn_close": "Close",
-            "email_invalid": "Please enter a valid email address.",
-            "admin_hint": "The group admin can remove members, change the admin and add new members.",
+            "admin_hint": "The group admin can remove members, change the admin and invite people.",
             "load_error": "The members could not be loaded.",
             "btn_retry": "Try again",
             "btn_invite": "Invite people",

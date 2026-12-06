@@ -23,6 +23,7 @@ import { GroupInvitationService, InvitationRequestOptions } from 'src/app/servic
 import { ShareService } from 'src/app/service/share.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 import de from 'src/assets/i18n/de.json';
+import en from 'src/assets/i18n/en.json';
 import es from 'src/assets/i18n/es.json';
 
 /** Offener Request an den GroupInvitationService-Fake (DIV-126). */
@@ -43,7 +44,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
   let loads: { groupId: number; options: LoadOptions; resolve: (ok: boolean) => void }[];
   let changeGroupOwner: jasmine.Spy;
   let removeMemberFromGroup: jasmine.Spy;
-  let addMemberToGroup: jasmine.Spy;
   let loadUserBalances: jasmine.Spy;
   let alerts: jasmine.SpyObj<AlertService>;
   /** Anmelde-Sitzung wie GroupService.session(): ein Wechsel macht ältere sessionGuards ungültig (DIV-126). */
@@ -109,7 +109,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
     loads = [];
     changeGroupOwner = jasmine.createSpy('changeGroupOwner').and.resolveTo(true);
     removeMemberFromGroup = jasmine.createSpy('removeMemberFromGroup').and.resolveTo(true);
-    addMemberToGroup = jasmine.createSpy('addMemberToGroup').and.resolveTo({ ok: true });
     // Ohne offenen Saldo bleibt der bisherige Bestätigungs-Alert (DIV-109)
     loadUserBalances = jasmine.createSpy('loadUserBalances').and.resolveTo([]);
     alerts = alertServiceSpy();
@@ -151,7 +150,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
             sessionGuard: () => { const started = sessionNo; return () => sessionNo === started; },
             getGroupMembers: jasmine.createSpy('getGroupMembers').and.callFake((groupId: number, options: LoadOptions) =>
               new Promise<boolean>(resolve => loads.push({ groupId, options, resolve }))),
-            changeGroupOwner, removeMemberFromGroup, addMemberToGroup,
+            changeGroupOwner, removeMemberFromGroup,
           },
         },
       ],
@@ -177,7 +176,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(el.querySelector('ion-spinner')).not.toBeNull();
       expect(names(el)).toEqual([]);
       expect(menuButtons(el)).toBe(0);
-      expect(el.querySelector('.btn-add-member')).toBeNull();
+      expect(el.querySelector('.btn-invite')).toBeNull();
     });
 
     it('Antwort eines geschlossenen Sheets überschreibt die Liste eines neueren nicht (Codex F-003)', async () => {
@@ -232,18 +231,21 @@ describe('MembersSheetComponent (DIV-80)', () => {
   });
 
   describe('Rechte und Aktionen', () => {
-    it('Admin: Button „Mitglied hinzufügen“ und ⋮ bei allen außer der Admin-Zeile (AC 7, 8)', async () => {
+    it('Admin: „Personen einladen“ als einzige Hinzufüge-Aktion, kein E-Mail-Hinzufügen, ⋮ bei allen außer der Admin-Zeile (AC 7, 8; DIV-129)', async () => {
       const { el } = await loaded();
 
-      expect(el.querySelector('.btn-add-member')).not.toBeNull();
+      expect(el.querySelector('.btn-invite')).not.toBeNull();
+      expect(el.querySelector('.btn-add-member')).toBeNull();
+      expect(el.querySelector('.member-email-input')).toBeNull();
       const withMenu = Array.from(el.querySelectorAll('.member-row')).map(row => !!row.querySelector('.member-menu-button'));
       expect(withMenu).toEqual([false, true, true]);
     });
 
-    it('Mitglied: kein „Mitglied hinzufügen“, ⋮ nur in der eigenen Zeile', async () => {
+    it('Mitglied: keine Hinzufüge-Aktion, ⋮ nur in der eigenen Zeile', async () => {
       session.next(aLoggedInUser({ id: ben.id, name: 'Ben' }));
       const { el } = await loaded();
 
+      expect(el.querySelector('.btn-invite')).toBeNull();
       expect(el.querySelector('.btn-add-member')).toBeNull();
       const withMenu = Array.from(el.querySelectorAll('.member-row')).map(row => !!row.querySelector('.member-menu-button'));
       expect(withMenu).toEqual([false, true, false]);
@@ -269,7 +271,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(changeGroupOwner).toHaveBeenCalledOnceWith({ newOwner: { id: ben.id, userName: 'Ben' }, groupId: WG });
       expect(names(el)).toEqual(['Ben', 'Anna', 'Cleo']);
       expect(menuButtons(el)).toBe(1); // nur noch die eigene Zeile (Austritt)
-      expect(el.querySelector('.btn-add-member')).toBeNull();
+      expect(el.querySelector('.btn-invite')).toBeNull();
     });
 
     it('gleichnamige Mitglieder: Liste und Dialoge mit „(#id)“, Requests unverändert mit ID und Namen (DIV-124)', async () => {
@@ -527,109 +529,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
     });
   });
 
-  describe('Mitglied hinzufügen (selbes Sheet)', () => {
-    it('wechselt im selben Sheet zur Eingabe und mit „Abbrechen“ zurück, ohne neues Modal (AC 9, 10, 11)', async () => {
-      const { fixture, component, el } = await loaded();
-
-      (el.querySelector('.btn-add-member') as HTMLElement).click();
-      fixture.detectChanges();
-      expect(component.view()).toBe('add');
-      expect(el.querySelector('h2')!.textContent!.trim()).toBe('groups.members_sheet.add_title');
-      expect(el.querySelector('.member-email-input')).not.toBeNull();
-      expect(el.querySelector('.member-list')).toBeNull();
-
-      (el.querySelector('.btn-cancel') as HTMLElement).click();
-      fixture.detectChanges();
-      expect(component.view()).toBe('list');
-      expect(names(el)).toEqual(['Anna', 'Ben', 'Cleo']);
-      expect(addMemberToGroup).not.toHaveBeenCalled();
-      expect(modalCtrl.dismiss).not.toHaveBeenCalled();
-    });
-
-    it('fokussiert beim Wechsel in die Eingabe wirklich das E-Mail-Feld – auch beim zweiten Mal', async () => {
-      const { fixture, component, el } = await loaded();
-      const nativeInput = async () => {
-        fixture.detectChanges();
-        const input = el.querySelector('ion-input.member-email-input') as HTMLIonInputElement;
-        await ionicReady(el);
-        // das Sheet fokussiert einen Frame nach dem Rendern; zwei Frames warten
-        for (let i = 0; i < 2; i++) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
-        return input.getInputElement();
-      };
-
-      component.openAdd();
-      const input = await nativeInput();
-      expect(document.activeElement).toBe(input);
-
-      component.cancelAdd();
-      fixture.detectChanges();
-      (document.activeElement as HTMLElement | null)?.blur();
-      component.openAdd();
-      const second = await nativeInput();
-      expect(document.activeElement).toBe(second);
-    });
-
-    it('ungültige E-Mail: Feldfehler, kein Request (A4)', async () => {
-      const { fixture, component, el } = await loaded();
-      component.openAdd();
-      component.email.setValue('kein-mail');
-
-      await component.submitAdd();
-      fixture.detectChanges();
-
-      expect(addMemberToGroup).not.toHaveBeenCalled();
-      expect(el.querySelector('.error-email')!.textContent!.trim()).toBe('groups.members_sheet.email_invalid');
-      expect(component.view()).toBe('add');
-    });
-
-    it('Erfolg: getrimmte E-Mail gesendet, zurück zur Liste (AC 11)', async () => {
-      const { component } = await loaded();
-      component.openAdd();
-      component.email.setValue('  dora@example.com ');
-
-      await component.submitAdd();
-
-      expect(addMemberToGroup).toHaveBeenCalledOnceWith({ id: WG, name: 'WG', newMemberEmail: 'dora@example.com' });
-      expect(component.view()).toBe('list');
-      expect(component.saving()).toBeFalse();
-    });
-
-    it('Server-Fehler: Meldung unter dem Feld, Eingabe bleibt; neue Eingabe blendet sie aus (E6)', async () => {
-      const { fixture, component, el } = await loaded();
-      addMemberToGroup.and.resolveTo({ ok: false, errorKey: 'alerts.group.add_member.error_message_service.message_already_member' });
-      component.openAdd();
-      component.email.setValue('ben@example.com');
-
-      await component.submitAdd();
-      fixture.detectChanges();
-
-      expect(component.view()).toBe('add');
-      expect(component.email.value).toBe('ben@example.com');
-      expect(el.querySelector('.error-email')!.textContent!.trim())
-        .toBe('alerts.group.add_member.error_message_service.message_already_member');
-
-      component.onEmailInput();
-      fixture.detectChanges();
-      expect(el.querySelector('.error-email')).toBeNull();
-    });
-
-    it('sperrt während des Requests einen zweiten Versuch', async () => {
-      let resolve!: (r: { ok: true }) => void;
-      addMemberToGroup.and.returnValue(new Promise(r => resolve = r));
-      const { component } = await loaded();
-      component.openAdd();
-      component.email.setValue('dora@example.com');
-
-      const first = component.submitAdd();
-      expect(component.saving()).toBeTrue();
-      await component.submitAdd();
-      resolve({ ok: true });
-      await first;
-
-      expect(addMemberToGroup).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe('Personen einladen (DIV-126)', () => {
     const FUTURE = '2999-01-01T00:00:00Z';
     const invitation = (overrides: Partial<GroupInvitationDto> = {}): GroupInvitationDto =>
@@ -679,15 +578,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
     const text = (el: HTMLElement, sel: string) => el.querySelector(sel)?.textContent?.trim();
 
     describe('Liste (AK1)', () => {
-      it('Admin: „Personen einladen“ als Hauptaktion über „Mitglied hinzufügen“ (Outline), Status wird geladen', async () => {
+      it('Admin: „Personen einladen“ als Hauptaktion, Status wird geladen', async () => {
         const { el } = await adminSheet();
 
         const invite = el.querySelector('.btn-invite') as HTMLElement;
-        const add = el.querySelector('.btn-add-member') as HTMLElement;
         expect(text(el, '.btn-invite')).toBe('groups.members_sheet.btn_invite');
         expect(invite.getAttribute('fill')).toBeNull();
-        expect(add.getAttribute('fill')).toBe('outline');
-        expect(invite.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(calls('get').map(call => call.groupId)).toEqual([WG]);
       });
 
@@ -1423,7 +1319,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
   });
 
   describe('Gruppe verschwindet (Codex F-002)', () => {
-    for (const view of ['list', 'add', 'invite'] as MembersSheetView[]) {
+    for (const view of ['list', 'invite'] as MembersSheetView[]) {
       it(`schließt in der Ansicht „${view}“ mit GROUP_GONE_ROLE`, async () => {
         const { fixture, component } = await loaded();
         component.view.set(view);
@@ -1475,21 +1371,22 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(changeGroupOwner).not.toHaveBeenCalled();
     });
 
-    it('schließt auch während eines Requests; das spätere Ergebnis ändert die Ansicht nicht mehr', async () => {
-      let resolve!: (r: { ok: true }) => void;
-      addMemberToGroup.and.returnValue(new Promise(r => resolve = r));
+    it('schließt auch während eines Requests; das spätere Ergebnis bewirkt nichts mehr', async () => {
+      let resolve!: (ok: boolean) => void;
+      alertRole = 'confirm';
+      changeGroupOwner.and.returnValue(new Promise(r => resolve = r));
       const { fixture, component } = await loaded();
-      component.openAdd();
-      component.email.setValue('dora@example.com');
-      const submit = component.submitAdd();
+      const pending = component.makeAdmin(ben);
+      await settle();
+      expect(changeGroupOwner).toHaveBeenCalledTimes(1);
 
       overview.set([]);
       fixture.detectChanges();
       expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, GROUP_GONE_ROLE, MODAL_ID);
 
-      resolve({ ok: true });
-      await submit;
-      expect(component.view()).toBe('add');
+      resolve(true);
+      await pending;
+      expect(component.view()).toBe('list');
       expect(modalCtrl.dismiss).toHaveBeenCalledTimes(1);
     });
   });
@@ -1520,10 +1417,10 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
     });
 
-    it('kein Überlauf; langer Name per Ellipsis, voller Text im DOM; ⋮ mindestens 44 px; „Mitglied hinzufügen“ über der Liste', async () => {
+    it('kein Überlauf; langer Name per Ellipsis, voller Text im DOM; ⋮ mindestens 44 px; „Personen einladen“ über der Liste', async () => {
       // Ohne Loader zeigt die Pipe den Schlüssel; für die Breite zählen die echten (kurzen) Texte
       const translate = TestBed.inject(TranslateService);
-      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members: 'MITGLIEDER', btn_add_member: 'Mitglied hinzufügen' } } }, true);
+      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members: 'MITGLIEDER', btn_invite: 'Personen einladen' } } }, true);
       translate.use('de');
       const longName = 'Maximiliane-Alexandra von Hohenzollern-Sigmaringen';
       // langer Name an einem Mitglied: der Owner bin ich, mein Name kommt aus dem Profil (DIV-124: aktuellste Quelle)
@@ -1541,9 +1438,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(el.querySelector('.admin-badge')!.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
       expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(WIDTH + 0.5);
       expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
-      const add = (el.querySelector('.btn-add-member') as HTMLElement).getBoundingClientRect();
-      expect(add.right).toBeLessThanOrEqual(WIDTH + 0.5);
-      expect(add.bottom).toBeLessThanOrEqual(el.querySelector('.member-list')!.getBoundingClientRect().top + 0.5);
+      const invite = (el.querySelector('.btn-invite') as HTMLElement).getBoundingClientRect();
+      expect(invite.right).toBeLessThanOrEqual(WIDTH + 0.5);
+      expect(invite.bottom).toBeLessThanOrEqual(el.querySelector('.member-list')!.getBoundingClientRect().top + 0.5);
     });
 
     // Codex-Implementierungsreview 2 F-003: Statusfehler als Kachel, Touch-Ziel ≥ 44 px auch bei normaler Schrift
@@ -1575,29 +1472,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(icon.right).toBeLessThanOrEqual(WIDTH + 0.5);
     });
 
-    // Abbrechen bei offener Tastatur: Die Liste erscheint sofort, 'keyboardWillHide' entfernt den Offset erst danach.
-    // Mit Offset wäre die Liste kurz bis zu 90vh hoch (Flackern über die ganze Seite) – nur die Eingabe nutzt ihn.
-    describe('Tastatur-Offset', () => {
-      afterEach(() => document.documentElement.style.removeProperty('--keyboard-offset'));
-
-      it('gilt nur in der Eingabe, nicht in der Liste', async () => {
-        document.documentElement.style.setProperty('--keyboard-offset', '300px');
-        const { fixture, component, el } = await loaded();
-        const sheet = () => el.querySelector('.members-sheet') as HTMLElement;
-        const vh90 = window.innerHeight * 0.9;
-
-        component.openAdd();
-        fixture.detectChanges();
-        expect(getComputedStyle(sheet()).marginBottom).toBe('300px');
-        expect(parseFloat(getComputedStyle(sheet()).maxHeight)).toBeCloseTo(vh90 - 300, 0);
-
-        component.cancelAdd();
-        fixture.detectChanges();
-        expect(getComputedStyle(sheet()).marginBottom).toBe('0px');
-        expect(parseFloat(getComputedStyle(sheet()).maxHeight)).toBeCloseTo(vh90, 0);
-      });
-    });
-
     // Codex F-004: Android-Schriftgröße als Root-Schrift (am Dokument), Wirkung per getComputedStyle nachgewiesen
     describe('200 % Schrift', () => {
       afterEach(() => document.documentElement.style.fontSize = '');
@@ -1606,9 +1480,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
       beforeEach(() => {
         const translate = TestBed.inject(TranslateService);
         translate.setTranslation('de', { groups: { members_sheet: {
-          title: 'Mitglieder verwalten', add_title: 'Mitglied hinzufügen', btn_add_member: 'Mitglied hinzufügen',
+          title: 'Mitglieder verwalten', btn_invite: 'Personen einladen',
           section_members: 'MITGLIEDER', admin_badge: 'Admin', admin_hint: 'Der Gruppenadmin kann Mitglieder entfernen.',
-          email_label: 'E-Mail-Adresse', btn_cancel: 'Abbrechen', btn_add: 'Hinzufügen',
         } } }, true);
         translate.use('de');
       });
@@ -1626,12 +1499,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(parseFloat(getComputedStyle(title).fontSize)).toBeGreaterThanOrEqual(before * 1.9);
       }
 
-      it('Liste: kein Überlauf, Badge, ⋮ und „Mitglied hinzufügen“ innerhalb der Breite, Name gekürzt statt verdrängt', async () => {
+      it('Liste: kein Überlauf, Badge, ⋮ und „Personen einladen“ innerhalb der Breite, Name gekürzt statt verdrängt', async () => {
         const { fixture, el } = await loaded(wgMembers({ ownerName: 'Maximiliane Beispielhausen' }));
         await at200(el, fixture);
 
         expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
-        for (const sel of ['.admin-badge', '.member-menu-button', '.btn-add-member', '.btn-close']) {
+        for (const sel of ['.admin-badge', '.member-menu-button', '.btn-invite', '.btn-close']) {
           const r = el.querySelector(sel)!.getBoundingClientRect();
           expect(r.width).withContext(sel).toBeGreaterThan(0);
           expect(r.right).withContext(sel).toBeLessThanOrEqual(WIDTH + 0.5);
@@ -1639,46 +1512,33 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(el.querySelector('.member-name')!.getBoundingClientRect().width).toBeGreaterThan(0);
       });
 
-      // Codex-Implementierungsreview F-001: Kopf schrumpft nicht; ein Gruppenname mit 200 Zeichen darf Liste, Feld und
-      // Buttons nicht aus dem auf 90vh begrenzten Sheet drängen. Höhe wie ein 640 px hohes Handy über das Karma-iframe.
-      for (const view of ['list', 'add'] as MembersSheetView[]) {
-        it(`Gruppenname mit 200 Zeichen (Ansicht „${view}“): Untertitel höchstens zwei Zeilen, Inhalt und Aktionen sichtbar`, async () => {
-          const frame = window.frameElement as HTMLElement | null;
-          const frameHeight = frame?.style.height ?? '';
-          try {
-            if (frame) frame.style.height = '711px'; // 90vh = 640 px
-            const longName = 'Wohngemeinschaft '.repeat(12).slice(0, 200);
-            const sheet = create(WG, longName);
-            answer(loads.length - 1, wgMembers());
-            await settle();
-            if (view === 'add') sheet.component.openAdd();
-            await at200(sheet.el, sheet.fixture);
+      // Codex-Implementierungsreview F-001: Kopf schrumpft nicht; ein Gruppenname mit 200 Zeichen darf Liste und
+      // Aktionen nicht aus dem auf 90vh begrenzten Sheet drängen. Höhe wie ein 640 px hohes Handy über das Karma-iframe.
+      // Die Einladungsansicht prüft der eigene Test unter „Einladung (DIV-126)“.
+      it('Gruppenname mit 200 Zeichen (Liste): Untertitel höchstens zwei Zeilen, „Personen einladen“ sichtbar', async () => {
+        const frame = window.frameElement as HTMLElement | null;
+        const frameHeight = frame?.style.height ?? '';
+        try {
+          if (frame) frame.style.height = '711px'; // 90vh = 640 px
+          const longName = 'Wohngemeinschaft '.repeat(12).slice(0, 200);
+          const sheet = create(WG, longName);
+          answer(loads.length - 1, wgMembers());
+          await settle();
+          await at200(sheet.el, sheet.fixture);
 
-            const box = sheet.el.querySelector('.members-sheet')!.getBoundingClientRect();
-            const subtitle = sheet.el.querySelector('.sheet-subtitle') as HTMLElement;
-            const lineHeight = parseFloat(getComputedStyle(subtitle).fontSize) * 1.5;
-            expect(subtitle.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
-            expect(subtitle.textContent!.trim()).toBe(longName.trim());
-            const body = sheet.el.querySelector('.sheet-body')!.getBoundingClientRect();
-            const visible = view === 'list' ? ['.btn-add-member'] : ['ion-item.member-email-field'];
-            for (const sel of visible) {
-              const r = sheet.el.querySelector(sel)!.getBoundingClientRect();
-              expect(r.height).withContext(sel).toBeGreaterThan(0);
-              expect(r.top).withContext(sel).toBeGreaterThanOrEqual(body.top - 0.5);
-              expect(r.bottom).withContext(sel).toBeLessThanOrEqual(body.bottom + 0.5);
-            }
-            if (view === 'add') {
-              for (const sel of ['.btn-cancel', '.btn-add']) {
-                const r = sheet.el.querySelector(sel)!.getBoundingClientRect();
-                expect(r.bottom).withContext(sel).toBeLessThanOrEqual(box.bottom + 0.5);
-                expect(r.top).withContext(sel).toBeGreaterThanOrEqual(box.top - 0.5);
-              }
-            }
-          } finally {
-            if (frame) frame.style.height = frameHeight;
-          }
-        });
-      }
+          const subtitle = sheet.el.querySelector('.sheet-subtitle') as HTMLElement;
+          const lineHeight = parseFloat(getComputedStyle(subtitle).fontSize) * 1.5;
+          expect(subtitle.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+          expect(subtitle.textContent!.trim()).toBe(longName.trim());
+          const body = sheet.el.querySelector('.sheet-body')!.getBoundingClientRect();
+          const r = sheet.el.querySelector('.btn-invite')!.getBoundingClientRect();
+          expect(r.height).toBeGreaterThan(0);
+          expect(r.top).toBeGreaterThanOrEqual(body.top - 0.5);
+          expect(r.bottom).toBeLessThanOrEqual(body.bottom + 0.5);
+        } finally {
+          if (frame) frame.style.height = frameHeight;
+        }
+      });
 
       // DIV-126 Phase 4 (AK5): Einladung bei 200 % Schrift, mit den echten Texten (es hat die längsten)
       describe('Einladung (DIV-126)', () => {
@@ -1687,9 +1547,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
           const call = invitationCalls.filter(c => c.kind === 'get').pop()!;
           call.resolve({ status: 'ok', invitation: inv });
         };
-        const useLanguage = (lang: 'de' | 'es') => {
+        const useLanguage = (lang: 'de' | 'en' | 'es') => {
           const translate = TestBed.inject(TranslateService);
-          translate.setTranslation(lang, lang === 'de' ? de : es);
+          translate.setTranslation(lang, { de, en, es }[lang]);
           translate.use(lang);
         };
         const withinWidth = (el: HTMLElement, selectors: string[]) => {
@@ -1719,12 +1579,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
           return sheet;
         }
 
-        for (const lang of ['de', 'es'] as const) {
-          it(`Liste (${lang}): „Personen einladen“, „Mitglied hinzufügen“ und Statuszeile ohne Überlauf`, async () => {
+        for (const lang of ['de', 'en', 'es'] as const) {
+          it(`Liste (${lang}): „Personen einladen“ und Statuszeile ohne Überlauf`, async () => {
             useLanguage(lang);
             const { fixture, el } = await adminList(active);
             await at200(el, fixture);
-            withinWidth(el, ['.btn-invite', '.btn-add-member', '.invitation-status', '.invitation-status-code']);
+            withinWidth(el, ['.btn-invite', '.invitation-status', '.invitation-status-code']);
           });
 
           it(`aktive Einladung (${lang}): Code vollständig, Kopieren ≥ 44 px, Teilen und Deaktivieren innerhalb der Breite`, async () => {
@@ -1797,19 +1657,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
             if (frame) frame.style.height = frameHeight;
           }
         });
-      });
-
-      it('„Mitglied hinzufügen“: Feld und beide Buttons erreichbar, kein Überlauf', async () => {
-        const { fixture, component, el } = await loaded();
-        component.openAdd();
-        await at200(el, fixture);
-
-        expect(el.scrollWidth).toBeLessThanOrEqual(WIDTH);
-        for (const sel of ['.member-email-input', '.btn-cancel', '.btn-add']) {
-          const r = el.querySelector(sel)!.getBoundingClientRect();
-          expect(r.width).withContext(sel).toBeGreaterThan(0);
-          expect(r.right).withContext(sel).toBeLessThanOrEqual(WIDTH + 0.5);
-        }
       });
     });
   });

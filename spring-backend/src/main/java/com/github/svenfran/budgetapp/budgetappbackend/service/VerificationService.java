@@ -155,22 +155,6 @@ public class VerificationService {
         }
     }
 
-    public void verifyUserExists(User user) throws UserNotFoundException {
-        if (user == null) throw new UserNotFoundException("User not found");
-    }
-
-    public void verifyCurrentlyNoGroupMember(User user, Group group) throws MemberAlreadyExistsException {
-        if (group.getMembers().contains(user)) {
-            throw new MemberAlreadyExistsException("Member already exists");
-        }
-    }
-
-    public void verifyMemberNotGroupOwner(User newMember, User user) throws MemberEqualsOwnerException {
-        if (newMember.equals(user)) {
-            throw new MemberEqualsOwnerException("New member equals group owner");
-        }
-    }
-
     public void verifyIsOwnerOrMemberToRemove(User user, User removedMember, Group group) throws NotOwnerOfGroupException {
         if (!(user.equals(group.getOwner()) || user.equals(removedMember))) {
             throw new NotOwnerOfGroupException("User with Id " + user.getId() + " not allowed to remove other members from the group");

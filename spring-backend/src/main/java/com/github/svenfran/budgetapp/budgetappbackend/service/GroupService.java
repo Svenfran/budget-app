@@ -183,29 +183,11 @@ public class GroupService {
         return updatedGroup;
     }
 
-    @Transactional
-    public GroupMembersDto addMemberToGroup(AddGroupMemberDto addGroupMemberDto) throws GroupNotFoundException, UserNotFoundException, NotOwnerOfGroupException, MemberAlreadyExistsException, MemberEqualsOwnerException {
-        var user = dataLoaderService.getAuthenticatedUser();
-        var newMember = dataLoaderService.loadUserByEmail(addGroupMemberDto.getNewMemberEmail().trim());
-        verificationService.verifyUserExists(newMember);
-        var group = dataLoaderService.loadGroup(addGroupMemberDto.getId());
-        verificationService.verifyIsGroupOwner(user, group);
-        verificationService.verifyCurrentlyNoGroupMember(newMember, group);
-        verificationService.verifyMemberNotGroupOwner(newMember, user);
-
-        var groupMemberDto = addMemberInternal(group, newMember);
-        notificationService.sendGroupMemberAddedNotification(
-                group.getId(),
-                groupMemberDto
-        );
-        return groupMemberDto;
-    }
-
     /**
      * Nimmt einen Nutzer als Mitglied auf, ohne Prüfungen und ohne Notification (DIV-125): Mitgliedschaft, neue
-     * MEMBER-Historie ab heute, Einkäufe eines ehemaligen Mitglieds wieder sichtbar. Gemeinsamer Kern von
-     * {@link #addMemberToGroup} und dem Beitritt per Einladungscode; Rechte, Sperren und Notification verantwortet der
-     * Aufrufer in seiner Transaktion.
+     * MEMBER-Historie ab heute, Einkäufe eines ehemaligen Mitglieds wieder sichtbar. Einziger Aufrufer ist der Beitritt
+     * per Einladungscode (seit DIV-129 gibt es kein Hinzufügen per E-Mail mehr); Rechte, Sperren und Notification
+     * verantwortet der Aufrufer in seiner Transaktion.
      */
     public GroupMembersDto addMemberInternal(Group group, User newMember) {
         group.addMember(newMember);

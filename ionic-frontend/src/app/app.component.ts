@@ -38,7 +38,7 @@ import { groupIcon, GroupIcon } from './components/group-select-sheet/group-sele
   standalone: false,
 })
 export class AppComponent implements OnDestroy {
-  private userSub!: Subscription;
+  private userSub?: Subscription;
   public shoppingLists: Group[] = [];
   public sideNavGroups = this.groupService.groupsSideNav;
   public groupOverviewList = this.groupService.groupOverviewList;
@@ -346,7 +346,7 @@ export class AppComponent implements OnDestroy {
   }
 
   ngOnDestroy() {
-    this.userSub.unsubscribe();
+    this.userSub?.unsubscribe();
     this.reconnectedSub?.unsubscribe();
     this.resyncThrottle.reset();
     this.appStateListeners.forEach(listener => listener.then(handle => handle.remove()));

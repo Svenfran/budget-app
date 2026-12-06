@@ -14,6 +14,7 @@ import { MembersSheetView } from './members-sheet/members-sheet.component';
 import { membersSheetModalOptions } from './members-sheet/members-sheet-options';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { currencySymbol } from '../pipe/scientific.pipe';
+import { groupIcon, GroupIcon } from '../components/group-select-sheet/group-select-items';
 
 @Component({
   selector: 'app-groupoverview',
@@ -67,6 +68,11 @@ export class GroupoverviewPage implements OnInit {
     if (this.activeGroupId() !== group.id) {
       this.groupService.setActiveGroup(group);
     }
+  }
+
+  /** Icon der Gruppe: dieselbe Regel wie Seitenmenü, Auswahl-Sheet und Header-Chip (`groupIcon`, DIV-127/DIV-129). */
+  groupIconOf(group: GroupOverview): GroupIcon {
+    return groupIcon(group.memberCount);
   }
 
   /** Gruppenadmin (per User-ID, DIV-80): nur er sieht „Gruppe bearbeiten“ und „Gruppe löschen“. */

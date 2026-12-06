@@ -393,31 +393,34 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         1 * notificationService.sendGroupMemberAddedNotification(groupId, { it.updatedMember.id == cleo.id })
     }
 
-    def "Wiedereintritt per Code: neue MEMBER-Historie, die alte bleibt beendet, die Einkäufe sind wieder sichtbar"() {
-        given:
+    def "Wiedereintritt per Code: neue MEMBER-Historie, die alte bleibt beendet, die Einkäufe sind wieder sichtbar, fremde gelöschte bleiben gelöscht"() {
+        given: "neben Bens Einkauf ein bereits gelöschter Einkauf des Owners als Gegenprobe"
         def ben = fixtures.user()
         def wg = fixtures.group(members: [ben])
         def groupId = wg.group.id
         def bensEinkaufId = fixtures.cart(wg, user: ben).id
+        def ownerEinkaufId = fixtures.cart(wg, deleted: true).id
         flushAndClear()
         loginAs(userRepository.findById(wg.owner.id).get())
         groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ben.id)))
         def code = einladung(wg)
         testClock.today = TestData.REFERENCE_DATE.plusDays(3)
         loginAs(userRepository.findById(ben.id).get())
-        LOG.info('Szenario: Gruppe {}, Ben {} am {} entfernt (Einkauf {} gelöscht markiert), tritt am {} per Code wieder bei',
-                groupId, ben.id, TestData.REFERENCE_DATE, bensEinkaufId, testClock.today)
+        LOG.info('Szenario: Gruppe {}, Ben {} am {} entfernt (Einkauf {} gelöscht markiert), tritt am {} per Code wieder bei; gelöschter Owner-Einkauf {}',
+                groupId, ben.id, TestData.REFERENCE_DATE, bensEinkaufId, testClock.today, ownerEinkaufId)
 
         when:
         groupInvitationService.join(code, ben.id)
         flushAndClear()
         def geloescht = cartRepository.findById(bensEinkaufId).get().deleted
+        def ownerEinkaufGeloescht = cartRepository.findById(ownerEinkaufId).get().deleted
         def historie = membershipRepository.findByGroupIdAndUserId(groupId, ben.id).sort { it.id }.collect {
             [DateUtils.toLocalDate(it.membershipStart), it.membershipEnd == null ? null : DateUtils.toLocalDate(it.membershipEnd)] }
-        LOG.info('join -> Einkauf gelöscht {}, Bens Historie {}', geloescht, historie)
+        LOG.info('join -> Einkauf gelöscht {}, Owner-Einkauf gelöscht {}, Bens Historie {}', geloescht, ownerEinkaufGeloescht, historie)
 
         then:
         !geloescht
+        ownerEinkaufGeloescht
         historie == [[TestData.REFERENCE_DATE.minusYears(1), TestData.REFERENCE_DATE],
                      [TestData.REFERENCE_DATE.plusDays(3), null]]
     }

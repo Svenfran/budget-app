@@ -2,14 +2,14 @@ package com.github.svenfran.budgetapp.budgetappbackend.controller
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrency
-import com.github.svenfran.budgetapp.budgetappbackend.entity.User
-import com.github.svenfran.budgetapp.budgetappbackend.testsupport.Fixtures.GroupScenario
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.ApiRequests
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.http.MediaType
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -17,9 +17,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 
 /**
- * Fehlercode-Vertrag beim Hinzufügen von Mitgliedern mit Legacy-Text-Pins (Liste: {@link CartControllerApiSpec}) und
- * Rechte-Mapping (NotOwnerOfGroupException -> 403) für remove/change-owner/delete und JSON-Felder der Übersicht,
- * die das Frontend liest (ownerId, DIV-80).
+ * Stillgelegter Pfad add-new-member (DIV-129): antwortet für jede Rolle und jeden Body 410 ohne Body und ohne Wirkung,
+ * ohne Anmeldung 401. Rechte-Mapping (NotOwnerOfGroupException -> 403) für remove/change-owner/delete und JSON-Felder
+ * der Übersicht, die das Frontend liest (ownerId, DIV-80).
  * Gruppenwährung (DIV-77): currencyCode in allen Gruppen-Antworten, hasBookings in der Übersicht, 400 bei unbekanntem
  * Code, 409 mit Code CURRENCY_CHANGE_CONFIRMATION_REQUIRED bei unbestätigtem Wechsel (Liste in
  * {@link CartControllerApiSpec}, Eintrag S1). Legacy-Content-Type der Text-Fehlerantwort (DIV-108).
@@ -38,103 +38,116 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
     private static final String LEGACY_CONTENT_TYPE = 'application/json'
 
     @Autowired ObjectMapper objectMapper
+    @Autowired GroupRepository groupRepository
+    @Autowired GroupMembershipHistoryRepository membershipRepository
 
-    def "Unbekannte E-Mail beim Hinzufügen: 404 mit der E-Mail in der Meldung"() {
-        given:
-        def wg = fixtures.group()
-        LOG.info('Szenario: Gruppe {}, Owner {}, neue Adresse niemand@divvy.test ohne Nutzer', wg.group.id, wg.owner.id)
+    // ----- Stillgelegter Pfad add-new-member (DIV-129) -----
 
-        when:
-        def response = addNewMember(wg, wg.owner, 'niemand@divvy.test')
-        LOG.info('Antwort: {}', response.contentAsString)
-
-        then:
-        response.status == 404
-        // Legacy-Text (ältere App-Versionen erkennen den Fall per Substring der gesendeten Adresse)
-        response.contentAsString == 'User with email niemand@divvy.test not found'
-        0 * notificationService._
-    }
-
-    def "Owner fügt sich selbst hinzu: 403 'New member equals group owner'"() {
-        given:
-        def wg = fixtures.group()
-        LOG.info('Szenario: Gruppe {}, Owner {} fügt die eigene Adresse hinzu', wg.group.id, wg.owner.id)
-
-        when:
-        def response = addNewMember(wg, wg.owner, wg.owner.email)
-        LOG.info('Antwort: {}', response.contentAsString)
-
-        then:
-        response.status == 403
-        response.contentAsString == 'New member equals group owner'
-        0 * notificationService._
-    }
-
-    def "Bestehendes Mitglied erneut hinzufügen: 403 'Member already exists'"() {
-        given:
+    def "Alter Pfad add-new-member (#fall, #format) antwortet 410 ohne Body und ändert nichts (DIV-129, Regression)"() {
+        given: "Ben ist Mitglied, Cleo registriert, aber nicht in der Gruppe"
         def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def fremd = fixtures.user()
         def wg = fixtures.group(members: [ben])
-        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {} wird erneut hinzugefügt', wg.group.id, wg.owner.id, ben.id)
-
-        when:
-        def response = addNewMember(wg, wg.owner, ben.email)
-        LOG.info('Antwort: {}', response.contentAsString)
-
-        then:
-        response.status == 403
-        response.contentAsString == 'Member already exists'
-        0 * notificationService._
-    }
-
-    def "Mit X-Error-Format json: #fall -> #status mit Code #code und bisherigem Text"() {
-        given:
-        def ben = fixtures.user()
-        def wg = fixtures.group(members: [ben])
-        if (fall == 'Währungswechsel ohne Bestätigung (S1)') fixtures.cart(wg)
-        def request = fall == 'Währungswechsel ohne Bestätigung (S1)' ? put('/api/groups/update') : post('/api/groups/add-new-member')
-        def body = fall == 'Währungswechsel ohne Bestätigung (S1)' ? ([id: wg.group.id, name: 'WG', currencyCode: 'USD'])
-                : fall == 'unbekannte E-Mail (M2)' ? ([id: wg.group.id, newMemberEmail: 'niemand@divvy.test'])
-                : fall == 'Owner fügt sich selbst hinzu (M3)' ? ([id: wg.group.id, newMemberEmail: wg.owner.email])
-                : ([id: wg.group.id, newMemberEmail: ben.email])
+        def (groupId, benId, cleoId) = [wg.group.id, ben.id, cleo.id]
+        def angemeldet = fall.startsWith('Owner') ? wg.owner : fall == 'Mitglied statt Owner' ? ben : fremd
+        def email = fall == 'Owner mit unbekannter E-Mail' ? 'niemand@divvy.test' : cleo.email
+        def request = format == 'json' ? post('/api/groups/add-new-member').header('X-Error-Format', 'json')
+                : post('/api/groups/add-new-member').header('Accept', ANGULAR_ACCEPT)
         flushAndClear()
-        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Mitglied {}; {}', wg.group.id, wg.owner.id, ben.id, fall)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied Ben {}, Cleo {} (kein Mitglied), Außenstehender {}; angemeldet {} ({}), E-Mail {}',
+                groupId, wg.owner.id, benId, cleoId, fremd.id, angemeldet.id, fall, email)
 
         when:
-        def response = send(request.header('X-Error-Format', 'json'), user: wg.owner, body: body)
+        def response = send(request, user: angemeldet, body: [id: groupId, newMemberEmail: email])
+        flushAndClear()
+        def mitglieder = memberIds(groupId)
+        def cleoHistorie = membershipRepository.findByGroupIdAndUserId(groupId, cleoId)*.id
+        LOG.info('Antwort: {} "{}"; Mitglieder {}, Cleos Historie {}', response.status, response.contentAsString,
+                mitglieder, cleoHistorie)
+
+        then:
+        response.status == 410
+        response.contentAsString == ''
+        mitglieder == [benId]
+        cleoHistorie.isEmpty()
+        0 * notificationService._
+
+        where:
+        [fall, format] << [['Owner fügt registrierten Nutzer hinzu', 'Owner mit unbekannter E-Mail',
+                            'Mitglied statt Owner', 'Außenstehender'],
+                           ['json', 'ohne X-Error-Format']].combinations()
+    }
+
+    def "Alter Pfad add-new-member antwortet auch #fall mit 410 (DIV-129)"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def (groupId, benId) = [wg.group.id, ben.id]
+        def request = post('/api/groups/add-new-member').header('X-Error-Format', 'json')
+        // ApiRequests.send serialisiert nur body:-Maps; ungültiges JSON daher direkt am Builder
+        if (fall == 'mit ungültigem JSON') request.contentType(MediaType.APPLICATION_JSON).content('{"id": ')
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Mitglied Ben {}; Request {}', groupId, wg.owner.id, benId, fall)
+
+        when:
+        def response = send(request, user: wg.owner)
+        flushAndClear()
+        def mitglieder = memberIds(groupId)
+        LOG.info('Antwort: {} "{}"; Mitglieder {}', response.status, response.contentAsString, mitglieder)
+
+        then:
+        response.status == 410
+        response.contentAsString == ''
+        mitglieder == [benId]
+        0 * notificationService._
+
+        where:
+        fall << ['ohne Body', 'mit ungültigem JSON']
+    }
+
+    def "Alter Pfad add-new-member ohne Anmeldung: 401 (DIV-129)"() {
+        given:
+        def wg = fixtures.group()
+        LOG.info('Szenario: Gruppe {}, Owner {}; Request ohne Anmeldung', wg.group.id, wg.owner.id)
+
+        expect:
+        send(post('/api/groups/add-new-member'), body: [id: wg.group.id, newMemberEmail: 'niemand@divvy.test']).status == 401
+    }
+
+    def "Mit X-Error-Format json: Währungswechsel ohne Bestätigung (S1) -> 409 mit Code und bisherigem Text"() {
+        given:
+        def wg = fixtures.group()
+        fixtures.cart(wg)
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {} mit Einkauf, Owner {} (angemeldet) wechselt ohne Bestätigung auf USD', wg.group.id,
+                wg.owner.id)
+
+        when:
+        def response = send(put('/api/groups/update').header('X-Error-Format', 'json'), user: wg.owner,
+                body: [id: wg.group.id, name: 'WG', currencyCode: 'USD'])
         def antwort = json(response)
         LOG.info('Antwort: {} {} ({})', response.status, antwort, response.contentType)
 
         then:
-        response.status == status
+        response.status == 409
         response.contentType == 'application/json'
-        antwort.code == code
-        antwort.message == text
+        antwort.code == 'CURRENCY_CHANGE_CONFIRMATION_REQUIRED'
+        antwort.message == 'Changing the currency of a group with bookings requires confirmation'
         !antwort.containsKey('details')
         0 * notificationService._
-
-        where:
-        fall                                    || status | code                                    | text
-        'unbekannte E-Mail (M2)'                || 404    | 'USER_NOT_FOUND'                        | 'User with email niemand@divvy.test not found'
-        'Owner fügt sich selbst hinzu (M3)'     || 403    | 'MEMBER_EQUALS_OWNER'                   | 'New member equals group owner'
-        'Mitglied erneut hinzufügen (M4)'       || 403    | 'MEMBER_ALREADY_EXISTS'                 | 'Member already exists'
-        'Währungswechsel ohne Bestätigung (S1)' || 409    | 'CURRENCY_CHANGE_CONFIRMATION_REQUIRED' | 'Changing the currency of a group with bookings requires confirmation'
     }
 
     def "Ohne X-Error-Format bleibt die Fehlerantwort Text wie für ältere App-Versionen (#status)"() {
         given: 'Accept wie der Angular-HttpClient der App'
-        def ben = fixtures.user()
-        def wg = fixtures.group(members: [ben])
+        def wg = fixtures.group()
         if (status == 409) fixtures.cart(wg)
-        def request = status == 409 || status == 400 ? put('/api/groups/update') : post('/api/groups/add-new-member')
-        def body = status == 409 ? ([id: wg.group.id, name: 'WG', currencyCode: 'USD'])
-                : status == 400 ? ([id: wg.group.id, name: 'WG', currencyCode: 'XXX'])
-                : ([id: wg.group.id, newMemberEmail: status == 403 ? ben.email : 'niemand@divvy.test'])
+        def body = [id: wg.group.id, name: 'WG', currencyCode: status == 409 ? 'USD' : 'XXX']
         flushAndClear()
-        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; erwartet {} ohne X-Error-Format', wg.group.id, wg.owner.id,
-                ben.id, status)
+        LOG.info('Szenario: Gruppe {}, Owner {}; erwartet {} ohne X-Error-Format', wg.group.id, wg.owner.id, status)
 
         when:
-        def response = send(request.header('Accept', ANGULAR_ACCEPT), user: wg.owner, body: body)
+        def response = send(put('/api/groups/update').header('Accept', ANGULAR_ACCEPT), user: wg.owner, body: body)
         LOG.info('Antwort: {} {} ({})', response.status, response.contentAsString, response.contentType)
 
         then:
@@ -145,8 +158,6 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         where:
         status || text
         400    || 'Currency XXX is not supported'
-        403    || 'Member already exists'
-        404    || 'User with email niemand@divvy.test not found'
         409    || 'Changing the currency of a group with bookings requires confirmation'
     }
 
@@ -304,7 +315,7 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         'Mitglied statt Owner'              | 'Mitglied' | false      | [currencyCode: 'USD']                              || 403    | 'is not the owner of the Group'
     }
 
-    private MockHttpServletResponse addNewMember(GroupScenario wg, User angemeldet, String newMemberEmail) {
-        send(post('/api/groups/add-new-member'), user: angemeldet, body: [id: wg.group.id, newMemberEmail: newMemberEmail])
+    private List<Long> memberIds(Long groupId) {
+        groupRepository.findById(groupId).get().members*.id.sort()
     }
 }
