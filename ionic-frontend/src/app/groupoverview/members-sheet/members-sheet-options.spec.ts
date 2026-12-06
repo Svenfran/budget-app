@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
-import { MembersSheetComponent, MembersSheetView } from './members-sheet.component';
+import { MEMBERS_SHEET_INVITE_DONE_ROLE, MembersSheetComponent, MembersSheetView } from './members-sheet.component';
 import { MEMBERS_SHEET_CLOSE_ROLE, membersSheetModalOptions, MembersSheetState } from './members-sheet-options';
 
 // canDismiss direkt geprüft (Codex-Plan-Review F-002), nicht über ein gemocktes dismiss()
@@ -17,7 +17,10 @@ describe('membersSheetModalOptions (DIV-80)', () => {
     const options = membersSheetModalOptions(shared);
 
     expect(options.component).toBe(MembersSheetComponent);
-    expect(options.componentProps).toEqual({ modalId: options.id, groupId: 7, groupName: 'WG', saving: shared.saving, view: shared.view });
+    expect(options.componentProps).toEqual({
+      modalId: options.id, groupId: 7, groupName: 'WG', saving: shared.saving, view: shared.view, entry: 'manage',
+    });
+    expect(membersSheetModalOptions(state({ entry: 'invite' })).componentProps!['entry']).toBe('invite');
     expect(options.cssClass).toEqual(['bottom-sheet', 'bottom-sheet-auto', 'members-sheet']);
     expect(options.breakpoints).toBeUndefined();
     expect(membersSheetModalOptions(state()).id).not.toBe(options.id);
@@ -70,6 +73,23 @@ describe('membersSheetModalOptions (DIV-80)', () => {
 
       expect(await canDismissOf(state({ saving: signal(true), view }))(undefined, GROUP_GONE_ROLE)).toBeTrue();
       expect(view()).toBe('invite');
+    });
+
+    it('Einstieg „invite“ (Empty State): Back/Backdrop schließen das Sheet, ohne zur Liste zu wechseln; Request sperrt', async () => {
+      const view = signal<MembersSheetView>('invite');
+      const canDismiss = canDismissOf(state({ view, entry: 'invite' }));
+
+      for (const role of ['backdrop', 'gesture', MEMBERS_SHEET_CLOSE_ROLE, undefined]) {
+        expect(await canDismiss(undefined, role)).toBeTrue();
+        expect(view()).toBe('invite');
+      }
+      expect(await canDismissOf(state({ view, entry: 'invite', saving: signal(true) }))(undefined, 'backdrop')).toBeFalse();
+    });
+
+    it('Einladen beendet (MEMBERS_SHEET_INVITE_DONE_ROLE): schließt auch während eines Requests', async () => {
+      const canDismiss = canDismissOf(state({ view: signal<MembersSheetView>('invite'), entry: 'invite', saving: signal(true) }));
+
+      expect(await canDismiss(undefined, MEMBERS_SHEET_INVITE_DONE_ROLE)).toBeTrue();
     });
   });
 });

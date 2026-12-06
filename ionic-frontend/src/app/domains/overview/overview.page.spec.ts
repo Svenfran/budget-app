@@ -13,7 +13,8 @@ import { User } from 'src/app/auth/user';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
-import { aGroup, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
+import { aGroup, aGroupOverview, aLoggedInUser, REFERENCE_NOON } from 'src/testing/test-data';
+import { GroupOverview } from 'src/app/groupoverview/model/group-overview';
 import { fakeModal } from 'src/testing/fake-modal';
 import {
   expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
@@ -347,6 +348,63 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     (emptyState()!.querySelector('.empty-state__action') as HTMLElement).click();
 
     expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist', 'new-edit']);
+  });
+
+  describe('Sekundäraktion „Personen einladen“', () => {
+    const invite = () => emptyState()?.querySelector<HTMLElement>('.empty-state__secondary') ?? null;
+    const alone = (overrides: Partial<GroupOverview> = {}) => aGroupOverview({ id: 1, ownerId: 7, memberCount: 0, ...overrides });
+
+    it('nur für den Admin, der allein in der Gruppe ist; verschwindet nach einem Beitritt, folgt dem Gruppenwechsel', () => {
+      groupService.groupOverviewList.set([alone(), aGroupOverview({ id: 2, ownerId: 7, memberCount: 1 })]);
+      answer(1, yearly([]), monthly([], []));
+      expect(text(emptyState(), '.empty-state__secondary')).toBe('groups.members_sheet.btn_invite');
+      expect(text(emptyState(), '.empty-state__action')).withContext('primäre Aktion bleibt').toBe('domains.overview.empty.action');
+
+      groupService.groupOverviewList.update(groups => groups.map(g => g.id === 1 ? { ...g, memberCount: 1 } : g));
+      render();
+      expect(invite()).withContext('Mitglied beigetreten').toBeNull();
+
+      groupService.groupOverviewList.set([alone({ ownerId: 99 })]);
+      render();
+      expect(invite()).withContext('nicht Admin').toBeNull();
+
+      groupService.groupOverviewList.set([alone(), aGroupOverview({ id: 2, ownerId: 7, memberCount: 0 })]);
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Allein' }));
+      render();
+      answer(2, yearly([]), monthly([], []));
+      expect(invite()).withContext('Gruppenwechsel in eine Gruppe, in der ich allein bin').not.toBeNull();
+    });
+
+    it('nicht im Fehlerzustand', () => {
+      groupService.groupOverviewList.set([alone()]);
+      http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);
+      render();
+
+      expect(errorState()!.querySelector('.empty-state__secondary')).toBeNull();
+    });
+
+    it('Tipp öffnet die Einladungsansicht des Mitglieder-Sheets, ohne Navigation und ohne Request', async () => {
+      groupService.groupOverviewList.set([alone()]);
+      answer(1, yearly([]), monthly([], []));
+      const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      const sheet = fakeModal();
+      const create = spyOn(TestBed.inject(ModalController), 'create').and.resolveTo(sheet as unknown as HTMLIonModalElement);
+
+      const presented = new Promise<void>(resolve => sheet.present.and.callFake(async () => resolve()));
+      try {
+        invite()!.click();
+        await presented; // das Sheet wird erst beim Tipp nachgeladen
+        await page.openInvite(); // Doppeltipp: wirkt wegen der Öffnungssperre nicht
+
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(create.calls.mostRecent().args[0]!.componentProps).toEqual(jasmine.objectContaining({ groupId: 1, entry: 'invite' }));
+        expect(sheet.present).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+      } finally {
+        await sheet.dismiss();
+      }
+    });
   });
 
   it('Gruppe mit Ausgaben, aber keine im aktuellen Jahr → bisheriger Monatstext, kein Empty State', () => {

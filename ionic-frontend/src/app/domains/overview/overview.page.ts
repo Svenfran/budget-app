@@ -2,6 +2,7 @@ import { Component, effect, OnInit, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { ModalController } from '@ionic/angular';
 import { GroupService } from 'src/app/service/group.service';
+import { openInviteSheetForActiveGroup } from 'src/app/groupoverview/members-sheet/open-invite-sheet';
 import { OverviewService } from './service/overview.service';
 import { CartService } from '../cartlist/service/cart.service';
 import { User } from 'src/app/auth/user';
@@ -263,6 +264,16 @@ export class OverviewPage implements OnInit {
   /** CTA des Empty States (DIV-115): Formular für eine neue Ausgabe; nach dem Speichern geht es wie bisher zur Liste. */
   openNewCart() {
     this.router.navigate(['domains', 'tabs', 'cartlist', 'new-edit']);
+  }
+
+  /** Sekundäraktion „Personen einladen“ im Empty State: nur für den Admin, der allein in der aktiven Gruppe ist. */
+  canInvite(): boolean {
+    return this.groupService.canInviteToActiveGroup();
+  }
+
+  /** „Personen einladen“: Einladungsansicht des Mitglieder-Sheets direkt, ohne Navigation; danach bleibt die Seite. */
+  openInvite() {
+    return openInviteSheetForActiveGroup(this.modalCtrl, this.groupService);
   }
 
   ionViewWillEnter() {

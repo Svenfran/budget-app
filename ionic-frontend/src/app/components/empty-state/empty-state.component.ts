@@ -3,7 +3,8 @@ import { CommonModule } from '@angular/common';
 import { IonicModule } from '@ionic/angular';
 
 /**
- * Leerer Zustand bzw. Ladefehler einer Tab-Seite (DIV-115): Icon, optional Titel, Erläuterung und genau eine Aktion.
+ * Leerer Zustand bzw. Ladefehler einer Tab-Seite (DIV-115): Icon, optional Titel, Erläuterung, eine primäre Aktion und
+ * optional eine dezente Sekundäraktion als Textbutton darunter (z. B. „Personen einladen“; ohne `secondaryLabel` keine).
  * Ohne eigene Logik; Texte kommen übersetzt aus dem Template der Seite. Standalone wie die Pipes, damit die
  * NgModule-Seiten sie ohne Shared-Module importieren können.
  */
@@ -23,4 +24,8 @@ export class EmptyStateComponent {
   /** Darstellung des Buttons: `solid` für den primären CTA, `outline` z. B. für „Erneut versuchen“ */
   @Input() actionFill: 'solid' | 'outline' = 'solid';
   @Output() action = new EventEmitter<void>();
+  /** Text der Sekundäraktion; ohne Text wird sie nicht angezeigt. */
+  @Input() secondaryLabel?: string;
+  @Input() secondaryIcon = 'person-add-outline';
+  @Output() secondaryAction = new EventEmitter<void>();
 }

@@ -41,6 +41,8 @@
             [title]="'domains.shoppinglists.empty.title' | translate"
             [text]="'domains.shoppinglists.empty.text' | translate"
             [actionLabel]="'domains.shoppinglists.empty.action' | translate"
+            [secondaryLabel]="canInvite() ? ('groups.members_sheet.btn_invite' | translate) : undefined"
+            (secondaryAction)="openInvite()"
             (action)="onCreateList()"></app-empty-state>
       </ion-col>
       <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'error'">

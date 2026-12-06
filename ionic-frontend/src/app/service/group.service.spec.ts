@@ -16,6 +16,7 @@ import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'sr
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { AlertService } from './alert.service';
 import { GroupService } from './group.service';
+import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
 
@@ -2133,5 +2134,94 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
 
       expect(guard()).toBeTrue();
     }));
+  });
+});
+
+describe('GroupService – canInviteToActiveGroup (Empty-State „Personen einladen“)', () => {
+  let service: GroupService;
+  let session: BehaviorSubject<User | null>;
+  const me = 7;
+  const other = { id: 8, userName: 'Bea' };
+  const wg = aGroup({ id: 1, name: 'WG' });
+  const urlaub = aGroup({ id: 2, name: 'Urlaub' });
+  /** Live-Event `add-group-member` bzw. `remove-group-member` für die Gruppe mit `me` als Owner. */
+  const membersEvent = (members: { id: number; userName: string }[]): GroupMembersEvent => ({
+    id: wg.id, name: wg.name, ownerName: 'Ich', ownerId: me, members, dateCreated: REFERENCE_DATE, currencyCode: 'EUR',
+    updatedMember: other,
+  });
+
+  beforeEach(() => {
+    session = new BehaviorSubject<User | null>(aLoggedInUser({ id: me }));
+    const auth = authServiceStub(null);
+    (Object.getOwnPropertyDescriptor(auth, 'user')!.get as jasmine.Spy).and.returnValue(session);
+    TestBed.configureTestingModule({
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AlertService, useValue: alertServiceSpy() },
+        { provide: StorageService, useValue: storageServiceFake() },
+        { provide: AuthService, useValue: auth },
+      ],
+    });
+    service = TestBed.inject(GroupService);
+    service.setActiveGroup(wg);
+  });
+
+  it('ist nur für den Admin sichtbar, der allein in der aktiven Gruppe ist', () => {
+    expect(service.canInviteToActiveGroup()).withContext('ohne Übersichtseintrag').toBeFalse();
+
+    service.groupOverviewList.set([aGroupOverview({ id: wg.id, ownerId: me, memberCount: 0 })]);
+    expect(service.canInviteToActiveGroup()).withContext('Admin allein').toBeTrue();
+
+    service.groupOverviewList.set([aGroupOverview({ id: wg.id, ownerId: me, memberCount: 1 })]);
+    expect(service.canInviteToActiveGroup()).withContext('Admin mit Mitglied').toBeFalse();
+
+    service.groupOverviewList.set([aGroupOverview({ id: wg.id, ownerId: 99, memberCount: 0 })]);
+    expect(service.canInviteToActiveGroup()).withContext('kein Admin (keine Einladungsberechtigung)').toBeFalse();
+  });
+
+  it('folgt dem Gruppenwechsel', () => {
+    service.groupOverviewList.set([
+      aGroupOverview({ id: wg.id, ownerId: me, memberCount: 0 }),
+      aGroupOverview({ id: urlaub.id, ownerId: me, memberCount: 2 }),
+    ]);
+    expect(service.canInviteToActiveGroup()).toBeTrue();
+
+    service.setActiveGroup(urlaub);
+    expect(service.canInviteToActiveGroup()).withContext('Gruppe mit Mitgliedern').toBeFalse();
+
+    service.setActiveGroup(wg);
+    expect(service.canInviteToActiveGroup()).withContext('zurück zur Gruppe, in der ich allein bin').toBeTrue();
+  });
+
+  it('verschwindet, sobald ein Mitglied beitritt (Live-Event), und erscheint wieder, wenn es geht', () => {
+    service.groupOverviewList.set([aGroupOverview({ id: wg.id, ownerId: me, memberCount: 0 })]);
+
+    service.groupOverviewList.update(groups => applyMemberAddedToOverview(groups, membersEvent([other]), me));
+    expect(service.canInviteToActiveGroup()).withContext('Mitglied beigetreten').toBeFalse();
+
+    service.groupOverviewList.update(groups => applyMemberRemovedFromOverview(groups, membersEvent([]), me));
+    expect(service.canInviteToActiveGroup()).withContext('Mitglied wieder ausgetreten').toBeTrue();
+  });
+
+  it('verschwindet nach einem Owner-Wechsel', () => {
+    service.groupOverviewList.set([aGroupOverview({ id: wg.id, ownerId: me, memberCount: 0 })]);
+
+    service.groupOverviewList.update(groups => applyOwnerChangeToOverview(groups, { groupId: wg.id, newOwner: other }));
+
+    expect(service.canInviteToActiveGroup()).toBeFalse();
+  });
+
+  it('folgt der Anmeldung: nach Logout nie, nach Nutzerwechsel für den neuen Nutzer', () => {
+    const overview = [aGroupOverview({ id: wg.id, ownerId: me, memberCount: 0 })];
+    service.groupOverviewList.set(overview);
+    expect(service.canInviteToActiveGroup()).toBeTrue();
+
+    session.next(null);
+    expect(service.canInviteToActiveGroup()).withContext('Logout').toBeFalse();
+
+    session.next(aLoggedInUser({ id: 99 }));
+    service.setActiveGroup(wg);
+    service.groupOverviewList.set(overview);
+    expect(service.canInviteToActiveGroup()).withContext('anderer Nutzer, nicht Admin').toBeFalse();
   });
 });

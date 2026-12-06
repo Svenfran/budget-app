@@ -43,3 +43,12 @@
   --padding-start: 24px;
   --padding-end: 24px;
 }
+
+// Sekundäraktion: Textbutton ohne Fläche, bleibt hinter dem primären CTA zurück
+.empty-state__secondary {
+  margin-top: 12px;
+  min-height: 44px;
+  max-width: 100%;
+  text-transform: none;
+  white-space: normal;
+}

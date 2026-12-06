@@ -11,6 +11,7 @@ import { AddEditShoppingItemDto } from './model/add-edit-shopping-item-dto';
 import { ShoppingitemDto } from './model/shoppingitem-dto';
 import { WebSocketService } from 'src/app/service/websocket.service';
 import { GroupService } from 'src/app/service/group.service';
+import { openInviteSheetForActiveGroup } from 'src/app/groupoverview/members-sheet/open-invite-sheet';
 import { INIT_NUMBERS, INIT_VALUES } from 'src/app/constants/default-values';
 import { TranslateService } from '@ngx-translate/core';
 import { deleteAllItems, deleteItem, deleteList, itemsToDelete, updateList } from './shoppinglist-events';
@@ -160,6 +161,16 @@ export class ShoppinglistPage implements OnInit, OnDestroy {
   /** „Erneut versuchen“ im Fehlerzustand (DIV-115): lädt die aktive Gruppe wie beim Tab-Laden. */
   retry() {
     this.loadShoppingLists(this.groupService.activeGroup(), true);
+  }
+
+  /** Sekundäraktion „Personen einladen“ im Empty State: nur für den Admin, der allein in der aktiven Gruppe ist. */
+  canInvite(): boolean {
+    return this.groupService.canInviteToActiveGroup();
+  }
+
+  /** „Personen einladen“: Einladungsansicht des Mitglieder-Sheets direkt, ohne Navigation; danach bleibt die Seite. */
+  openInvite() {
+    return openInviteSheetForActiveGroup(this.modalCtrl, this.groupService);
   }
 
   onCreateList() {

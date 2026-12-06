@@ -118,8 +118,17 @@
   <!-- Ansicht 3 (DIV-126): Personen einladen – Code anzeigen, erstellen, deaktivieren. Keine QR-/Link-Option (V1). -->
   <ng-container *ngIf="view() === 'invite'">
     <div class="sheet-body invite-body">
-      <div class="load-state" *ngIf="invitationState() === 'loading' || invitationState() === 'idle'">
+      <div class="load-state" *ngIf="invitationState() === 'loading' || (invitationState() === 'idle' && loadState() !== 'error')">
         <ion-spinner name="crescent" color="primary"></ion-spinner>
+      </div>
+
+      <!-- Einstieg aus dem Empty State: Ohne geladene Mitgliederliste steht die Admin-Rolle nicht fest -->
+      <div class="load-state load-error members-load-error" *ngIf="invitationState() === 'idle' && loadState() === 'error'" role="alert">
+        <p>{{ 'groups.members_sheet.load_error' | translate }}</p>
+        <ion-button fill="outline" class="btn-retry-members" (click)="load()">
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'groups.members_sheet.btn_retry' | translate }}
+        </ion-button>
       </div>
 
       <div class="load-state load-error" *ngIf="invitationState() === 'error'" role="alert">
