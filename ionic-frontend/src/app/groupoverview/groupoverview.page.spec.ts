@@ -123,6 +123,19 @@ describe('GroupoverviewPage – Gruppe auswählen', () => {
     expect(texts).toEqual(['groups.group.currency USD ($)', 'groups.group.currency CHF', 'groups.group.currency EUR (€)']);
   });
 
+  it('zeigt je Gruppe genau ein Start-Icon nach derselben Regel wie Seitenmenü und Auswahl-Sheet (groupIcon, DIV-129)', () => {
+    groupService.groupOverviewList.set([
+      aGroupOverview({ id: 1, name: 'A', memberCount: 2 }),
+      aGroupOverview({ id: 2, name: 'B', memberCount: 0 }),
+      aGroupOverview({ id: 3, name: 'C', memberCount: undefined }),
+    ]);
+    fixture.detectChanges();
+
+    const icons = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('ion-item.group-item'))
+      .map(item => Array.from(item.querySelectorAll('ion-icon[slot="start"]')).map(icon => (icon as HTMLIonIconElement).name));
+    expect(icons).toEqual([['people-outline'], ['person-outline'], ['person-outline']]);
+  });
+
   it('baut einen Eintrag bei einer Änderung nicht neu auf (trackBy ID)', () => {
     const before = fixture.nativeElement.querySelector('ion-item.group-item');
 
