@@ -34,7 +34,8 @@ Project-specific details live in the sub-project files — read the relevant one
     violations stay 403, failed logins stay 403 with an empty body.
   - **Group invitations (DIV-125):** the owner manages one code per group (`/api/groups/{groupId}/invitation`); any
     logged-in user previews/joins via `POST /api/invitations/preview|accept` (code only in the body, rate-limited).
-    Joining uses the existing `add-group-member` event. Details and the user/group lock order: `spring-backend/CLAUDE.md`.
+    Joining uses the existing `add-group-member` event. Since DIV-129 the code is the only way into a group (the direct
+    add by e-mail is retired). Details and the user/group lock order: `spring-backend/CLAUDE.md`.
     App side (DIV-126): the owner creates, shares and revokes the code in the members sheet (`ionic-frontend/CLAUDE.md`
     → Group invitations); any user joins by code via the join sheet (DIV-127, `ionic-frontend/CLAUDE.md` → Joining by
     code), a user without groups also from the onboarding (DIV-128, `ionic-frontend/CLAUDE.md` → Onboarding). The
