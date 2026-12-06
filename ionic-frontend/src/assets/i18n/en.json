@@ -184,15 +184,6 @@
                 "cancel": "Cancel",
                 "ok": "Delete"
             },
-            "add_member": {
-                "error_message_service": {
-                    "message_success": "User has been added to the group.",
-                    "message_no_exists": "User does not exist.",
-                    "message_already_member": "The user is already a member of the group.",
-                    "message_admin_is_member": "New member and group admin are identical.",
-                    "message_default": "An error occurred while adding the member. Please try again."
-                }
-            },
             "remove_member": {
                 "header": "Remove member:",
                 "message": "Do you really want to remove the member \"{{memberName}}\" from the group \"{{group}}\" including all saved expenses?",
@@ -594,20 +585,14 @@
         },
         "members_sheet": {
             "title": "Manage members",
-            "add_title": "Add member",
-            "btn_add_member": "Add member",
             "section_members": "MEMBERS",
             "admin_badge": "Admin",
             "no_members": "No other members yet.",
             "make_admin": "Make admin",
             "remove": "Remove member",
             "member_actions": "Actions for {{memberName}}",
-            "email_label": "Email address",
-            "btn_cancel": "Cancel",
-            "btn_add": "Add",
             "btn_close": "Close",
-            "email_invalid": "Please enter a valid email address.",
-            "admin_hint": "The group admin can remove members, change the admin and add new members.",
+            "admin_hint": "The group admin can remove members, change the admin and invite people.",
             "load_error": "The members could not be loaded.",
             "btn_retry": "Try again",
             "btn_invite": "Invite people",

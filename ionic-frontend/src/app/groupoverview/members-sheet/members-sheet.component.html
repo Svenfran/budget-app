@@ -1,11 +1,11 @@
-<!-- Ein Sheet, drei Ansichten (DIV-80, FA4; DIV-126): Mitgliederliste, „Mitglied hinzufügen“ und „Personen einladen“. Aufbau wie die übrigen Sheets:
+<!-- Ein Sheet, zwei Ansichten (DIV-80; DIV-126; DIV-129): Mitgliederliste und „Personen einladen“. Aufbau wie die übrigen Sheets:
      Kopf und Footer fest, nur der Mittelteil scrollt. Basis-Style: src/theme/bottom-sheet.scss. -->
-<div class="members-sheet" [class.view-add]="view() === 'add'">
+<div class="members-sheet">
   <div class="sheet-top">
     <div class="sheet-header">
       <ion-icon [name]="view() === 'list' ? 'people-outline' : 'person-add-outline'" color="primary" aria-hidden="true"></ion-icon>
       <div class="sheet-title">
-        <h2>{{ (view() === 'add' ? 'groups.members_sheet.add_title' : view() === 'invite' ? 'groups.invitation.title' : 'groups.members_sheet.title') | translate }}</h2>
+        <h2>{{ (view() === 'invite' ? 'groups.invitation.title' : 'groups.members_sheet.title') | translate }}</h2>
         <p class="sheet-subtitle">{{ groupName }}</p>
       </div>
       <ion-button fill="clear" color="medium" class="btn-close" (click)="close()" [disabled]="saving()"
@@ -31,16 +31,12 @@
       </div>
 
       <ng-container *ngIf="members()">
-        <!-- Größe wie „Exportieren“ im Export-Sheet: volle Breite, Standardhöhe. DIV-126: „Personen einladen“ ist die
-             Hauptaktion; das direkte Hinzufügen per E-Mail bleibt als Outline-Button, bis DIV-129 es ablöst. -->
+        <!-- Größe wie „Exportieren“ im Export-Sheet: volle Breite, Standardhöhe. „Personen einladen“ ist die einzige
+             Hinzufüge-Aktion (DIV-126); das direkte Hinzufügen per E-Mail ist seit DIV-129 entfernt. -->
         <ng-container *ngIf="isAdmin()">
           <ion-button expand="block" class="btn-invite" (click)="openInvite()" [disabled]="invitationBusy()">
             <ion-icon name="share-social-outline" slot="start"></ion-icon>
             {{ 'groups.members_sheet.btn_invite' | translate }}
-          </ion-button>
-          <ion-button expand="block" fill="outline" class="btn-add-member" (click)="openAdd()" [disabled]="saving()">
-            <ion-icon name="person-add-outline" slot="start"></ion-icon>
-            {{ 'groups.members_sheet.btn_add_member' | translate }}
           </ion-button>
         </ng-container>
 
@@ -193,34 +189,6 @@
           </ion-button>
         </ng-container>
       </ng-container>
-    </div>
-  </ng-container>
-
-  <!-- Ansicht 2: Mitglied hinzufügen (selbes Sheet) -->
-  <ng-container *ngIf="view() === 'add'">
-    <!-- Kein <form>-Element: Enter fügt über submitAdd() hinzu, das während des Requests gesperrt ist. -->
-    <div class="sheet-body">
-      <ion-item lines="none" class="member-email-field">
-        <ion-input #emailInput [formControl]="email" class="member-email-input" type="email" inputmode="email" autocomplete="email"
-                   enterkeyhint="send" labelPlacement="stacked" [maxlength]="maxLength"
-                   [label]="'groups.members_sheet.email_label' | translate"
-                   (ionInput)="onEmailInput()" (keyup.enter)="submitAdd()"></ion-input>
-      </ion-item>
-      <p class="field-error error-email" *ngIf="addError() as error" role="alert">{{ error | translate }}</p>
-    </div>
-
-    <!-- Footer wie im Ausgabenfilter (DIV-71): Nebenaktion als Text-Button, Hauptaktion breiter mit Icon -->
-    <div class="sheet-footer">
-      <div class="sheet-actions">
-        <ion-button fill="clear" color="medium" class="btn-cancel" (click)="cancelAdd()" [disabled]="saving()">
-          {{ 'groups.members_sheet.btn_cancel' | translate }}
-        </ion-button>
-        <ion-button class="btn-add" (click)="submitAdd()" [disabled]="saving()">
-          <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
-          <ion-icon *ngIf="!saving()" name="person-add-outline" slot="start"></ion-icon>
-          {{ 'groups.members_sheet.btn_add' | translate }}
-        </ion-button>
-      </div>
     </div>
   </ng-container>
 </div>

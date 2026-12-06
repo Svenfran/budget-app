@@ -1,13 +1,10 @@
-import { Component, computed, DestroyRef, effect, ElementRef, Input, OnDestroy, OnInit, signal, untracked, ViewChild, WritableSignal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, Input, OnDestroy, OnInit, signal, untracked, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, Validators } from '@angular/forms';
 import { AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AuthService } from 'src/app/auth/auth.service';
-import { INIT_NUMBERS } from 'src/app/constants/default-values';
 import { UserDto } from 'src/app/model/user-dto';
 import { GroupService } from 'src/app/service/group.service';
-import { EmailValidator } from 'src/app/Validator/email-validator';
 import { memberActions, MemberActions } from '../group-permissions';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
@@ -20,7 +17,7 @@ import { ShareService } from 'src/app/service/share.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
-export type MembersSheetView = 'list' | 'add' | 'invite';
+export type MembersSheetView = 'list' | 'invite';
 export type MembersLoadState = 'loading' | 'loaded' | 'error';
 /** Einladungsstatus (DIV-126): `idle` = nicht geladen (kein Admin), `loaded` = bestätigter Stand (auch „keine“). */
 export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
@@ -32,19 +29,18 @@ export const INVITATION_TICK_MS = 60_000;
 export const MEMBERS_SHEET_LEFT_ROLE = 'left';
 
 /**
- * „Mitglieder verwalten“ als Bottom Sheet (DIV-80, ersetzt GroupmembersPage und den Alert „Mitglied hinzufügen“).
- * Ein Sheet mit internem View-State (`view`, geteilt mit membersSheetModalOptions): Mitgliederliste oder „Mitglied
- * hinzufügen“ – nie ein zweites Sheet.
+ * „Mitglieder verwalten“ als Bottom Sheet (DIV-80, ersetzt GroupmembersPage). Ein Sheet mit internem View-State
+ * (`view`, geteilt mit membersSheetModalOptions): Mitgliederliste oder „Personen einladen“ – nie ein zweites Sheet.
  *
  * - Laden (Codex F-003, F-005): `groupMembers` ist ein globaler State und kann noch eine andere Gruppe enthalten. Liste
  *   und Aktionen erscheinen nur bei `loadState === 'loaded'` und passender Gruppen-ID; Antworten nach dem Schließen
  *   verwirft `isCurrent`. Ein Ladefehler zeigt eine Meldung mit „Erneut versuchen“.
  * - Aktionen (Rechte: memberActions): „Zum Admin machen“ (Bestätigungs-Alert, E1), „Mitglied entfernen“ (bisheriger
  *   Bestätigungs-Alert). Den State ändert GroupService erst nach Erfolg; Live-Events halten die Liste aktuell (E5).
- * - Hinzufügen: Feldfehler und Server-Fehler stehen unter dem E-Mail-Feld (A4, E6); nach Erfolg zurück zur Liste.
+ * - Hinzufügen nur per Einladung (DIV-129): Das direkte Hinzufügen per E-Mail ist entfernt.
  * - Verschwindet die Gruppe (gelöscht, Nutzer entfernt), schließt das Sheet mit GROUP_GONE_ROLE; spätere Ergebnisse
  *   bewirken nichts mehr (Codex F-002).
- * - Einladungen (DIV-126, nur Admin): „Personen einladen“ ist die dritte Ansicht (`'invite'`); die Liste zeigt die aktive
+ * - Einladungen (DIV-126, nur Admin): „Personen einladen“ ist die zweite Ansicht (`'invite'`); die Liste zeigt die aktive
  *   Einladung. Seit DIV-127 (Zusatzphase 6) zeigt die Ansicht direkt den Code (ohne gültige Einladung wird sie beim
  *   Öffnen erstellt); nach dem Deaktivieren geht es zurück zur Liste. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
  *   einzige Quelle für „Antwort noch gültig?“: erhöht beim Start jedes Ladens, jeder Mutation, bei Admin-Verlust und
@@ -66,12 +62,8 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   @Input() saving!: WritableSignal<boolean>;
   @Input() view!: WritableSignal<MembersSheetView>;
 
-  readonly maxLength = INIT_NUMBERS.MAX_LENGTH;
   readonly userId = signal<number | undefined>(undefined);
   readonly loadState = signal<MembersLoadState>('loading');
-  /** i18n-Key der Meldung unter dem E-Mail-Feld (Validierung oder Server). */
-  readonly addError = signal<string | null>(null);
-  readonly email = new FormControl('', { nonNullable: true, validators: [Validators.maxLength(INIT_NUMBERS.MAX_LENGTH)] });
 
   /** Geladene Mitgliederliste genau dieser Gruppe – sonst null (Ladezustand). */
   readonly members = computed(() => {
@@ -127,16 +119,6 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   /** Laden für diese Admin-Phase gestartet (Admin-Start-Effect lädt einmal; Admin-Verlust setzt zurück). */
   private invitationStarted = false;
   private tickTimer: ReturnType<typeof setInterval> | undefined;
-
-  /**
-   * Fokus ins E-Mail-Feld, sobald die Ansicht „Mitglied hinzufügen“ erscheint (wie „Gruppe hinzufügen“): Das Feld ist
-   * der einzige Zweck der Ansicht. Der Setter läuft bei jedem Wechsel in die Ansicht, da *ngIf das Feld neu erzeugt.
-   * Erst nach dem ersten Rendern und einem Frame fokussieren: Direkt beim Anlegen hat ion-input noch kein natives
-   * Eingabefeld, setFocus() bewirkt dann nichts.
-   */
-  @ViewChild('emailInput', { read: ElementRef }) set emailInput(ref: ElementRef<HTMLIonInputElement> | undefined) {
-    if (ref) this.focusWhenReady(ref.nativeElement);
-  }
 
   /** ⋮-Menü eines Mitglieds: ein Popover für alle Zeilen. */
   memberMenuOpen = false;
@@ -293,51 +275,6 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       if (ok && member.id === this.userId()) this.closeWith(MEMBERS_SHEET_LEFT_ROLE);
     } finally {
       this.memberActionPending.set(false);
-    }
-  }
-
-  /** Button „Mitglied hinzufügen“: wechselt im selben Sheet zur Eingabe (FA4). */
-  openAdd() {
-    this.email.reset('');
-    this.addError.set(null);
-    this.view.set('add');
-  }
-
-  /** „Abbrechen“ in der Eingabe: zurück zur Liste, Eingabe verworfen. */
-  cancelAdd() {
-    if (this.saving()) return;
-    this.view.set('list');
-  }
-
-  /** Eingabe geändert: alte Meldung ausblenden. */
-  onEmailInput() {
-    this.addError.set(null);
-  }
-
-  async submitAdd() {
-    if (this.closed || this.saving()) return;
-    const email = this.email.value.trim();
-    if (EmailValidator.isNotValid(email) || this.email.invalid) {
-      this.addError.set('groups.members_sheet.email_invalid');
-      return;
-    }
-    this.saving.set(true);
-    this.email.disable({ emitEvent: false });
-    try {
-      const result = await this.groupService.addMemberToGroup({ id: this.groupId, name: this.groupName, newMemberEmail: email });
-      if (this.closed) return;
-      if (result.ok) {
-        this.view.set('list');
-      } else {
-        this.addError.set(result.errorKey);
-      }
-    } catch (err) {
-      // Der Service weist laut Vertrag nie zurück; falls doch, bleibt die Eingabe mit der Standardmeldung stehen.
-      console.error('Error adding member:', err);
-      this.addError.set('alerts.group.add_member.error_message_service.message_default');
-    } finally {
-      this.saving.set(false);
-      this.email.enable({ emitEvent: false });
     }
   }
 
@@ -603,16 +540,6 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
       return role === 'confirm' && !this.closed && isCurrent();
     } finally {
       if (this.openAlert === alert) this.openAlert = undefined;
-    }
-  }
-
-  private async focusWhenReady(input: HTMLIonInputElement) {
-    try {
-      await input.componentOnReady();
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      if (!this.closed && input.isConnected) await input.setFocus();
-    } catch {
-      // Fokus ist eine Komfortfunktion; ohne ihn bleibt die Eingabe bedienbar
     }
   }
 

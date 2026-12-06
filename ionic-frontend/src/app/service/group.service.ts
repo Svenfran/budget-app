@@ -8,7 +8,6 @@ import { Zeitraum } from '../domains/cartlist/new-edit-cart/model/gmh-zeitraum';
 import { GroupOverview } from '../groupoverview/model/group-overview';
 import { User } from '../auth/user';
 import { AuthService } from '../auth/auth.service';
-import { NewMemberDto } from '../groupoverview/model/new-member-dto';
 import { AlertService } from './alert.service';
 import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import { RemoveMemberDto } from '../groupoverview/model/remove-member';
@@ -16,7 +15,6 @@ import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dt
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
-import { AddMemberResult } from '../groupoverview/model/add-member-result';
 import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent } from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
@@ -36,7 +34,6 @@ export class GroupService {
   private updateGroupUrl = `${this.apiBaseUrl}/api/groups/update`;
   private deleteGroupUrl = `${this.apiBaseUrl}/api/groups/delete`;
   private groupMembersUrl = `${this.apiBaseUrl}/api/groups/members`;
-  private addNewMemberUrl = `${this.apiBaseUrl}/api/groups/add-new-member`;
   private removeMemberUrl = `${this.apiBaseUrl}/api/groups/remove-member-from-group`;
   private changeGroupOwnerUrl = `${this.apiBaseUrl}/api/groups/change-groupowner`;
 
@@ -651,32 +648,6 @@ export class GroupService {
   }
 
   /**
-   * Fügt ein Mitglied hinzu; State erst nach Erfolg (Mitgliederzahl, geladene Mitgliederliste). Erfolg meldet ein Toast,
-   * ein Fehler kommt als i18n-Key zurück (DIV-80: das Sheet zeigt ihn unter dem E-Mail-Feld). Weist nie zurück.
-   */
-  addMemberToGroup(newMemberDto: NewMemberDto): Promise<AddMemberResult> {
-    return new Promise(resolve => this.http
-      .post<GroupMembers>(this.addNewMemberUrl, newMemberDto)
-      .subscribe({
-        next: (result) => {
-          this.groupOverviewList.update(groups => groups.map(gr =>
-            gr.id === result.id ? {...gr, memberCount: result.members.length} : gr
-          ));
-          this.groupMembers.update(members => applyMembersChange(members, result));
-
-          const message = this.translate.instant("alerts.group.add_member.error_message_service.message_success");
-          this.alertService.showToast(message);
-          this.triggerUpdate();
-          resolve({ ok: true });
-        },
-        error: (err) => {
-          console.error("Error adding member to group:", err);
-          resolve({ ok: false, errorKey: addMemberErrorKey(err) });
-        }
-      }));
-  }
-
-  /**
    * Lädt die Mitglieder der Gruppe. Das Promise meldet, ob die Antwort übernommen wurde (DIV-80, Ladezustand des
    * Mitglieder-Sheets): `false` bei Fehler und bei verworfener Antwort; weist nie zurück. Bisherige Aufrufer ignorieren es.
    */
@@ -777,17 +748,3 @@ export type RegistrationTarget = 'welcome' | 'app' | 'none';
 
 /** Ergebnis von `addGroup` (DIV-112): `'stale'` = Antwort einer beendeten Anmelde-Sitzung, ohne jede Wirkung verworfen. */
 export type AddGroupResult = 'ok' | 'error' | 'stale';
-
-/**
- * Fehlermeldung beim Hinzufügen eines Mitglieds als i18n-Key, nur nach dem Fehlercode des Backends (Vertrag M2–M4,
- * DIV-108). Jede Antwort ohne bekannten Code (z. B. `ProgressEvent` bei Netzwerkfehler) ergibt die Standardmeldung.
- */
-export function addMemberErrorKey(err: unknown): string {
-  const prefix = "alerts.group.add_member.error_message_service.";
-  switch (apiErrorCode(err)) {
-    case API_ERROR_CODES.USER_NOT_FOUND: return prefix + "message_no_exists";
-    case API_ERROR_CODES.MEMBER_EQUALS_OWNER: return prefix + "message_admin_is_member";
-    case API_ERROR_CODES.MEMBER_ALREADY_EXISTS: return prefix + "message_already_member";
-    default: return prefix + "message_default";
-  }
-}

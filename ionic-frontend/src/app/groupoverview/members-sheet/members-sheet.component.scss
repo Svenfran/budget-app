@@ -1,20 +1,12 @@
 // Aufbau wie „Gruppe hinzufügen / bearbeiten“ und die Ausgleichszahlung. Nur Ionic-Theme-Variablen: Dark/Light folgt
 // dem color-theme automatisch. Basis-Style: src/theme/bottom-sheet.scss.
 
-// Inhaltshohes Sheet: höchstens 90 % der Höhe; Kopf (und in der Eingabe der Footer) fest, der Mittelteil scrollt bei
-// langen Listen oder großer Schrift.
+// Inhaltshohes Sheet: höchstens 90 % der Höhe; der Kopf ist fest, der Mittelteil scrollt bei langen Listen oder großer
+// Schrift.
 .members-sheet {
   display: flex;
   flex-direction: column;
   max-height: 90vh;
-
-  // Nur die Eingabe hebt Feld und Footer per `--keyboard-offset` über die Tastatur. Die Liste hat kein Feld: Bei
-  // „Abbrechen“ erscheint sie sofort, 'keyboardWillHide' entfernt den Offset erst danach – mit Offset wäre sie kurz bis
-  // zu 90vh hoch (Flackern über die ganze Seite).
-  &.view-add {
-    max-height: calc(90vh - var(--keyboard-offset, 0px));
-    margin-bottom: var(--keyboard-offset, 0px);
-  }
 }
 
 .sheet-body {
@@ -75,16 +67,11 @@
   }
 }
 
-// Wie „Exportieren“ im Export-Sheet: volle Breite in Ionic-Standardhöhe (keine erzwungene Mindesthöhe)
-.btn-add-member,
+// Wie „Exportieren“ im Export-Sheet: volle Breite in Ionic-Standardhöhe (keine erzwungene Mindesthöhe); darunter
+// etwas Luft zur Mitgliederliste
 .btn-invite {
-  margin: 0 0 4px;
+  margin: 0 0 8px;
   white-space: normal;
-}
-
-// DIV-126: zwischen „Personen einladen“ und dem Outline-Button „Mitglied hinzufügen“ etwas Luft
-.btn-invite {
-  margin-bottom: 8px;
 }
 
 // Status der aktiven Einladung in der Liste: Kachel wie die Code-Karte der Einladungsansicht
@@ -286,47 +273,5 @@ ion-popover.member-menu {
   ion-icon[slot='start'] {
     flex-shrink: 0;
     margin-inline-end: 0.75rem;
-  }
-}
-
-.member-email-field {
-  --border-radius: 10px;
-  --padding-start: 12px;
-  --inner-padding-end: 8px;
-  margin-bottom: 8px;
-}
-
-.field-error {
-  margin: -4px 0 8px 12px;
-  font-size: 0.9em;
-  color: var(--ion-color-danger);
-  overflow-wrap: anywhere;
-}
-
-.sheet-footer {
-  flex: none;
-}
-
-// Wie der Ausgabenfilter (filter-sheet.component.scss): Text-Button links, Hauptaktion doppelt so breit; bei großer
-// Schrift umbrechend, die Hauptaktion landet dann oben (wrap-reverse).
-.sheet-footer .sheet-actions {
-  display: flex;
-  flex-wrap: wrap-reverse;
-  align-items: center;
-  gap: 8px;
-  margin-top: 0;
-  padding: 8px 20px calc(8px + var(--ion-safe-area-bottom, 0px));
-
-  ion-button {
-    margin: 0;
-    white-space: normal;
-  }
-
-  .btn-cancel {
-    flex: 1 1 6em;
-  }
-
-  .btn-add {
-    flex: 2 1 12em;
   }
 }

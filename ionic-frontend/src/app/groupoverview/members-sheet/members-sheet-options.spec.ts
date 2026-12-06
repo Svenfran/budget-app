@@ -40,21 +40,14 @@ describe('membersSheetModalOptions (DIV-80)', () => {
       }
     });
 
-    it('Ansicht „Hinzufügen“: Hardware-Back/Backdrop führen zurück zur Liste statt zu schließen', async () => {
-      const view = signal<MembersSheetView>('add');
+    it('Ansicht „Personen einladen“: Hardware-Back/Backdrop führen zurück zur Liste statt zu schließen', async () => {
+      const view = signal<MembersSheetView>('invite');
       const canDismiss = canDismissOf(state({ view }));
 
       expect(await canDismiss(undefined, 'backdrop')).toBeFalse();
       expect(view()).toBe('list');
       // danach schließt ein weiterer Versuch normal
       expect(await canDismiss(undefined, 'backdrop')).toBeTrue();
-    });
-
-    it('Ansicht „Hinzufügen“: X schließt das Sheet direkt', async () => {
-      const view = signal<MembersSheetView>('add');
-
-      expect(await canDismissOf(state({ view }))(undefined, MEMBERS_SHEET_CLOSE_ROLE)).toBeTrue();
-      expect(view()).toBe('add');
     });
 
     it('Ansicht „Personen einladen“ (DIV-126): Back/Backdrop zurück zur Liste, X schließt, laufender Request sperrt', async () => {
@@ -72,11 +65,11 @@ describe('membersSheetModalOptions (DIV-80)', () => {
       expect(view()).toBe('invite');
     });
 
-    it('Gruppe verschwunden: schließt immer – Vorrang vor laufendem Request und Ansicht „Hinzufügen“', async () => {
-      const view = signal<MembersSheetView>('add');
+    it('Gruppe verschwunden: schließt immer – Vorrang vor laufendem Request und Ansicht „Personen einladen“', async () => {
+      const view = signal<MembersSheetView>('invite');
 
       expect(await canDismissOf(state({ saving: signal(true), view }))(undefined, GROUP_GONE_ROLE)).toBeTrue();
-      expect(view()).toBe('add');
+      expect(view()).toBe('invite');
     });
   });
 });

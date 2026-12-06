@@ -3,16 +3,16 @@ import { ModalOptions } from '@ionic/angular';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
 import { MembersSheetComponent, MembersSheetView } from './members-sheet.component';
 
-/** Rolle des X im Kopf: schließt das Sheet auch aus der Ansicht „Mitglied hinzufügen“. */
+/** Rolle des X im Kopf: schließt das Sheet auch aus der Ansicht „Personen einladen“. */
 export const MEMBERS_SHEET_CLOSE_ROLE = 'close';
 
 /** Zustand, den der Öffner erzeugt und mit dem Sheet teilt (die Schließ-Sperre liest dieselben Signale). */
 export interface MembersSheetState {
   groupId: number;
   groupName: string;
-  /** Request läuft (Hinzufügen, Entfernen, Admin wechseln): Sheet ist gegen Schließen gesperrt. */
+  /** Request läuft (Entfernen, Admin wechseln, Einladung): Sheet ist gegen Schließen gesperrt. */
   saving: WritableSignal<boolean>;
-  /** Interner View-State (FA4): Mitgliederliste, „Mitglied hinzufügen“ oder „Personen einladen“ (DIV-126) – im selben Sheet, kein zweites. */
+  /** Interner View-State (FA4): Mitgliederliste oder „Personen einladen“ (DIV-126) – im selben Sheet, kein zweites. */
   view: WritableSignal<MembersSheetView>;
 }
 
@@ -24,7 +24,7 @@ let sheetSeq = 0;
  * `canDismiss` in dieser Reihenfolge (Ionic prüft es auch beim programmatischen dismiss(); nie wartend):
  * 1. Gruppe verschwunden (`GROUP_GONE_ROLE`): immer schließen – Vorrang vor Speichern und Ansicht (Codex F-002),
  * 2. während eines Requests: nicht schließen,
- * 3. Ansicht „Mitglied hinzufügen“ oder „Personen einladen“ (DIV-126): Hardware-Back/Backdrop führen zurück zur Liste
+ * 3. Ansicht „Personen einladen“ (DIV-126): Hardware-Back/Backdrop führen zurück zur Liste
  *    (außer X = `MEMBERS_SHEET_CLOSE_ROLE`),
  * 4. sonst schließen.
  */
