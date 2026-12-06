@@ -15,7 +15,9 @@ import { aGroupOverview, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testin
 import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
 import { GroupOverview } from '../model/group-overview';
-import { INVITATION_TICK_MS, MEMBERS_SHEET_LEFT_ROLE, MembersSheetComponent, MembersSheetView } from './members-sheet.component';
+import {
+  INVITATION_TICK_MS, MEMBERS_SHEET_INVITE_DONE_ROLE, MEMBERS_SHEET_LEFT_ROLE, MembersSheetComponent, MembersSheetView,
+} from './members-sheet.component';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
 import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { AlertService } from 'src/app/service/alert.service';
@@ -1149,6 +1151,117 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(toastKeys()).toEqual([]);
         expect(b.component.invitation()).toEqual(invitation());
         expect(c.component.invitation()).toBeNull();
+      });
+    });
+
+    describe('Einstieg aus dem Empty State (entry = invite)', () => {
+      /** Sheet wie aus `openInviteSheet`: Einladungsansicht, Mitgliederliste noch nicht beantwortet. */
+      function inviteEntry() {
+        const fixture = TestBed.createComponent(MembersSheetComponent);
+        const component = fixture.componentInstance;
+        Object.assign(component, {
+          modalId: MODAL_ID, groupId: WG, groupName: 'WG', saving: signal(false), view: signal<MembersSheetView>('invite'),
+          entry: 'invite',
+        });
+        fixture.detectChanges();
+        return { fixture, component, el: fixture.nativeElement as HTMLElement };
+      }
+      const allein = () => wgMembers({ members: [] });
+
+      it('erstellt den Code erst, wenn die geladene Liste den Nutzer als Admin bestätigt – ohne Status-GET vorab', async () => {
+        const { fixture, component, el } = inviteEntry();
+        expect(invitationCalls).withContext('vor der Mitgliederliste kein Einladungs-Request').toEqual([]);
+        expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
+
+        answer(0, allein());
+        await settle();
+        fixture.detectChanges();
+
+        expect(calls('create').map(call => call.groupId)).toEqual([WG]);
+        expect(calls('get')).toEqual([]);
+        await reply(last('create'), ok(invitation()), fixture);
+        expect(component.view()).toBe('invite');
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(el.querySelector('.member-list')).toBeNull();
+      });
+
+      it('Teilen lässt das Sheet offen und in der Einladungsansicht', async () => {
+        const { fixture, component } = inviteEntry();
+        answer(0, allein());
+        await settle();
+        fixture.detectChanges();
+        await reply(last('create'), ok(invitation()), fixture);
+
+        await component.shareInvitation();
+
+        expect(shareService.share).toHaveBeenCalledTimes(1);
+        expect(component.view()).toBe('invite');
+        expect(modalCtrl.dismiss).not.toHaveBeenCalled();
+      });
+
+      it('Deaktivieren schließt das Sheet (zurück zur Seite) statt zur Mitgliederliste zu wechseln', async () => {
+        const { fixture, component } = inviteEntry();
+        answer(0, allein());
+        await settle();
+        fixture.detectChanges();
+        await reply(last('create'), ok(invitation()), fixture);
+
+        const revoking = component.revokeInvitation();
+        await settle();
+        await reply(last('revoke'), 'ok', fixture);
+        await revoking;
+
+        expect(component.view()).toBe('invite');
+        expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, MEMBERS_SHEET_INVITE_DONE_ROLE, MODAL_ID);
+      });
+
+      it('keine Admin-Rolle (Liste bestätigt) bzw. Rollenverlust: schließt ohne Einladungs-Request', async () => {
+        const ownerBen = wgMembers({ ownerId: ben.id, ownerName: 'Ben', members: [{ id: anna.id, userName: 'Anna' }] });
+        const { fixture } = inviteEntry();
+        answer(0, ownerBen);
+        await settle();
+        fixture.detectChanges();
+
+        expect(invitationCalls).toEqual([]);
+        expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, MEMBERS_SHEET_INVITE_DONE_ROLE, MODAL_ID);
+      });
+
+      it('Rollenverlust bei offenem Code (Live-Event): schließt das Sheet', async () => {
+        const { fixture } = inviteEntry();
+        answer(0, allein());
+        await settle();
+        fixture.detectChanges();
+        await reply(last('create'), ok(invitation()), fixture);
+
+        groupMembers.set(wgMembers({ ownerId: ben.id, ownerName: 'Ben', members: [{ id: anna.id, userName: 'Anna' }] }));
+        fixture.detectChanges();
+
+        expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, MEMBERS_SHEET_INVITE_DONE_ROLE, MODAL_ID);
+      });
+
+      it('Ladefehler der Mitglieder: „Erneut versuchen“ in der Einladungsansicht statt Dauer-Spinner; danach der Code', async () => {
+        const { fixture, el } = inviteEntry();
+        fail(0);
+        await settle();
+        fixture.detectChanges();
+
+        expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+        expect(text(el, '.members-load-error p')).toBe('groups.members_sheet.load_error');
+        expect(invitationCalls).toEqual([]);
+
+        (el.querySelector('.btn-retry-members') as HTMLElement).click();
+        expect(loads.length).toBe(2);
+        answer(1, allein());
+        await settle();
+        fixture.detectChanges();
+        expect(el.querySelector('.members-load-error')).toBeNull();
+        expect(calls('create').length).toBe(1);
+      });
+
+      it('Einstieg manage bleibt unverändert: Admin-Liste lädt nur den Status, kein POST', async () => {
+        await adminSheet();
+        expect(calls('get').length).toBe(1);
+        expect(calls('create')).toEqual([]);
       });
     });
 

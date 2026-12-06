@@ -2029,6 +2029,48 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     expect(text(emptyState(), '.empty-state__action')).toBe('domains.spendings.empty.action');
   });
 
+  describe('Sekundäraktion „Personen einladen“', () => {
+    const invite = () => emptyState()?.querySelector<HTMLElement>('.empty-state__secondary') ?? null;
+    const me = () => groupService.currentUserId!;
+
+    it('nur für den Admin, der allein in der Gruppe ist; verschwindet, sobald ein Mitglied beigetreten ist', () => {
+      groupService.groupOverviewList.set([aGroupOverview({ id: 1, ownerId: me(), memberCount: 0 })]);
+      http.expectOne(url(1)).flush([]);
+      render();
+      expect(text(emptyState(), '.empty-state__secondary')).toBe('groups.members_sheet.btn_invite');
+      expect(text(emptyState(), '.empty-state__action')).withContext('primäre Aktion bleibt').toBe('domains.spendings.empty.action');
+
+      groupService.groupOverviewList.set([aGroupOverview({ id: 1, ownerId: me(), memberCount: 1 })]);
+      render();
+      expect(invite()).withContext('Mitglied beigetreten').toBeNull();
+
+      groupService.groupOverviewList.set([aGroupOverview({ id: 1, ownerId: me() + 1, memberCount: 0 })]);
+      render();
+      expect(invite()).withContext('nicht Admin').toBeNull();
+    });
+
+    it('Tipp öffnet die Einladungsansicht des Mitglieder-Sheets, ohne Navigation', async () => {
+      groupService.groupOverviewList.set([aGroupOverview({ id: 1, ownerId: me(), memberCount: 0 })]);
+      http.expectOne(url(1)).flush([]);
+      render();
+      const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      const sheet = fakeModal();
+      const create = spyOn(TestBed.inject(ModalController), 'create').and.resolveTo(sheet as unknown as HTMLIonModalElement);
+      const presented = new Promise<void>(resolve => sheet.present.and.callFake(async () => resolve()));
+
+      try {
+        invite()!.click();
+        await presented; // das Sheet wird erst beim Tipp nachgeladen
+
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(create.calls.mostRecent().args[0]!.componentProps).toEqual(jasmine.objectContaining({ groupId: 1, entry: 'invite' }));
+        expect(navigate).not.toHaveBeenCalled();
+      } finally {
+        await sheet.dismiss();
+      }
+    });
+  });
+
   it('CTA öffnet das Formular für eine neue Ausgabe (AK2)', () => {
     http.expectOne(url(1)).flush([]);
     render();

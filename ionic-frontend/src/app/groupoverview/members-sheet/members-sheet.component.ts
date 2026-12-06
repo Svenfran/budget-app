@@ -18,6 +18,11 @@ import { GroupInvitationDto } from '../model/group-invitation-dto';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
 export type MembersSheetView = 'list' | 'invite';
+/**
+ * Einstieg: `manage` = „Mitglieder verwalten“ (Gruppenübersicht), `invite` = direkt „Personen einladen“ aus dem Empty State
+ * einer Tab-Seite – nur die Einladungsansicht, ohne Wechsel zur Mitgliederliste.
+ */
+export type MembersSheetEntry = 'manage' | 'invite';
 export type MembersLoadState = 'loading' | 'loaded' | 'error';
 /** Einladungsstatus (DIV-126): `idle` = nicht geladen (kein Admin), `loaded` = bestätigter Stand (auch „keine“). */
 export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
@@ -27,6 +32,12 @@ export const INVITATION_TICK_MS = 60_000;
 
 /** Rolle, mit der das Sheet nach dem eigenen Austritt schließt. */
 export const MEMBERS_SHEET_LEFT_ROLE = 'left';
+
+/**
+ * Rolle, mit der das Sheet im Einstieg `invite` schließt, wenn es dort nichts mehr zu tun gibt (Einladung deaktiviert,
+ * keine Admin-Rolle): `canDismiss` lässt sie wie GROUP_GONE_ROLE vor allen Sperren durch.
+ */
+export const MEMBERS_SHEET_INVITE_DONE_ROLE = 'invite-done';
 
 /**
  * „Mitglieder verwalten“ als Bottom Sheet (DIV-80, ersetzt GroupmembersPage). Ein Sheet mit internem View-State
@@ -46,6 +57,10 @@ export const MEMBERS_SHEET_LEFT_ROLE = 'left';
  *   einzige Quelle für „Antwort noch gültig?“: erhöht beim Start jedes Ladens, jeder Mutation, bei Admin-Verlust und
  *   beim Schließen – ältere Antworten überschreiben so nie einen neueren Stand. Toasts zu Aktionsfehlern zeigt das Sheet,
  *   und nur für noch gültige Ergebnisse.
+ * - Einstieg `invite` (Empty States der Tabs): Das Sheet startet in der Einladungsansicht und zeigt den Code, sobald die
+ *   geladene Liste den Nutzer als Admin bestätigt (erst dann Abruf bzw. Erstellen – der Empty State selbst sendet nichts).
+ *   Statt zur Liste zurückzukehren (Deaktivieren, Admin-Verlust) schließt es mit MEMBERS_SHEET_INVITE_DONE_ROLE; ein
+ *   Ladefehler der Mitglieder zeigt „Erneut versuchen“ in der Ansicht.
  */
 @Component({
   selector: 'app-members-sheet',
@@ -61,6 +76,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   @Input() groupName = '';
   @Input() saving!: WritableSignal<boolean>;
   @Input() view!: WritableSignal<MembersSheetView>;
+  @Input() entry: MembersSheetEntry = 'manage';
 
   readonly userId = signal<number | undefined>(undefined);
   readonly loadState = signal<MembersLoadState>('loading');
@@ -157,12 +173,20 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     effect(() => {
       const admin = this.isAdmin();
       const busy = this.invitationBusy();
+      // Einstieg `invite`: `isAdmin` bleibt beim Eintreffen einer Liste ohne Admin-Rolle `false` – die Liste selbst beobachten
+      const listLoaded = !!this.members();
       untracked(() => {
         if (this.closed) return;
+        if (this.entry === 'invite' && !admin) {
+          // nur eine bestätigte Liste ohne Admin-Rolle schließt (nicht ein Neuladen, bei dem `members()` kurz null ist)
+          if (listLoaded) this.closeWith(MEMBERS_SHEET_INVITE_DONE_ROLE);
+          return;
+        }
         if (admin && !this.invitationStarted) {
           if (busy) return;
           this.invitationStarted = true;
-          this.loadInvitation();
+          if (this.entry === 'invite') this.showInvitationCode();
+          else this.loadInvitation();
         } else if (!admin && this.invitationStarted) {
           this.onAdminLost();
         }
@@ -381,8 +405,10 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
         if (result === 'ok') {
           this.invitation.set(null);
           this.invitationState.set('loaded');
-          // zurück zur Mitgliederliste (DIV-127, Zusatzphase 6): ohne Code gäbe es in der Ansicht nichts mehr zu tun
-          this.view.set('list');
+          // zurück zur Mitgliederliste (DIV-127, Zusatzphase 6): ohne Code gäbe es in der Ansicht nichts mehr zu tun;
+          // im Einstieg `invite` gibt es keine Liste – zurück zur Seite
+          if (this.entry === 'invite') this.closeWith(MEMBERS_SHEET_INVITE_DONE_ROLE);
+          else this.view.set('list');
         } else {
           this.settleAfterFailedMutation();
           this.showToast('groups.invitation.revoke_error');

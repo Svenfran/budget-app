@@ -6,4 +6,9 @@
     <ion-icon slot="start" [name]="actionIcon" aria-hidden="true"></ion-icon>
     {{ actionLabel }}
   </ion-button>
+  <ion-button class="empty-state__secondary" *ngIf="secondaryLabel" fill="clear" size="small"
+      (click)="secondaryAction.emit()">
+    <ion-icon slot="start" [name]="secondaryIcon" aria-hidden="true"></ion-icon>
+    {{ secondaryLabel }}
+  </ion-button>
 </div>

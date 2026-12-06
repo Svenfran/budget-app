@@ -62,6 +62,18 @@ export class GroupService {
    * denselben Wert hat (DIV-36).
    */
   public session = signal(0);
+  /**
+   * Sekundäraktion „Personen einladen“ in den Empty States der Tabs: Der Nutzer ist Admin der aktiven Gruppe (nur er darf
+   * einladen, wie im Backend) und allein darin (`memberCount` zählt die Mitglieder ohne Owner). Quelle ist die Übersicht,
+   * die Beitritte (Live-Event `add-group-member`, Resync) und Owner-Wechsel aktuell halten – kein eigener Request.
+   * `session()` macht den Wert bei Login/Logout/Nutzerwechsel neu; ohne Übersichtseintrag nie sichtbar.
+   */
+  public canInviteToActiveGroup = computed(() => {
+    this.session();
+    const userId = this.sessionUserId;
+    const overview = this.groupOverviewList().find(group => group.id === this.activeGroupId());
+    return userId !== null && !!overview && overview.ownerId === userId && overview.memberCount === 0;
+  });
 
   private user: User | undefined;
   private sessionUserId: number | null = null;

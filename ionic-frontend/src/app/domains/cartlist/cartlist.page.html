@@ -105,6 +105,8 @@
             [title]="'domains.spendings.empty.title' | translate"
             [text]="'domains.spendings.empty.text' | translate"
             [actionLabel]="'domains.spendings.empty.action' | translate"
+            [secondaryLabel]="canInvite() ? ('groups.members_sheet.btn_invite' | translate) : undefined"
+            (secondaryAction)="openInvite()"
             (action)="openNewCart()"></app-empty-state>
       </ion-col>
       <ion-col size-md="6" offset-md="3" *ngIf="viewState === 'error'">

@@ -1,6 +1,7 @@
 import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
 import { CartService } from './service/cart.service';
 import { GroupService } from 'src/app/service/group.service';
+import { openInviteSheetForActiveGroup } from 'src/app/groupoverview/members-sheet/open-invite-sheet';
 import { User } from 'src/app/auth/user';
 import { AuthService } from 'src/app/auth/auth.service';
 import { AlertController, IonItemSliding, LoadingController, ModalController } from '@ionic/angular';
@@ -238,6 +239,16 @@ export class CartlistPage implements OnInit {
   /** CTA des Empty States (DIV-115): dieselbe Erstellen-Funktion wie der „+“-Button im Header. */
   openNewCart() {
     this.router.navigate(['domains', 'tabs', 'cartlist', 'new-edit']);
+  }
+
+  /** Sekundäraktion „Personen einladen“ im Empty State: nur für den Admin, der allein in der aktiven Gruppe ist. */
+  canInvite(): boolean {
+    return this.groupService.canInviteToActiveGroup();
+  }
+
+  /** „Personen einladen“: Einladungsansicht des Mitglieder-Sheets direkt, ohne Navigation; danach bleibt die Seite. */
+  openInvite() {
+    return openInviteSheetForActiveGroup(this.modalCtrl, this.groupService);
   }
 
   getTranslationKey() {
