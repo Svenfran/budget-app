@@ -330,37 +330,6 @@ class VerificationServiceSpec extends Specification {
         thrown(NotOwnerOfGroupException)
     }
 
-    def "Fehlender Nutzer wird als nicht gefunden gemeldet"() {
-        when:
-        service.verifyUserExists(null)
-
-        then:
-        thrown(UserNotFoundException)
-    }
-
-    def "Bestehendes Mitglied kann nicht erneut hinzugefügt werden"() {
-        given:
-        def user = new User(id: 1)
-        def group = new Group(members: [user])
-
-        when:
-        service.verifyCurrentlyNoGroupMember(user, group)
-
-        then:
-        thrown(MemberAlreadyExistsException)
-    }
-
-    def "Owner kann nicht als Mitglied hinzugefügt werden"() {
-        given:
-        def user = new User(id: 1)
-
-        when:
-        service.verifyMemberNotGroupOwner(user, user)
-
-        then:
-        thrown(MemberEqualsOwnerException)
-    }
-
     def "Unbeteiligter Nutzer darf kein Mitglied aus der Gruppe entfernen"() {
         given:
         def user = new User(id: 1)

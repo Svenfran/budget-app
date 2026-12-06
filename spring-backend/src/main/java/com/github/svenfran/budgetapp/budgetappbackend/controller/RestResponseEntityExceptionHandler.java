@@ -77,7 +77,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(InvalidPasswordResetCodeException.class, ApiErrorCode.PASSWORD_RESET_CODE_INVALID),
             entry(NotOwnerOfGroupException.class, ApiErrorCode.NOT_GROUP_OWNER),
             entry(MemberAlreadyExistsException.class, ApiErrorCode.MEMBER_ALREADY_EXISTS),
-            entry(MemberEqualsOwnerException.class, ApiErrorCode.MEMBER_EQUALS_OWNER),
             entry(NotMemberOfGroupException.class, ApiErrorCode.NOT_GROUP_MEMBER),
             entry(NotOwnerOrMemberOfGroupException.class, ApiErrorCode.NOT_GROUP_OWNER_OR_MEMBER),
             entry(NotOwnerOfCartException.class, ApiErrorCode.NOT_CART_OWNER),
@@ -155,7 +154,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     @ExceptionHandler(value = {
             NotOwnerOfGroupException.class,
             MemberAlreadyExistsException.class,
-            MemberEqualsOwnerException.class,
             NotMemberOfGroupException.class,
             NotOwnerOrMemberOfGroupException.class,
             NotOwnerOfCartException.class,

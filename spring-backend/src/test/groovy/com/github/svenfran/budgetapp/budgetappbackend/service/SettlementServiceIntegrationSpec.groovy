@@ -1,6 +1,5 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
-import com.github.svenfran.budgetapp.budgetappbackend.dto.AddGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.CartDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
@@ -48,6 +47,7 @@ class SettlementServiceIntegrationSpec extends IntegrationSpec {
     @Autowired GroupRepository groupRepository
     @Autowired UserRepository userRepository
     @Autowired GroupService groupService
+    @Autowired GroupInvitationService groupInvitationService
     @Autowired SpendingsOverviewService spendingsOverviewService
     @Autowired UserProfileService userProfileService
 
@@ -543,7 +543,7 @@ class SettlementServiceIntegrationSpec extends IntegrationSpec {
         LocaleContextHolder.setLocale(Locale.GERMAN)
         def ben = fixtures.user()
         def wg = fixtures.group(members: [ben])
-        def (groupId, ownerId, benId, benEmail) = [wg.group.id, wg.owner.id, ben.id, ben.email]
+        def (groupId, ownerId, benId) = [wg.group.id, wg.owner.id, ben.id]
         entferne(groupId, benId)
         flushAndClear()
         def zahlungstag = TestData.REFERENCE_DATE.plusDays(5)
@@ -559,12 +559,15 @@ class SettlementServiceIntegrationSpec extends IntegrationSpec {
                 'Wiedereintritt am {}', groupId, ownerId, benId, TestData.REFERENCE_DATE, paar[0].settlementId, paar*.id,
                 zahlungstag, vorher, testClock.today)
 
-        when:
+        when: "Wiedereintritt per Einladungscode (DIV-129: kein Hinzufügen per E-Mail mehr)"
         loginAs(userRepository.findById(ownerId).get())
-        groupService.addMemberToGroup(new AddGroupMemberDto(id: groupId, newMemberEmail: benEmail))
+        def code = groupInvitationService.createInvitation(groupId).invitation().code.replace('-', '')
+        flushAndClear()
+        loginAs(userRepository.findById(benId).get())
+        groupInvitationService.join(code, benId)
         flushAndClear()
         def nachher = paar*.id.collect { cartRepository.findById(it).get() }
-        LOG.info('groupService.addMemberToGroup(Ben {}) -> Carts User {}, gelöscht {}', benId, nachher*.user*.id, nachher*.deleted)
+        LOG.info('groupInvitationService.join(Ben {}) -> Carts User {}, gelöscht {}', benId, nachher*.user*.id, nachher*.deleted)
 
         then:
         vorher == [true, false]

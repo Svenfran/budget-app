@@ -2,7 +2,6 @@ package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrency
-import com.github.svenfran.budgetapp.budgetappbackend.dto.AddGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.ChangeGroupOwnerDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
@@ -103,25 +102,6 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         revision == 4L
     }
 
-    def "Mitglied hinzufügen löst add-group-member mit dem neuen Mitglied aus"() {
-        given:
-        def wg = fixtures.group()
-        def ben = fixtures.user()
-        def groupId = wg.group.id
-        def benId = ben.id
-        flushAndClear()
-        loginAs(wg.owner)
-        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), neues Mitglied {}', groupId, wg.owner.id, benId)
-
-        when:
-        def result = groupService.addMemberToGroup(new AddGroupMemberDto(id: groupId, newMemberEmail: ben.email))
-        LOG.info('groupService.addMemberToGroup(Gruppe {}, Nutzer {}) -> updatedMember {}', groupId, benId, result.updatedMember.id)
-
-        then:
-        1 * notificationService.sendGroupMemberAddedNotification(groupId, { it.id == groupId && it.updatedMember.id == benId })
-        0 * notificationService._
-    }
-
     def "Mitglied entfernen löst remove-group-member mit der Mitgliederliste von vor der Entfernung aus"() {
         given:
         def ben = fixtures.user()
@@ -183,107 +163,6 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         then:
         1 * notificationService.sendGroupOwnerChangedNotification(groupId, { it.id == benId })
         0 * notificationService._
-    }
-
-    // ----- addMemberToGroup (DIV-13): Rechte, Historie, Neuberechnung, isDeleted -----
-    // Fixtures liefern die Gruppe mit leeren carts/categories/shoppingLists; flushAndClear() vor dem Aufruf, damit der
-    // Service die Gruppe neu lädt. Historie mit testClock (GroupMembershipHistoryService nutzt die Clock).
-
-    def "Owner fügt ein Mitglied hinzu: Mitglied der Gruppe mit offener MEMBER-Historie ab heute"() {
-        given:
-        def wg = fixtures.group()
-        def cleo = fixtures.user()
-        def groupId = wg.group.id
-        def ownerId = wg.owner.id
-        def cleoId = cleo.id
-        def cleoEmail = cleo.email
-        testClock.today = LocalDate.of(2025, 6, 15)
-        flushAndClear()
-        loginAs(wg.owner)
-        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet, seit {}), neues Mitglied Cleo {}; heute {}', groupId, ownerId,
-                REFERENCE_DATE.minusYears(1), cleoId, testClock.today)
-
-        when:
-        def result = groupService.addMemberToGroup(new AddGroupMemberDto(id: groupId, newMemberEmail: cleoEmail))
-        flushAndClear()
-        def mitglieder = memberIds(groupId)
-        def cleoHistorie = historie(groupId, cleoId)
-        def ownerHistorie = historie(groupId, ownerId)
-        LOG.info('groupService.addMemberToGroup(Gruppe {}, Cleo {}) -> members {}; Historie Cleo {}, Owner {}', groupId,
-                cleoId, mitglieder, cleoHistorie, ownerHistorie)
-
-        then:
-        result.members*.id == [cleoId]
-        result.updatedMember.id == cleoId
-        mitglieder == [cleoId]
-        cleoHistorie == [[MEMBER, LocalDate.of(2025, 6, 15), null]]
-        ownerHistorie == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
-    }
-
-    def "Wiedereintritt: neuer MEMBER-Eintrag, der alte bleibt beendet, Bens Einkäufe sind wieder sichtbar"() {
-        given: "Ben war bis 2025-03-01 Mitglied und steht nicht mehr in group.members; sein Einkauf ist als gelöscht markiert"
-        def wg = fixtures.group()
-        def ben = fixtures.user()
-        def groupId = wg.group.id
-        def benId = ben.id
-        def benEmail = ben.email
-        fixtures.membership(wg, ben, membershipStart: DateUtils.toDate(LocalDate.of(2024, 6, 15)),
-                membershipEnd: DateUtils.toDate(LocalDate.of(2025, 3, 1)))
-        def benCart = fixtures.cart(wg, user: ben, deleted: true, datePurchased: DateUtils.toDate(LocalDate.of(2025, 2, 1)))
-        def ownerCart = fixtures.cart(wg, deleted: true, datePurchased: DateUtils.toDate(LocalDate.of(2025, 2, 1)))
-        testClock.today = LocalDate.of(2025, 6, 15)
-        flushAndClear()
-        loginAs(wg.owner)
-        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Ben {} (Mitglied 2024-06-15 bis 2025-03-01); gelöschte Einkäufe Ben {}, Owner {}; heute {}',
-                groupId, wg.owner.id, benId, benCart.id, ownerCart.id, testClock.today)
-
-        when:
-        groupService.addMemberToGroup(new AddGroupMemberDto(id: groupId, newMemberEmail: benEmail))
-        flushAndClear()
-        def mitglieder = memberIds(groupId)
-        def benHistorie = historie(groupId, benId)
-        def benCartDeleted = cartRepository.findById(benCart.id).get().deleted
-        def ownerCartDeleted = cartRepository.findById(ownerCart.id).get().deleted
-        LOG.info('groupService.addMemberToGroup(Gruppe {}, Ben {}) -> members {}; Historie Ben {}; isDeleted Ben-Einkauf {}, Owner-Einkauf {}',
-                groupId, benId, mitglieder, benHistorie, benCartDeleted, ownerCartDeleted)
-
-        then:
-        mitglieder == [benId]
-        benHistorie == [[MEMBER, LocalDate.of(2024, 6, 15), LocalDate.of(2025, 3, 1)],
-                        [MEMBER, LocalDate.of(2025, 6, 15), null]]
-        !benCartDeleted
-        ownerCartDeleted
-    }
-
-    def "#rolle kann kein Mitglied hinzufügen"() {
-        given:
-        def ben = fixtures.user()
-        def wg = fixtures.group(members: [ben])
-        def cleo = fixtures.user()
-        def angemeldet = rolle == 'Mitglied' ? ben : fixtures.user()
-        def groupId = wg.group.id
-        def benId = ben.id
-        def cleoId = cleo.id
-        def cleoEmail = cleo.email
-        flushAndClear()
-        loginAs(angemeldet)
-        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied Ben {}; angemeldet User {} ({}) fügt Cleo {} hinzu', groupId,
-                wg.owner.id, benId, angemeldet.id, rolle, cleoId)
-
-        when:
-        LOG.info('groupService.addMemberToGroup(Gruppe {}, Cleo {}) als User {}, erwartet NotOwnerOfGroupException',
-                groupId, cleoId, angemeldet.id)
-        groupService.addMemberToGroup(new AddGroupMemberDto(id: groupId, newMemberEmail: cleoEmail))
-
-        then:
-        thrown(NotOwnerOfGroupException)
-        0 * notificationService._
-        flushAndClear()
-        memberIds(groupId) == [benId]
-        historie(groupId, cleoId).isEmpty()
-
-        where:
-        rolle << ['Mitglied', 'Außenstehender']
     }
 
     // ----- removeMemberFromGroup (DIV-13): Rechte, Historie, isDeleted, Templates, Neuberechnung -----
