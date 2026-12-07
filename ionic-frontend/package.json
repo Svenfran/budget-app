@@ -18,7 +18,8 @@
     "check-device": "powershell -Command \"if ((adb devices | Select-String '\\s*device$')) { Write-Host '✅ Gerät gefunden' } else { Write-Error '❌ Gerät nicht erkannt!'; exit 1 }\"",
     "android:dev": "npm run check-device && cross-env APP_ENV=dev ionic cap sync android --configuration development && cd android && gradlew.bat clean assembleDevDebug installDevDebug",
     "android:prod": "npm run check-device && cross-env APP_ENV=prod ionic cap sync android --configuration production && cd android && gradlew.bat clean assembleProdRelease installProdRelease",
-    "android:prod:apk": "cross-env APP_ENV=prod ionic cap sync android --configuration production && cd android && gradlew.bat clean assembleProdRelease"
+    "android:prod:apk": "cross-env APP_ENV=prod ionic cap sync android --configuration production && cd android && gradlew.bat clean assembleProdRelease",
+    "assets:generate": "capacitor-assets generate --android --iconBackgroundColor \"#0F1B2D\" --iconBackgroundColorDark \"#0F1B2D\" --splashBackgroundColor \"#0F1B2D\" --splashBackgroundColorDark \"#0F1B2D\" --logoSplashScale 0.2"
   },
   "private": true,
   "dependencies": {
