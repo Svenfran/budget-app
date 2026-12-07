@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monochrome layer for Android 13+ themed icons (DIV-76).
+  Hand-derived from ionic-frontend/assets/logo.svg (same 1024 viewport, same paths);
+  capacitor-assets does not generate it. Keep in sync when logo.svg changes.
+  Referenced by mipmap-anydpi-v33/ic_launcher*.xml with the same 16.7 % inset as the foreground.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path
+        android:pathData="M512,512 L512,198 A314,314 0 1,0 826,512 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="72"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M588,436 L588,156 A280,280 0 0,1 868,436 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

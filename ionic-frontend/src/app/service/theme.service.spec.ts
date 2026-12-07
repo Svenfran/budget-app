@@ -50,6 +50,22 @@ describe('ThemeService', () => {
     expect(document.body.getAttribute('color-theme')).toBe('light');
   }));
 
+  // DIV-76: index.html startet mit color-theme="dark"; bis die gespeicherte Wahl gelesen ist, bleibt es dunkel
+  it('startet dunkel wie index.html und wechselt erst nach dem Lesen auf die gespeicherte helle Wahl', fakeAsync(() => {
+    document.body.setAttribute('color-theme', 'dark');
+    let resolveStored!: (value: boolean | null) => void;
+    spyOn(storage, 'getItem').and.returnValue(new Promise<boolean | null>(resolve => resolveStored = resolve));
+
+    service.init();
+    flushMicrotasks();
+    expect(document.body.getAttribute('color-theme')).toBe('dark');
+
+    resolveStored(false);
+    flushMicrotasks();
+    expect(service.darkMode()).toBeFalse();
+    expect(document.body.getAttribute('color-theme')).toBe('light');
+  }));
+
   it('setDarkMode wendet das Theme sofort an und speichert es', fakeAsync(() => {
     service.setDarkMode(false);
     expect(service.darkMode()).toBeFalse();

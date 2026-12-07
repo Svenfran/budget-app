@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      DIV-76: Android 12+ system splash. Mirrors AppTheme.NoActionBarLaunch from values/styles.xml
+      (styles are replaced per qualifier, not merged) but sets no windowSplashScreenAnimatedIcon,
+      so the system keeps showing the adaptive launcher icon on the launch background.
+    -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/divvy_launch_background</item>
+    </style>
+</resources>

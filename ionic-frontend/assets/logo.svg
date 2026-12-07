@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Divvy app icon – master file (DIV-76). Motif "share & split": a blue 3/4 pie outline
+  and the detached mint quarter. Transparent background; the icon background colour
+  is added by `npm run assets:generate` (see assets/README.md).
+  Geometry (viewBox 1024): the circle is centred on the icon; the mint quarter is ~80 % of the
+  circle size and offset to the top right. Farthest point ≈ 388 from the centre, inside the
+  Android adaptive-icon safe zone (≈ 469).
+    blue  : centre (512,512), radius 314, stroke 72, round joins
+    mint  : corner (588,436), radius 280
+  If you change the geometry, update android/app/src/main/res/drawable/ic_launcher_monochrome.xml.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <path d="M512 512 L512 198 A314 314 0 1 0 826 512 Z"
+        fill="none" stroke="#4A9BE8" stroke-width="72" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M588 436 L588 156 A280 280 0 0 1 868 436 Z" fill="#5EE6B0"/>
+</svg>
