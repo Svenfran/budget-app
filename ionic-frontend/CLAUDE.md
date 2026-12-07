@@ -26,6 +26,9 @@ npm run test:ci -- --include='**/cart.service.spec.ts'
 npm run android:dev        # sync + build/install Dev flavor debug APK (de.svenfran.divvyapp.dev)
 npm run android:prod       # sync + build/install Prod flavor *release* APK (de.svenfran.divvyapp)
 npm run android:prod:apk   # sync + build Prod release APK only (no device needed, no install)
+
+# App icon, launch screen and favicon (from assets/logo.svg)
+npm run assets:generate    # regenerates Android icons/splash images + favicons; follow-up steps and hand-written files: assets/README.md
 ```
 
 ## Environment & build configuration
@@ -138,7 +141,7 @@ Incoming messages are parsed centrally (handler errors are logged, never thrown)
 
 **i18n.** `@ngx-translate/core` with a `CustomTranslateLoader`. Languages `de`/`en`/`es` in `src/assets/i18n/*.json`; default `de`. `LanguageService` persists choice in `localStorage` (`appLang`) and is mirrored to the `Accept-Language` header by the interceptor. The language is chosen in the profile (not the side menu, which is disabled without a group); `AppComponent` injects `LanguageService` early so the saved language applies on start. Use `translate.instant('key.path')` for alert/toast text rather than hardcoded strings.
 
-**Theming.** `ThemeService` sets the `color-theme` body attribute, persists `darkMode` in Preferences (default dark) and sets the native status/navigation bar colors on mobile; `AppComponent` only calls `init()` on start. Dark mode is toggled in the profile (together with language and logout), not in the side menu.
+**Theming.** `ThemeService` sets the `color-theme` body attribute, persists `darkMode` in Preferences (default dark) and sets the native status/navigation bar colors on mobile; `AppComponent` only calls `init()` on start. Dark mode is toggled in the profile (together with language and logout), not in the side menu. The app start is always dark (DIV-76): Android launch window navy, then a black window/WebView (`capacitor.config.ts` `backgroundColor`, reaches the app only via `cap sync`), and `index.html` starts with `<body color-theme="dark">` until `init()` applies the saved theme — keep these in step when changing the start (details: `assets/README.md`).
 
 ## Testing
 
