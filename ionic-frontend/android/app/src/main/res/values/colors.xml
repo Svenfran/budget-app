@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Background of the launch screen (DIV-76); same colour as the icon background in `npm run assets:generate`. -->
+    <color name="divvy_launch_background">#0F1B2D</color>
+    <!-- Window background after the launch screen until the WebView draws (DIV-76); matches the first web frame
+         (index.html starts dark) and the dark app background. -->
+    <color name="divvy_window_background">#000000</color>
+</resources>

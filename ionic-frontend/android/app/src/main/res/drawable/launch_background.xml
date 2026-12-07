@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launch window below Android 12 (DIV-76): launch colour plus the logo, square and without the
+  oval icon mask of core-splashscreen (its 410dp mask gets squeezed on screens narrower than 410dp).
+  160dp logo area = same symbol size as the Android 12+ system splash (adaptive icon 240dp, 72/108 visible).
+  Android 12+ uses the system splash instead (values-v31/styles.xml).
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/divvy_launch_background" />
+    <item
+        android:drawable="@mipmap/ic_launcher_foreground"
+        android:gravity="center"
+        android:width="160dp"
+        android:height="160dp" />
+</layer-list>
