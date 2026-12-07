@@ -12,7 +12,9 @@
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-tap-highlight" content="no" />
 
-  <link rel="icon" type="image/png" href="assets/icon/favicon.png" />
+  <!-- Order matters: the last matching icon wins, so SVG-capable browsers use the SVG and others the PNG (DIV-76). -->
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon/favicon.png" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icon/favicon.svg" />
 
   <!-- add to homescreen for ios -->
   <meta name="mobile-web-app-capable" content="yes" />
