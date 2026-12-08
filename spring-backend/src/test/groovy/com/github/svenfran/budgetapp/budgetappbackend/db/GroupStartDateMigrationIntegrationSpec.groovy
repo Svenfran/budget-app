@@ -29,6 +29,9 @@ import static java.time.LocalDate.of
  * - Commit-abhängig: Die Abbruchprüfungen im SQL zählen global, daher leere Datenbank vor jedem Feature (truncateAll).
  * - Die Datei ist ein einziger DO-Block und wird als Ganzes ausgeführt (keine Semikolon-Aufteilung).
  * - Nach einem erwarteten Abbruch wird mit neuen Abfragen geprüft, dass nichts geschrieben wurde.
+ * - date_created ist seit Changeset 20261208120000-3 NOT NULL. Der NULL-Fall des Backfills bleibt geprüft, weil die
+ *   Bedingung im SQL bleibt: Das Feature hebt den Constraint in einer eigenen Transaktion auf, die mit dem Abbruch
+ *   zurückgerollt wird (Postgres-DDL ist transaktional).
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class GroupStartDateMigrationIntegrationSpec extends IntegrationSpec {
@@ -151,12 +154,39 @@ class GroupStartDateMigrationIntegrationSpec extends IntegrationSpec {
         'Historienzeile ohne membership_start'   | '1 Historienzeilen ohne membership_start' | { JdbcTemplate jdbc, Long groupId, Long userId ->
             jdbc.update("insert into group_membership_history (group_id, user_id, type, membership_start, created_at) " +
                     "values (?, ?, 'MEMBER', null, timestamp '$PLATZHALTER 00:00:00')", groupId, userId) }
-        'date_created NULL ohne Historie und Carts' | '1 Gruppen ohne gültigen Gruppenbeginn' | { JdbcTemplate jdbc, Long groupId, Long userId ->
-            jdbc.update('delete from group_membership_history where group_id = ?', groupId)
-            jdbc.update('update group_details set date_created = null where id = ?', groupId) }
     }
 
-    def "Schema: start_date DATE NOT NULL, created_at NOT NULL mit Kommentar"() {
+    def "date_created NULL ohne Historie und Carts (nur ohne NOT NULL möglich): Migration bricht ab, Constraint bleibt"() {
+        given: "eine gültige Gruppe und eine Gruppe, die im Abbruchfall ihre Historie verliert und date_created NULL bekommt"
+        def gueltig = fixtures.group(owner: fixtures.user(name: 'Anna'))
+        def kaputt = fixtures.group(owner: fixtures.user(name: 'Ben'))
+        def (gueltigId, kaputtId) = [gueltig.group.id, kaputt.group.id]
+        vorherZustand()
+        LOG.info('Szenario: gültige Gruppe {}, Gruppe {} bekommt in der Transaktion date_created NULL ohne Historie', gueltigId, kaputtId)
+
+        when:
+        LOG.info('Transaktion: date_created DROP NOT NULL, Gruppe {} vorbereiten, Migration; erwartet Abbruch mit ' +
+                '"1 Gruppen ohne gültigen Gruppenbeginn" und Rollback', kaputtId)
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            jdbcTemplate.execute('alter table group_details alter column date_created drop not null')
+            jdbcTemplate.update('delete from group_membership_history where group_id = ?', kaputtId)
+            jdbcTemplate.update('update group_details set date_created = null where id = ?', kaputtId)
+            migriere()
+        }
+
+        then:
+        def e = thrown(DataAccessException)
+        e.mostSpecificCause.message.contains('1 Gruppen ohne gültigen Gruppenbeginn')
+
+        and: "aus neuen Abfragen: Constraint wieder da, keine NULL-Zeile, Historie und Platzhalter unverändert"
+        dateCreatedNullable() == 'NO'
+        jdbcTemplate.queryForObject('select count(*) from group_details where date_created is null', Long) == 0L
+        jdbcTemplate.queryForObject('select count(*) from group_membership_history where group_id = ?', Long, kaputtId) == 1L
+        startDate(gueltigId).toString() == PLATZHALTER
+        startDate(kaputtId).toString() == PLATZHALTER
+    }
+
+    def "Schema: start_date DATE NOT NULL, created_at NOT NULL mit Kommentar, date_created NOT NULL"() {
         given:
         LOG.info('Szenario: Schema nach allen Liquibase-Changesets')
 
@@ -168,12 +198,15 @@ class GroupStartDateMigrationIntegrationSpec extends IntegrationSpec {
         def kommentar = jdbcTemplate.queryForObject("select col_description('group_membership_history'::regclass, " +
                 "(select ordinal_position from information_schema.columns where table_schema = current_schema() " +
                 "and table_name = 'group_membership_history' and column_name = 'created_at')::int)", String)
-        LOG.info('information_schema -> {}; Kommentar created_at "{}"', spalten, kommentar)
+        def dateCreated = dateCreatedNullable()
+        LOG.info('information_schema -> {}; Kommentar created_at "{}"; group_details.date_created is_nullable {}', spalten,
+                kommentar, dateCreated)
 
         then:
         spalten == [['group_details', 'start_date', 'date', 'NO'],
                     ['group_membership_history', 'created_at', 'timestamp without time zone', 'NO']]
         kommentar.startsWith('Technischer Erstellzeitpunkt der Zeile (DIV-132)')
+        dateCreated == 'NO'
     }
 
     /** Zustand vor der Migration: neue Spalten mit Platzhalter (NOT NULL lässt kein NULL zu). */
@@ -184,6 +217,11 @@ class GroupStartDateMigrationIntegrationSpec extends IntegrationSpec {
 
     private void migriere() {
         jdbcTemplate.execute(getClass().getResource(MIGRATION_SQL).getText('UTF-8'))
+    }
+
+    private String dateCreatedNullable() {
+        jdbcTemplate.queryForObject("select is_nullable from information_schema.columns where table_schema = current_schema() " +
+                "and table_name = 'group_details' and column_name = 'date_created'", String)
     }
 
     private LocalDate startDate(Long groupId) {

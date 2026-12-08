@@ -71,11 +71,7 @@ public class Group implements Serializable {
     @JsonBackReference
     private Set<User> members;
 
-    @ManyToMany(mappedBy = "groups", fetch = FetchType.LAZY)
-    @JsonBackReference
-    private Set<User> memberList;
-
-    public Group(Long id, String name, Date dateCreated, Date lastUpdate, Date lastUpdateShoppingList, Set<Cart> carts, Set<ShoppingList> shoppingLists, Set<Category> categories, User owner, Set<User> members, Set<User> memberList) {
+    public Group(Long id, String name, Date dateCreated, Date lastUpdate, Date lastUpdateShoppingList, Set<Cart> carts, Set<ShoppingList> shoppingLists, Set<Category> categories, User owner, Set<User> members) {
         this.id = id;
         this.name = name;
         this.dateCreated = dateCreated;
@@ -86,7 +82,6 @@ public class Group implements Serializable {
         this.categories = categories;
         this.owner = owner;
         this.members = members;
-        this.memberList = memberList;
     }
 
     public Group() {
@@ -146,14 +141,6 @@ public class Group implements Serializable {
 
     public void setShoppingLists(Set<ShoppingList> shoppingLists) {
         this.shoppingLists = shoppingLists;
-    }
-
-    public Set<User> getMemberList() {
-        return memberList;
-    }
-
-    public void setMemberList(Set<User> memberList) {
-        this.memberList = memberList;
     }
 
     public void addMember(User member) {

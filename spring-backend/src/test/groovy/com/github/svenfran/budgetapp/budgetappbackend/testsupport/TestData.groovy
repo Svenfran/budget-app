@@ -58,7 +58,7 @@ class TestData {
     static User user(Map overrides = [:]) {
         long n = nextId()
         new User([name: "user$n", email: "user$n@divvy.test", password: 'secret',
-                  groups: [] as Set, groupList: [] as Set, carts: [] as Set] + overrides)
+                  groups: [] as Set, carts: [] as Set] + overrides)
     }
 
     static Group group(Map overrides = [:]) {

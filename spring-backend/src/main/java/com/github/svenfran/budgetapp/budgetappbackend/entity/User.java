@@ -36,24 +36,16 @@ public class User implements UserDetails {
         inverseJoinColumns = @JoinColumn(name = "group_id", referencedColumnName = "id"))
     private Set<Group> groups;
 
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-        name = "group_membership_history",
-        joinColumns = @JoinColumn(name = "user_id", referencedColumnName = "id"),
-        inverseJoinColumns = @JoinColumn(name = "group_id", referencedColumnName = "id"))
-    private Set<Group> groupList;
-
     @OneToMany(mappedBy = "user")
     @JsonBackReference
     private Set<Cart> carts;
 
-    public User(Long id, String name, String email, String password, Set<Group> groups, Set<Group> groupList, Set<Cart> carts) {
+    public User(Long id, String name, String email, String password, Set<Group> groups, Set<Cart> carts) {
         this.id = id;
         this.name = name;
         this.email = EmailUtils.normalize(email);
         this.password = password;
         this.groups = groups;
-        this.groupList = groupList;
         this.carts = carts;
     }
 
@@ -109,14 +101,6 @@ public class User implements UserDetails {
 
     public void setGroups(Set<Group> groups) {
         this.groups = groups;
-    }
-
-    public Set<Group> getGroupList() {
-        return groupList;
-    }
-
-    public void setGroupList(Set<Group> groupList) {
-        this.groupList = groupList;
     }
 
     @Override

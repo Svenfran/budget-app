@@ -91,4 +91,6 @@
 
     <include context="dev,test,prod" file="db/changelog/release-1.x/20261208120000-2_addOpenMembershipUniqueIndex.xml" relativeToChangelogFile="false"/>
 
+    <include context="dev,test,prod" file="db/changelog/release-1.x/20261208120000-3_groupDateCreatedNotNull.xml" relativeToChangelogFile="false"/>
+
 </databaseChangeLog>
