@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!-- DIV-132 (DIV-131 V0-1): partieller Unique-Index, höchstens eine offene Historienzeile je (Gruppe, Nutzer).
+         Grundlage für den rückwirkenden Beitritt (DIV-134) und gegen doppelte offene Mitgliedschaften.
+
+         Abbruch statt Precondition wie DIV-74: Die SQL-Datei bricht per RAISE EXCEPTION mit den betroffenen Paaren ab,
+         wenn es bereits doppelte offene Zeilen gibt; das Changeset wird zurückgerollt, der Start schlägt fehl. Die
+         Abbruchlogik prüft OpenMembershipUniqueIndexIntegrationSpec mit derselben Datei.
+
+         Voraussetzung im Code: Der Owner-Wechsel beendet die alte Zeile per saveAndFlush, bevor er die neue offene Zeile
+         anlegt (GroupMembershipHistoryService.finishGroupMembership); Index und Fix gehören in dasselbe Release. -->
+    <changeSet author="sven" id="20261208120000-2">
+        <sqlFile path="db/changelog/release-1.x/sql/20261208120000-2_addOpenMembershipUniqueIndex.sql"
+                 relativeToChangelogFile="false" splitStatements="false"/>
+        <rollback>
+            <sql>DROP INDEX IF EXISTS uq_group_membership_history_open</sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

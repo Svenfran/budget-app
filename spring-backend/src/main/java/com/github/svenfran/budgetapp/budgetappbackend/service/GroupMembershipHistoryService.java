@@ -78,7 +78,9 @@ public class GroupMembershipHistoryService {
     public void finishGroupMembership(User user, Group group) {
         var groupMembership = getGroupMembershipByUserIdAndGroupIdAndMembershipEndIsNull(user, group);
         groupMembership.setMembershipEnd(Date.from(clock.instant()));
-        groupMembershipHistoryRepository.save(groupMembership);
+        // Ende der alten Zeile muss vor dem INSERT der neuen offenen Zeile in der DB sein (uq_group_membership_history_open,
+        // IDENTITY-Insert sofort, DIV-131 Prüfung 13): sonst scheitert z. B. der Owner-Wechsel am Unique-Index
+        groupMembershipHistoryRepository.saveAndFlush(groupMembership);
     }
 
     private GroupMembershipHistory getGroupMembershipByUserIdAndGroupIdAndMembershipEndIsNull(User user, Group group) {

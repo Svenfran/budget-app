@@ -1,11 +1,12 @@
 package com.github.svenfran.budgetapp.budgetappbackend.repository;
 
 import com.github.svenfran.budgetapp.budgetappbackend.entity.GroupMembershipHistory;
-import org.springframework.data.repository.CrudRepository;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 
-public interface GroupMembershipHistoryRepository extends CrudRepository<GroupMembershipHistory, Long> {
+// JpaRepository wegen saveAndFlush in GroupMembershipHistoryService.finishGroupMembership (DIV-132)
+public interface GroupMembershipHistoryRepository extends JpaRepository<GroupMembershipHistory, Long> {
 
     GroupMembershipHistory findByUserIdAndGroupIdAndMembershipEndIsNull(Long userId, Long groupId);
 

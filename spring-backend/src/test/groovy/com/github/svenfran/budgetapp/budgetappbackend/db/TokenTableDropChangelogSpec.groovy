@@ -15,7 +15,7 @@ import spock.lang.Specification
  * einen eigenen Master, den weder die Test- noch die Dev-Läufe ausführen; ein falscher Include-Pfad fiele sonst erst
  * beim Prod-Start auf. Der Parser löst alle Includes über den Classpath auf (ohne Datenbank) und scheitert an einer
  * fehlenden Datei. DIV-121: dasselbe für die Tabelle password_reset_code, die nach dem Drop folgt; DIV-125: dasselbe
- * für die Tabelle group_invitation; DIV-132: dasselbe für start_date/created_at (derzeit letzter Changeset).
+ * für die Tabelle group_invitation; DIV-132: dasselbe für start_date/created_at und den Unique-Index (derzeit letzter Changeset).
  */
 class TokenTableDropChangelogSpec extends Specification {
 
@@ -70,20 +70,29 @@ class TokenTableDropChangelogSpec extends Specification {
         master << ['db/changelog/db.changelog-master.xml', 'db/changelog/db.changelog-master-prod.xml']
     }
 
-    def "#master bindet start_date/created_at (DIV-132) als letzten Changeset nach group_invitation ein, mit SQL-Datei"() {
+    def "#master bindet start_date/created_at (DIV-132) nach group_invitation ein, dann den Unique-Index als letzten Changeset"() {
         when:
         def changeSets = parse(master).changeSets
+        def spalten = changeSets.find { it.id == '20261208120000-1' }
         def letzter = changeSets.last()
         def ids = changeSets*.id
 
         then:
-        letzter.id == '20261208120000-1'
-        letzter.author == 'sven'
-        letzter.filePath == 'db/changelog/release-1.x/20261208120000-1_addGroupStartDateAndMembershipCreatedAt.xml'
+        spalten != null
+        spalten.author == 'sven'
+        spalten.filePath == 'db/changelog/release-1.x/20261208120000-1_addGroupStartDateAndMembershipCreatedAt.xml'
         ids.indexOf('20261202120000-1') < ids.indexOf('20261208120000-1')
-        letzter.changes.findAll { it instanceof AddColumnChange }*.tableName == ['group_details', 'group_membership_history']
-        letzter.changes.any { it instanceof SQLFileChange &&
+        spalten.changes.findAll { it instanceof AddColumnChange }*.tableName == ['group_details', 'group_membership_history']
+        spalten.changes.any { it instanceof SQLFileChange &&
                 it.path == 'db/changelog/release-1.x/sql/20261208120000-1_backfillGroupStartDateAndMembershipCreatedAt.sql' }
+
+        and:
+        letzter.id == '20261208120000-2'
+        letzter.author == 'sven'
+        letzter.filePath == 'db/changelog/release-1.x/20261208120000-2_addOpenMembershipUniqueIndex.xml'
+        ids.indexOf('20261208120000-1') < ids.indexOf('20261208120000-2')
+        letzter.changes.any { it instanceof SQLFileChange &&
+                it.path == 'db/changelog/release-1.x/sql/20261208120000-2_addOpenMembershipUniqueIndex.sql' }
 
         where:
         master << ['db/changelog/db.changelog-master.xml', 'db/changelog/db.changelog-master-prod.xml']

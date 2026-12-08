@@ -38,6 +38,7 @@ class Fixtures {
      * Gruppe mit Owner, Mitgliedern, Mitgliedschaftshistorie und einer Kategorie. Named args: owner, members,
      * memberSince (LocalDate), memberUntil (LocalDate, Ende aller Mitgliedschaften; ohne Angabe offen), startDate
      * (LocalDate, Gruppenbeginn DIV-132; ohne Angabe memberSince, damit kein Mitgliedschaftsbeginn davor liegt).
+     * Der Owner darf zugleich in members stehen (Altdaten); er bekommt dann nur die OWNER-Historienzeile.
      */
     GroupScenario group(Map args = [:]) {
         User owner = args.owner ?: user()
@@ -55,7 +56,9 @@ class Fixtures {
 
         membershipRepository.save(TestData.membership(userId: owner.id, groupId: group.id, type: TypeEnum.OWNER,
                 membershipStart: DateUtils.toDate(since), membershipEnd: until))
-        members.each { member ->
+        // Steht der Owner zugleich in members (Altdaten), hat er nur seine OWNER-Zeile: höchstens eine offene Zeile je
+        // (Gruppe, Nutzer), uq_group_membership_history_open (DIV-132)
+        members.findAll { it.id != owner.id }.each { member ->
             membershipRepository.save(TestData.membership(userId: member.id, groupId: group.id,
                     membershipStart: DateUtils.toDate(since), membershipEnd: until))
         }
