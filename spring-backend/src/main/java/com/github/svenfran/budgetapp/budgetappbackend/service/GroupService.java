@@ -135,7 +135,11 @@ public class GroupService {
     public GroupDto addGroup(GroupDto groupDto) throws UserNotFoundException, UnsupportedCurrencyException {
         var user = dataLoaderService.getAuthenticatedUser();
         var currency = SupportedCurrency.fromCode(groupDto.getCurrencyCode());
-        var group = groupRepository.save(groupDtoMapper.GroupDtoToEntity(groupDto, user, currency));
+        var newGroup = groupDtoMapper.GroupDtoToEntity(groupDto, user, currency);
+        // Anlegen legt immer eine neue Gruppe an; eine Client-Id würde per merge eine bestehende, evtl. fremde Gruppe
+        // überschreiben (DIV-132, wie DIV-73). Die App sendet hier einen Zeitstempel als Id.
+        newGroup.setId(null);
+        var group = groupRepository.save(newGroup);
         createDefaultCategories(group);
         groupMembershipHistoryService.startGroupMembershipForOwner(user, group);
         return new GroupDto(group);

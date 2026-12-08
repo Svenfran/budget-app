@@ -2,6 +2,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.controller
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrency
+import com.github.svenfran.budgetapp.budgetappbackend.repository.CategoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.ApiRequests
@@ -40,6 +41,7 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
     @Autowired ObjectMapper objectMapper
     @Autowired GroupRepository groupRepository
     @Autowired GroupMembershipHistoryRepository membershipRepository
+    @Autowired CategoryRepository categoryRepository
 
     // ----- Stillgelegter Pfad add-new-member (DIV-129) -----
 
@@ -284,6 +286,37 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         'USD'       || 201    | 'USD'
         'ohne Code' || 201    | 'EUR'
         'JPY'       || 400    | 'Currency JPY is not supported'
+    }
+
+    def "Gruppe anlegen mit der Id einer fremden Gruppe legt eine neue Gruppe an, die fremde bleibt unverändert (DIV-132, Regression)"() {
+        given: 'Annas Gruppe, Ben gehört nicht dazu'
+        def anna = fixtures.user(name: 'Anna')
+        def ben = fixtures.user(name: 'Ben')
+        def fremd = fixtures.group(owner: anna)
+        def (fremdId, annaId, benId) = [fremd.group.id, anna.id, ben.id]
+        def kategorienVorher = categoryRepository.findAllByGroup_IdOrderByName(fremdId).size()
+        flushAndClear()
+        LOG.info('Szenario: fremde Gruppe {} (Owner Anna {}, {} Kategorien); Ben {} (angemeldet) sendet deren Id beim Anlegen',
+                fremdId, annaId, kategorienVorher, benId)
+
+        when:
+        def response = send(post('/api/groups/add'), user: ben, body: [id: fremdId, name: 'Übernahme'])
+        def neueId = response.status == 201 ? json(response).id as Long : null
+        flushAndClear()
+        def gespeichert = groupRepository.findById(fremdId).get()
+        def (fremdName, fremdOwnerId) = [gespeichert.name, gespeichert.owner.id]
+        def bensZeilenInFremd = membershipRepository.findByGroupIdAndUserId(fremdId, benId).size()
+        def kategorienNachher = categoryRepository.findAllByGroup_IdOrderByName(fremdId).size()
+        LOG.info('Antwort: {}, neue Id {}; fremde Gruppe {} -> Name {}, Owner {}, Bens Historienzeilen {}, Kategorien {}',
+                response.status, neueId, fremdId, fremdName, fremdOwnerId, bensZeilenInFremd, kategorienNachher)
+
+        then:
+        response.status == 201
+        neueId != fremdId
+        fremdName == fremd.group.name
+        fremdOwnerId == annaId
+        bensZeilenInFremd == 0
+        kategorienNachher == kategorienVorher
     }
 
     def "Währung ändern: #fall -> #status"() {
