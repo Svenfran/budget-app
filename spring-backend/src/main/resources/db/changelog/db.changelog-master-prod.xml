@@ -75,4 +75,6 @@
 
     <include context="prod" file="db/changelog/release-1.x/20261202120000-1_createGroupInvitationTable.xml" relativeToChangelogFile="false"/>
 
+    <include context="prod" file="db/changelog/release-1.x/20261208120000-1_addGroupStartDateAndMembershipCreatedAt.xml" relativeToChangelogFile="false"/>
+
 </databaseChangeLog>

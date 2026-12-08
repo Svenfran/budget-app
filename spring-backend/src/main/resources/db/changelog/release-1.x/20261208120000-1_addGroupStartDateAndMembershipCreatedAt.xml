@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!-- DIV-132: fachlicher Gruppenbeginn group_details.start_date (UTC-Kalendertag, nach dem Anlegen unveränderlich)
+         und technischer Erstellzeitpunkt group_membership_history.created_at. Die Kostenaufteilung bleibt unverändert,
+         sie liest weiter nur membership_start/membership_end.
+
+         Ablauf: Spalten nullable anlegen, Backfill per SQL-Datei (ein DO-Block), dann NOT NULL. Abbruch statt
+         Precondition wie DIV-74: Die SQL-Datei bricht per RAISE EXCEPTION ab, wenn eine Gruppe keinen gültigen Beginn
+         erhielte (NULL oder in der Zukunft) oder eine Historienzeile keinen membership_start hat. Postgres führt das
+         Changeset in einer Transaktion aus, ein Abbruch rollt auch die neuen Spalten zurück und der Start schlägt fehl
+         (DIV-131 V0-2: Einzelfallentscheidung). Die Abbruchlogik prüft GroupStartDateMigrationIntegrationSpec mit
+         derselben Datei.
+
+         created_at der Bestandszeilen ist nur eine Näherung (Wert von membership_start), siehe Remark. Der Rollback
+         verliert die neuen Werte. -->
+    <changeSet author="sven" id="20261208120000-1">
+        <addColumn tableName="group_details">
+            <column name="start_date" type="DATE"/>
+        </addColumn>
+        <addColumn tableName="group_membership_history">
+            <column name="created_at" type="DATETIME"/>
+        </addColumn>
+        <sqlFile path="db/changelog/release-1.x/sql/20261208120000-1_backfillGroupStartDateAndMembershipCreatedAt.sql"
+                 relativeToChangelogFile="false" splitStatements="false"/>
+        <addNotNullConstraint tableName="group_details" columnName="start_date" columnDataType="DATE"/>
+        <addNotNullConstraint tableName="group_membership_history" columnName="created_at" columnDataType="DATETIME"/>
+        <setColumnRemarks tableName="group_membership_history" columnName="created_at"
+                          remarks="Technischer Erstellzeitpunkt der Zeile (DIV-132). Werte vor Einführung von DIV-132 aus membership_start übernommen, nicht gesichert."/>
+        <rollback>
+            <dropColumn tableName="group_membership_history" columnName="created_at"/>
+            <dropColumn tableName="group_details" columnName="start_date"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

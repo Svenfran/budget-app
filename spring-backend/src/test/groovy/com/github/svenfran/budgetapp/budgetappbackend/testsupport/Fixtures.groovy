@@ -36,15 +36,17 @@ class Fixtures {
 
     /**
      * Gruppe mit Owner, Mitgliedern, Mitgliedschaftshistorie und einer Kategorie. Named args: owner, members,
-     * memberSince (LocalDate), memberUntil (LocalDate, Ende aller Mitgliedschaften; ohne Angabe offen).
+     * memberSince (LocalDate), memberUntil (LocalDate, Ende aller Mitgliedschaften; ohne Angabe offen), startDate
+     * (LocalDate, Gruppenbeginn DIV-132; ohne Angabe memberSince, damit kein Mitgliedschaftsbeginn davor liegt).
      */
     GroupScenario group(Map args = [:]) {
         User owner = args.owner ?: user()
         List<User> members = args.members ?: []
         LocalDate since = args.memberSince ?: TestData.REFERENCE_DATE.minusYears(1)
         Date until = args.memberUntil ? DateUtils.toDate(args.memberUntil as LocalDate) : null
+        LocalDate startDate = args.startDate ?: since
 
-        def group = groupRepository.save(TestData.group(owner: owner))
+        def group = groupRepository.save(TestData.group(owner: owner, startDate: startDate))
         // Erst die Mitglieder verknüpfen und speichern, danach die Historie schreiben: User.groupList ist eine
         // besitzende @ManyToMany auf group_membership_history; ein späteres Speichern der Nutzer mit leerer
         // groupList könnte die Historienzeilen sonst wieder löschen.

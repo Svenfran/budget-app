@@ -5,6 +5,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.constants.SupportedCurrenc
 import com.github.svenfran.budgetapp.budgetappbackend.dto.*;
 import com.github.svenfran.budgetapp.budgetappbackend.entity.*;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.*;
+import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils;
 import com.github.svenfran.budgetapp.budgetappbackend.helper.Translator;
 import com.github.svenfran.budgetapp.budgetappbackend.repository.*;
 import com.github.svenfran.budgetapp.budgetappbackend.service.mapper.GroupDtoMapper;
@@ -139,9 +140,13 @@ public class GroupService {
         // Anlegen legt immer eine neue Gruppe an; eine Client-Id würde per merge eine bestehende, evtl. fremde Gruppe
         // überschreiben (DIV-132, wie DIV-73). Die App sendet hier einen Zeitstempel als Id.
         newGroup.setId(null);
+        // Ein Zeitpunkt für Gruppenbeginn und Owner-Beginn (DIV-132): ein Tageswechsel zwischen zwei Uhr-Zugriffen ließe
+        // die Owner-Mitgliedschaft erst am Folgetag beginnen.
+        Date ownerStart = Date.from(clock.instant());
+        newGroup.setStartDate(DateUtils.toLocalDate(ownerStart));
         var group = groupRepository.save(newGroup);
         createDefaultCategories(group);
-        groupMembershipHistoryService.startGroupMembershipForOwner(user, group);
+        groupMembershipHistoryService.startGroupMembershipForOwner(user, group, ownerStart);
         return new GroupDto(group);
     }
 

@@ -616,6 +616,61 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         null     || SupportedCurrency.EUR
     }
 
+    def "Gruppe anlegen ohne Beginn: startDate ist der UTC-Tag der Serveruhr, Owner-Historie beginnt jetzt, created_at = jetzt (DIV-132)"() {
+        given:
+        def anna = fixtures.user()
+        def annaId = anna.id
+        testClock.today = LocalDate.of(2026, 12, 8)
+        testClock.advance(Duration.ofHours(15))
+        def jetzt = testClock.instant()
+        flushAndClear()
+        loginAs(anna)
+        LOG.info('Szenario: Nutzer {} (angemeldet) legt Gruppe "Reise" ohne startDate an; Uhr {}', annaId, jetzt)
+
+        when:
+        def dto = groupService.addGroup(new GroupDto(name: 'Reise'))
+        flushAndClear()
+        def startDate = groupRepository.findById(dto.id).get().startDate
+        def zeilen = membershipRepository.findByGroupIdAndUserId(dto.id, annaId)
+        def zeile = zeilen.size() == 1 ? [zeilen[0].type, zeilen[0].membershipStart.time, zeilen[0].membershipEnd,
+                                         zeilen[0].createdAt.time] : zeilen*.id
+        LOG.info('groupService.addGroup(ohne startDate) -> Gruppe {}, startDate {}; Owner-Historie {}', dto.id, startDate, zeile)
+
+        then:
+        startDate == LocalDate.of(2026, 12, 8)
+        zeile == [OWNER, jetzt.toEpochMilli(), null, jetzt.toEpochMilli()]
+    }
+
+    def "Ownerwechsel: neue Historienzeilen erhalten created_at = jetzt, beendete behalten ihren Wert (DIV-132)"() {
+        given: "Anna ist Owner, Ben Mitglied, beide seit 2024-06-15 (created_at = Beginn)"
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def wg = fixtures.group(owner: anna, members: [ben])
+        def (groupId, annaId, benId) = [wg.group.id, anna.id, ben.id]
+        def seit = DateUtils.toDate(REFERENCE_DATE.minusYears(1)).time
+        testClock.today = LocalDate.of(2025, 6, 15)
+        testClock.advance(Duration.ofHours(10))
+        def jetzt = testClock.instant().toEpochMilli()
+        flushAndClear()
+        loginAs(anna)
+        LOG.info('Szenario: Gruppe {}, Owner Anna {} (angemeldet), Mitglied Ben {}; Uhr {}', groupId, annaId, benId,
+                testClock.instant())
+
+        when:
+        groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: benId), groupId))
+        flushAndClear()
+        def zeilen = membershipRepository.findByGroupId(groupId)
+                .sort { a, b -> a.userId <=> b.userId ?: a.id <=> b.id }
+                .collect { [it.userId, it.type, it.membershipEnd == null ? 'offen' : 'beendet', it.createdAt.time] }
+        LOG.info('groupService.changeGroupOwner(Gruppe {}, neuer Owner Ben {}) -> Historie [Nutzer, Typ, Status, created_at] {}',
+                groupId, benId, zeilen)
+
+        then:
+        zeilen == [[annaId, OWNER, 'beendet', seit], [annaId, MEMBER, 'offen', jetzt],
+                   [benId, MEMBER, 'beendet', seit], [benId, OWNER, 'offen', jetzt]]
+                .sort { a, b -> a[0] <=> b[0] }
+    }
+
     def "Gruppe anlegen mit nicht unterstützter Währung wird abgelehnt"() {
         given:
         def anna = fixtures.user()

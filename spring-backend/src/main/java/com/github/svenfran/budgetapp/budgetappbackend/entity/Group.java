@@ -7,6 +7,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import javax.persistence.*;
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.util.Date;
 import java.util.Set;
 
@@ -44,6 +45,11 @@ public class Group implements Serializable {
     @Enumerated(EnumType.STRING)
     @Column(name = "currency_code", nullable = false, updatable = false, length = 3)
     private SupportedCurrency currencyCode = SupportedCurrency.DEFAULT;
+
+    // Fachlicher Gruppenbeginn als UTC-Kalendertag (DIV-132): wird nur beim Anlegen gesetzt und danach nie geändert
+    // (updatable = false), damit kein save/merge-Pfad ihn zurück- oder umschreibt. Bestandsgruppen per Backfill.
+    @Column(name = "start_date", nullable = false, updatable = false)
+    private LocalDate startDate;
 
     @OneToMany(mappedBy = "group")
     @JsonBackReference
@@ -209,6 +215,14 @@ public class Group implements Serializable {
         this.currencyCode = currencyCode;
     }
 
+    public LocalDate getStartDate() {
+        return startDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+        this.startDate = startDate;
+    }
+
     @Override
     public String toString() {
         return "Group{" +
@@ -219,6 +233,7 @@ public class Group implements Serializable {
                 ", lastUpdateShoppingList=" + lastUpdateShoppingList +
                 ", listOrderRevision=" + listOrderRevision +
                 ", currencyCode=" + currencyCode +
+                ", startDate=" + startDate +
                 ", ownerId=" + (owner == null ? null : owner.getId()) +
                 '}';
     }

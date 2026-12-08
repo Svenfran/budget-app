@@ -38,8 +38,8 @@ class GroupCurrencyMigrationIntegrationSpec extends IntegrationSpec {
         LOG.info('Szenario: Owner {}; Insert in group_details ohne currency_code', ownerId)
 
         when:
-        def groupId = entityManager.createNativeQuery("INSERT INTO group_details (name, date_created, owner_id) " +
-                "VALUES ('Altgruppe', now(), ?1) RETURNING id").setParameter(1, ownerId).singleResult as Long
+        def groupId = entityManager.createNativeQuery("INSERT INTO group_details (name, date_created, start_date, owner_id) " +
+                "VALUES ('Altgruppe', now(), DATE '2025-06-15', ?1) RETURNING id").setParameter(1, ownerId).singleResult as Long
         def waehrung = entityManager.createNativeQuery('SELECT currency_code FROM group_details WHERE id = ?1')
                 .setParameter(1, groupId).singleResult
         LOG.info('Native Insert -> Gruppe {}, currency_code {}', groupId, waehrung)
