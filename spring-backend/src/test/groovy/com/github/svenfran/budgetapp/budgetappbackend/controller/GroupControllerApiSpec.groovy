@@ -12,6 +12,9 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 
+import java.time.Duration
+import java.time.LocalDate
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -24,6 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Gruppenwährung (DIV-77): currencyCode in allen Gruppen-Antworten, hasBookings in der Übersicht, 400 bei unbekanntem
  * Code, 409 mit Code CURRENCY_CHANGE_CONFIRMATION_REQUIRED bei unbestätigtem Wechsel (Liste in
  * {@link CartControllerApiSpec}, Eintrag S1). Legacy-Content-Type der Text-Fehlerantwort (DIV-108).
+ * Gruppenbeginn (DIV-132): startDate in den Antworten, Anlegen mit und ohne startDate, 400 GROUP_START_DATE_INVALID für
+ * einen Tag nach dem heutigen UTC-Tag; eine Client-Id beim Anlegen wird ignoriert.
  */
 class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
 
@@ -239,32 +244,35 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
 
     // ----- Gruppenwährung (DIV-77) -----
 
-    def "Sidenav, Übersicht und Mitgliederliste liefern currencyCode, die Übersicht hasBookings"() {
+    def "Sidenav, Übersicht und Mitgliederliste liefern currencyCode und startDate (DIV-132), die Übersicht hasBookings"() {
         given:
         def ben = fixtures.user()
-        def wg = fixtures.group(members: [ben])
-        def leer = fixtures.group(owner: wg.owner)
+        def wg = fixtures.group(members: [ben], startDate: LocalDate.of(2024, 3, 1))
+        def leer = fixtures.group(owner: wg.owner, startDate: LocalDate.of(2024, 6, 15))
         def (groupId, leerId) = [wg.group.id, leer.group.id]
         fixtures.cart(wg)
         flushAndClear()
         entityManager.createQuery('update Group g set g.currencyCode = :c where g.id = :id')
                 .setParameter('c', SupportedCurrency.USD)
                 .setParameter('id', groupId).executeUpdate()
-        LOG.info('Szenario: Gruppe {} (USD, ein Einkauf) und Gruppe {} (EUR, leer), Owner {} (angemeldet), Mitglied {}',
-                groupId, leerId, wg.owner.id, ben.id)
+        LOG.info('Szenario: Gruppe {} (USD, ein Einkauf, Beginn 2024-03-01) und Gruppe {} (EUR, leer, Beginn 2024-06-15), ' +
+                'Owner {} (angemeldet), Mitglied {}', groupId, leerId, wg.owner.id, ben.id)
 
         when:
         def sidenav = json(send(get('/api/groups/sidenav'), user: wg.owner))
         def overview = json(send(get('/api/groups/overview'), user: wg.owner))
         def members = json(send(get('/api/groups/members/{id}', groupId), user: wg.owner))
-        def sidenavCodes = [groupId, leerId].collect { id -> sidenav.find { it.id == id }?.currencyCode }
-        def overviewWerte = [groupId, leerId].collect { id -> overview.find { it.id == id }?.with { [it.currencyCode, it.hasBookings] } }
-        LOG.info('Antwort: sidenav {}, overview {}, members {}', sidenavCodes, overviewWerte, members.currencyCode)
+        def sidenavCodes = [groupId, leerId].collect { id -> sidenav.find { it.id == id }?.with { [it.currencyCode, it.startDate] } }
+        def overviewWerte = [groupId, leerId].collect { id ->
+            overview.find { it.id == id }?.with { [it.currencyCode, it.hasBookings, it.startDate] } }
+        LOG.info('Antwort: sidenav {}, overview {}, members {} {}', sidenavCodes, overviewWerte, members.currencyCode,
+                members.startDate)
 
         then:
-        sidenavCodes == ['USD', 'EUR']
-        overviewWerte == [['USD', true], ['EUR', false]]
+        sidenavCodes == [['USD', '2024-03-01'], ['EUR', '2024-06-15']]
+        overviewWerte == [['USD', true, '2024-03-01'], ['EUR', false, '2024-06-15']]
         members.currencyCode == 'USD'
+        members.startDate == '2024-03-01'
     }
 
     def "Gruppe anlegen mit #gesendet: #status, currencyCode #erwartet"() {
@@ -286,6 +294,98 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         'USD'       || 201    | 'USD'
         'ohne Code' || 201    | 'EUR'
         'JPY'       || 400    | 'Currency JPY is not supported'
+    }
+
+    // ----- Gruppenbeginn (DIV-132) -----
+
+    def "Gruppe anlegen ohne startDate: 201, startDate ist der heutige UTC-Tag als YYYY-MM-DD (AK1)"() {
+        given:
+        def anna = fixtures.user()
+        testClock.today = LocalDate.of(2026, 12, 20)
+        testClock.advance(Duration.ofHours(15))
+        LOG.info('Szenario: Nutzer {} (angemeldet) legt eine Gruppe ohne startDate an; Uhr {}', anna.id, testClock.instant())
+
+        when:
+        def response = send(post('/api/groups/add'), user: anna, body: [name: 'Reise'])
+        def antwort = json(response)
+        LOG.info('Antwort: {} id {}, startDate {}', response.status, antwort.id, antwort.startDate)
+
+        then:
+        response.status == 201
+        antwort.startDate == '2026-12-20'
+    }
+
+    def "Gruppe anlegen mit startDate #fall (heute 2026-12-20): #status"() {
+        given:
+        def anna = fixtures.user()
+        testClock.today = LocalDate.of(2026, 12, 20)
+        testClock.advance(Duration.ofHours(10))
+        LOG.info('Szenario: Nutzer {} (angemeldet) legt eine Gruppe mit startDate {} an; Uhr {}', anna.id, gesendet,
+                testClock.instant())
+
+        when:
+        def response = send(post('/api/groups/add').header('X-Error-Format', 'json'), user: anna,
+                body: [name: 'Reise', startDate: gesendet])
+        def antwort = json(response)
+        def gruppen = json(send(get('/api/groups/sidenav'), user: anna))*.startDate
+        LOG.info('Antwort: {} {}; Gruppen des Nutzers danach (startDate) {}', response.status, antwort, gruppen)
+
+        then:
+        response.status == status
+        status == 201 ? antwort.startDate == gesendet : antwort.code == 'GROUP_START_DATE_INVALID'
+        gruppen == (status == 201 ? [gesendet] : [])
+
+        where:
+        fall           | gesendet     || status
+        'vor Jahren'   | '2019-01-01' || 201
+        'heute'        | '2026-12-20' || 201
+        'morgen (AK3)' | '2026-12-21' || 400
+    }
+
+    def "Gruppenbeginn morgen mit und ohne X-Error-Format: 400 mit Code bzw. Text, keine Gruppe angelegt (AK3)"() {
+        given:
+        def anna = fixtures.user()
+        testClock.today = LocalDate.of(2026, 12, 20)
+        LOG.info('Szenario: Nutzer {} (angemeldet) sendet startDate 2026-12-21; heute {}', anna.id, testClock.today)
+
+        when:
+        def mitCode = send(post('/api/groups/add').header('X-Error-Format', 'json'), user: anna,
+                body: [name: 'Reise', startDate: '2026-12-21'])
+        def code = json(mitCode)
+        def legacy = send(post('/api/groups/add').header('Accept', ANGULAR_ACCEPT), user: anna,
+                body: [name: 'Reise', startDate: '2026-12-21'])
+        def gruppen = json(send(get('/api/groups/sidenav'), user: anna))
+        LOG.info('Antwort: {} {}; ohne Header {} "{}"; Gruppen des Nutzers {}', mitCode.status, code, legacy.status,
+                legacy.contentAsString, gruppen*.id)
+
+        then:
+        mitCode.status == 400
+        code.code == 'GROUP_START_DATE_INVALID'
+        code.message == 'Group start date must not be in the future'
+        legacy.status == 400
+        legacy.contentAsString == 'Group start date must not be in the future'
+        gruppen == []
+    }
+
+    def "UTC-Tageswechsel: um 23:59:59 ist nur heute zulässig, ab 00:00:00 auch der Folgetag (T35)"() {
+        given:
+        def anna = fixtures.user()
+        testClock.today = LocalDate.of(2026, 12, 20)
+        testClock.advance(Duration.ofDays(1).minusSeconds(1))
+        LOG.info('Szenario: Nutzer {} (angemeldet); Uhr {}', anna.id, testClock.instant())
+
+        when:
+        def heute = send(post('/api/groups/add'), user: anna, body: [name: 'A', startDate: '2026-12-20']).status
+        def morgenVorMitternacht = send(post('/api/groups/add'), user: anna, body: [name: 'B', startDate: '2026-12-21']).status
+        testClock.advance(Duration.ofSeconds(1))
+        def morgenNachMitternacht = send(post('/api/groups/add'), user: anna, body: [name: 'C', startDate: '2026-12-21']).status
+        LOG.info('Antwort: 2026-12-20 um 23:59:59 -> {}, 2026-12-21 um 23:59:59 -> {}, 2026-12-21 um {} -> {}', heute,
+                morgenVorMitternacht, testClock.instant(), morgenNachMitternacht)
+
+        then:
+        heute == 201
+        morgenVorMitternacht == 400
+        morgenNachMitternacht == 201
     }
 
     def "Gruppe anlegen mit der Id einer fremden Gruppe legt eine neue Gruppe an, die fremde bleibt unverändert (DIV-132, Regression)"() {

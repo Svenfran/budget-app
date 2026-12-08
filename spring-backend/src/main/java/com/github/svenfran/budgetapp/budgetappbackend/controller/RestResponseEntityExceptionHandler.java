@@ -73,6 +73,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(SettlementCategoryNotAllowedException.class, ApiErrorCode.SETTLEMENT_CATEGORY_NOT_ALLOWED),
             entry(UnsupportedCurrencyException.class, ApiErrorCode.UNSUPPORTED_CURRENCY),
             entry(InvalidAmountException.class, ApiErrorCode.INVALID_AMOUNT),
+            entry(InvalidGroupStartDateException.class, ApiErrorCode.GROUP_START_DATE_INVALID),
             entry(InvalidPasswordException.class, ApiErrorCode.INVALID_PASSWORD),
             entry(InvalidPasswordResetCodeException.class, ApiErrorCode.PASSWORD_RESET_CODE_INVALID),
             entry(NotOwnerOfGroupException.class, ApiErrorCode.NOT_GROUP_OWNER),
@@ -122,6 +123,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             SettlementCategoryNotAllowedException.class,
             UnsupportedCurrencyException.class,
             InvalidAmountException.class,
+            InvalidGroupStartDateException.class,
             InvalidPasswordException.class,
             InvalidPasswordResetCodeException.class
     })

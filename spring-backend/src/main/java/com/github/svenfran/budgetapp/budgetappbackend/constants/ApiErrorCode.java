@@ -38,6 +38,8 @@ public enum ApiErrorCode {
     SETTLEMENT_CATEGORY_NOT_ALLOWED,
     UNSUPPORTED_CURRENCY,
     INVALID_AMOUNT,
+    /** Gruppenbeginn beim Anlegen nach dem heutigen UTC-Tag (DIV-132). */
+    GROUP_START_DATE_INVALID,
     /** Neues Passwort verletzt die Passwortregel (DIV-121). */
     INVALID_PASSWORD,
     /** Reset-Code falsch, abgelaufen, verwendet oder ersetzt bzw. unbekannte Adresse (DIV-121); Grund nur im Log. */

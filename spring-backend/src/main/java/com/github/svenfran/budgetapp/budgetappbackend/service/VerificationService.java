@@ -288,6 +288,16 @@ public class VerificationService {
     }
 
     /**
+     * Gruppenbeginn beim Anlegen (DIV-132): höchstens der heutige UTC-Tag, beliebig weit zurück. {@code null} (nicht
+     * gesendet) ist zulässig, dann gilt heute.
+     */
+    public void verifyGroupStartDateNotInFuture(LocalDate requested, LocalDate today) throws InvalidGroupStartDateException {
+        if (requested != null && requested.isAfter(today)) {
+            throw new InvalidGroupStartDateException("Group start date must not be in the future");
+        }
+    }
+
+    /**
      * Cart-Betrag mit höchstens zwei Nachkommastellen (DIV-77, gleiche Prüfung wie {@link #verifyValidSettlementAmount}).
      * {@code null} und Vorzeichen verhalten sich wie bisher (keine Pflicht hier, negative Beträge erlaubt). Das Frontend
      * rundet vor dem Senden; abgelehnt wird, was ungerundet ankommt (alte Clients, direkte API-Aufrufe).

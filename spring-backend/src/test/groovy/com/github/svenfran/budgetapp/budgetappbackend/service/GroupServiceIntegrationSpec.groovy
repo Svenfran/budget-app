@@ -641,6 +641,60 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
         zeile == [OWNER, jetzt.toEpochMilli(), null, jetzt.toEpochMilli()]
     }
 
+    def "Gruppe anlegen mit vergangenem startDate: Gruppe und Owner-Historie beginnen an diesem Tag, created_at = jetzt (AK2)"() {
+        given:
+        def anna = fixtures.user()
+        def annaId = anna.id
+        testClock.today = LocalDate.of(2026, 12, 20)
+        testClock.advance(Duration.ofHours(9))
+        def jetzt = testClock.instant()
+        flushAndClear()
+        loginAs(anna)
+        LOG.info('Szenario: Nutzer {} (angemeldet) legt Gruppe "WG" mit startDate 2026-12-01 an; Uhr {}', annaId, jetzt)
+
+        when:
+        def dto = groupService.addGroup(new GroupDto(name: 'WG', startDate: LocalDate.of(2026, 12, 1)))
+        flushAndClear()
+        def gruppe = groupRepository.findById(dto.id).get()
+        def (startDate, dateCreated) = [gruppe.startDate, gruppe.dateCreated]
+        def zeilen = membershipRepository.findByGroupIdAndUserId(dto.id, annaId)
+                .collect { [it.type, it.membershipStart.time, it.membershipEnd, it.createdAt.time] }
+        LOG.info('groupService.addGroup(startDate 2026-12-01) -> Gruppe {}, Antwort startDate {}, gespeichert {}, ' +
+                'dateCreated gesetzt {}; Owner-Historie {}', dto.id, dto.startDate, startDate, dateCreated != null, zeilen)
+
+        then: "dateCreated kommt von der Systemuhr (@CreationTimestamp), daher nur gesetzt"
+        dto.startDate == LocalDate.of(2026, 12, 1)
+        startDate == LocalDate.of(2026, 12, 1)
+        dateCreated != null
+        zeilen == [[OWNER, DateUtils.toDate(LocalDate.of(2026, 12, 1)).time, null, jetzt.toEpochMilli()]]
+    }
+
+    def "startDate ist nach dem Anlegen unveränderlich: Umbenennen mit anderem startDate und Ownerwechsel ändern ihn nicht (AK4)"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben], startDate: LocalDate.of(2024, 3, 1))
+        def (groupId, benId) = [wg.group.id, ben.id]
+        flushAndClear()
+        loginAs(wg.owner)
+        LOG.info('Szenario: Gruppe {} mit startDate 2024-03-01, Owner {} (angemeldet), Mitglied Ben {}', groupId,
+                wg.owner.id, benId)
+
+        when:
+        def antwort = groupService.updateGroup(new GroupDto(id: groupId, name: 'WG neu', startDate: LocalDate.of(2020, 1, 1)))
+        flushAndClear()
+        def nachUpdate = groupRepository.findById(groupId).get().startDate
+        groupService.changeGroupOwner(new ChangeGroupOwnerDto(new UserDto(id: benId), groupId))
+        flushAndClear()
+        def nachOwnerwechsel = groupRepository.findById(groupId).get().startDate
+        LOG.info('groupService.updateGroup(startDate 2020-01-01) -> Antwort {}, gespeichert {}; nach changeGroupOwner {}',
+                antwort.startDate, nachUpdate, nachOwnerwechsel)
+
+        then:
+        antwort.startDate == LocalDate.of(2024, 3, 1)
+        nachUpdate == LocalDate.of(2024, 3, 1)
+        nachOwnerwechsel == LocalDate.of(2024, 3, 1)
+    }
+
     def "Ownerwechsel: neue Historienzeilen erhalten created_at = jetzt, beendete behalten ihren Wert (DIV-132)"() {
         given: "Anna ist Owner, Ben Mitglied, beide seit 2024-06-15 (created_at = Beginn)"
         def anna = fixtures.user()

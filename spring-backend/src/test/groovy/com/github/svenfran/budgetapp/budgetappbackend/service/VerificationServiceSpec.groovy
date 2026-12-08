@@ -785,6 +785,27 @@ class VerificationServiceSpec extends Specification {
         true        | true      || false
     }
 
+    def "Gruppenbeginn #fall (heute 2026-12-20): abgelehnt #erwartetAbgelehnt (DIV-132)"() {
+        when:
+        def abgelehnt = false
+        try {
+            service.verifyGroupStartDateNotInFuture(gesendet, LocalDate.of(2026, 12, 20))
+        } catch (InvalidGroupStartDateException e) {
+            abgelehnt = e.message == 'Group start date must not be in the future'
+        }
+
+        then:
+        abgelehnt == erwartetAbgelehnt
+
+        where:
+        fall              | gesendet                   || erwartetAbgelehnt
+        'nicht gesendet'  | null                       || false
+        'vor Jahren'      | LocalDate.of(2019, 1, 1)   || false
+        'gestern'         | LocalDate.of(2026, 12, 19) || false
+        'heute'           | LocalDate.of(2026, 12, 20) || false
+        'morgen'          | LocalDate.of(2026, 12, 21) || true
+    }
+
     def "Cart-Betrag #betrag: abgelehnt #erwartetAbgelehnt (DIV-77)"() {
         when:
         def abgelehnt = false

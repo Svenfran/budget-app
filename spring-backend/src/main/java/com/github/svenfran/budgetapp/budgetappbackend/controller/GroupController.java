@@ -48,7 +48,8 @@ public class GroupController {
     }
 
     @PostMapping("/groups/add")
-    public ResponseEntity<GroupDto> addGroup(@RequestBody GroupDto groupDto) throws UserNotFoundException, UnsupportedCurrencyException {
+    public ResponseEntity<GroupDto> addGroup(@RequestBody GroupDto groupDto) throws UserNotFoundException,
+            UnsupportedCurrencyException, InvalidGroupStartDateException {
         GroupDto newGroup = groupService.addGroup(groupDto);
         return new ResponseEntity<>(newGroup, HttpStatus.CREATED);
     }

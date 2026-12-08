@@ -132,18 +132,29 @@ public class GroupService {
         return new GroupMembersDto(group);
     }
 
+    /**
+     * Neue Gruppe mit dem Aufrufer als Owner. Gruppenbeginn (DIV-132): optional {@code startDate} (UTC-Tag, höchstens
+     * heute, beliebig weit zurück), sonst heute. Die Owner-Mitgliedschaft beginnt am Gruppenbeginn: bei einem gesendeten
+     * Datum um 00:00 UTC dieses Tages, sonst jetzt. Erst prüfen, dann schreiben: ein abgelehnter Request legt nichts an.
+     */
     @Transactional(rollbackFor = Exception.class)
-    public GroupDto addGroup(GroupDto groupDto) throws UserNotFoundException, UnsupportedCurrencyException {
+    public GroupDto addGroup(GroupDto groupDto) throws UserNotFoundException, UnsupportedCurrencyException,
+            InvalidGroupStartDateException {
         var user = dataLoaderService.getAuthenticatedUser();
         var currency = SupportedCurrency.fromCode(groupDto.getCurrencyCode());
+        // Ein Uhr-Zugriff für Prüfung, Gruppenbeginn und Owner-Beginn: ein Tageswechsel zwischen zwei Zugriffen ließe
+        // sonst z. B. die Owner-Mitgliedschaft erst am Folgetag beginnen.
+        Date now = Date.from(clock.instant());
+        LocalDate today = DateUtils.toLocalDate(now);
+        LocalDate requested = groupDto.getStartDate();
+        verificationService.verifyGroupStartDateNotInFuture(requested, today);
+
         var newGroup = groupDtoMapper.GroupDtoToEntity(groupDto, user, currency);
         // Anlegen legt immer eine neue Gruppe an; eine Client-Id würde per merge eine bestehende, evtl. fremde Gruppe
         // überschreiben (DIV-132, wie DIV-73). Die App sendet hier einen Zeitstempel als Id.
         newGroup.setId(null);
-        // Ein Zeitpunkt für Gruppenbeginn und Owner-Beginn (DIV-132): ein Tageswechsel zwischen zwei Uhr-Zugriffen ließe
-        // die Owner-Mitgliedschaft erst am Folgetag beginnen.
-        Date ownerStart = Date.from(clock.instant());
-        newGroup.setStartDate(DateUtils.toLocalDate(ownerStart));
+        newGroup.setStartDate(requested != null ? requested : today);
+        Date ownerStart = requested != null ? DateUtils.toDate(requested) : now;
         var group = groupRepository.save(newGroup);
         createDefaultCategories(group);
         groupMembershipHistoryService.startGroupMembershipForOwner(user, group, ownerStart);
@@ -152,7 +163,8 @@ public class GroupService {
 
     /**
      * Name und Währung einer Gruppe ändern (nur Owner). Erst alle Prüfungen, dann die Änderungen: Ein abgelehnter Request
-     * ändert nichts, auch nicht den Namen (rollbackFor, weil die fachlichen Exceptions checked sind).
+     * ändert nichts, auch nicht den Namen (rollbackFor, weil die fachlichen Exceptions checked sind). {@code startDate}
+     * im Request wird ignoriert, der Gruppenbeginn ist nach dem Anlegen unveränderlich (DIV-132, E4).
      * <p>
      * Währungswechsel (DIV-77): keine Umrechnung, alle Beträge gelten danach in der neuen Währung. Hat die Gruppe Buchungen,
      * ist {@code confirmCurrencyChange == true} Pflicht (sonst 409). Fehlt {@code currencyCode}, bleibt die Währung (alte
