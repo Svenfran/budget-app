@@ -5,7 +5,7 @@ import { GroupJoinFlow } from 'src/app/components/group-join-sheet/group-join-fl
 import { groupJoinPreviewSheetModalOptions } from 'src/app/components/group-join-sheet/group-join-preview-sheet.component';
 import { JOIN_CONTEXT_LOST_ROLE, JOIN_SUCCESS_ROLE } from 'src/app/components/group-join-sheet/group-join-sheet-roles';
 import {
-  currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, toGroup,
+  currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, toNewGroup,
 } from 'src/app/groupoverview/group-form-sheet/group-form';
 import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
 import { AlertService } from 'src/app/service/alert.service';
@@ -124,12 +124,14 @@ export class OnboardingStartPage implements OnInit {
 
   async onSubmit() {
     if (this.saving() || this.joining()) return;
+    // Gruppenbeginn gegen den UTC-Tag *jetzt* prüfen (DIV-133): die Uhr allein löst keine Validierung aus
+    this.form.updateValueAndValidity();
     if (this.form.invalid) {
       this.submitted.set(true);
       return;
     }
     const isCurrent = this.groupService.sessionGuard();
-    const group = toGroup(this.form.getRawValue());
+    const group = toNewGroup(this.form.getRawValue());
     this.saving.set(true);
     this.form.disable({ emitEvent: false });
     // Nach Erfolg bleibt die Seite gesperrt, bis sie verlassen ist: Die Navigation (beim ersten Mal mit Laden des

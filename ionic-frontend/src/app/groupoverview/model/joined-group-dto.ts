@@ -10,6 +10,8 @@ export interface JoinedGroupDto {
   dateCreated: Date;
   /** Gruppenwährung (ISO 4217); fehlt sie, gilt EUR. */
   currencyCode?: string;
+  /** Fachlicher Gruppenbeginn `"YYYY-MM-DD"` (DIV-132/133). */
+  startDate?: string;
   userDto: {
     id: number;
     userName: string;

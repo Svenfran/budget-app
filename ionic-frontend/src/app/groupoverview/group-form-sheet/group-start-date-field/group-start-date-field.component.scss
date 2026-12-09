@@ -1,0 +1,57 @@
+// Gruppenbeginn (DIV-133): Abstände und Feldzeile wie Namens-/Währungsfeld (group-form-sheet, onboarding-start).
+// Hintergrund der Feldzeile über `--start-date-field-background` vom Host (Komponenten-Styles sind gekapselt, eigene
+// CSS-Variablen erben durch): im Sheet der Standard-Item-Hintergrund, in der Ersteinrichtung wie `.onboarding-field`.
+.start-label {
+  margin: 4px 0 6px 12px;
+  font-size: 0.75em;
+  color: var(--ion-color-medium);
+}
+
+// Zweizeilige Beschriftung bei großer Schrift erlaubt (wie der Richtungsumschalter der Ausgleichszahlung)
+.start-mode-segment {
+  margin-bottom: 8px;
+
+  ion-segment-button {
+    min-height: 44px;
+    text-transform: none;
+  }
+}
+
+.start-date-item {
+  --background: var(--start-date-field-background, var(--ion-item-background, var(--ion-background-color, #fff)));
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --inner-padding-end: 8px;
+  margin-bottom: 8px;
+
+  > ion-icon[slot='start'] {
+    margin-inline-end: 12px;
+    color: var(--ion-color-medium);
+  }
+
+  ion-label {
+    margin: 10px 0;
+  }
+}
+
+.date-caption {
+  display: block;
+  font-size: 0.75em;
+  color: var(--ion-color-medium);
+}
+
+.date-value {
+  display: block;
+}
+
+.field-error {
+  margin: -4px 0 8px 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+}
+
+.field-hint {
+  margin: -4px 0 8px 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-medium);
+}

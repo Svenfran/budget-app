@@ -2,6 +2,7 @@ import { HttpTestingController, TestRequest } from '@angular/common/http/testing
 import { effect } from '@angular/core';
 import { fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from 'src/app/auth/auth.service';
 import { User } from 'src/app/auth/user';
@@ -10,7 +11,7 @@ import { Zeitraum } from 'src/app/domains/cartlist/new-edit-cart/model/gmh-zeitr
 import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
 import { GroupOverview } from 'src/app/groupoverview/model/group-overview';
 import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
-import { Group } from 'src/app/model/group';
+import { Group, NewGroupRequest } from 'src/app/model/group';
 import { environment } from 'src/environments/environment';
 import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
@@ -19,6 +20,10 @@ import { GroupService } from './group.service';
 import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
+
+/** Request „Gruppe anlegen“ (DIV-133: ohne id/dateCreated). */
+const aNewGroup = (overrides: Partial<NewGroupRequest> = {}): NewGroupRequest =>
+  ({ name: 'Neue Gruppe', currencyCode: 'EUR', ...overrides });
 
 describe('GroupService', () => {
   let service: GroupService;
@@ -112,6 +117,21 @@ describe('GroupService', () => {
       expect(stored).toEqual(jasmine.objectContaining({ id: 2, currencyCode: 'USD' }));
     }));
 
+    // DIV-133: gespeicherte aktive Gruppe von vor dem Update (ohne Gruppenbeginn) bei gleichem Namen und gleicher Währung
+    it('ergänzt den Gruppenbeginn einer gespeicherten aktiven Gruppe ohne startDate und speichert ihn', fakeAsync(() => {
+      storage.setItem('ACTIVE_GROUP', aGroup({ id: 2, name: 'WG', currencyCode: 'EUR' }));
+
+      service.getGroupsForSideNav();
+      http.expectOne(`${api}/sidenav`).flush([aGroup({ id: 2, name: 'WG', currencyCode: 'EUR', startDate: '2019-01-01' })]);
+      flushMicrotasks();
+
+      expect(service.activeGroup().startDate).toBe('2019-01-01');
+      let stored: Group | null = null;
+      storage.getItem<Group>('ACTIVE_GROUP').then(g => stored = g);
+      flushMicrotasks();
+      expect(stored).toEqual(jasmine.objectContaining({ id: 2, startDate: '2019-01-01' }));
+    }));
+
     it('macht die erste Gruppe aktiv, wenn die gespeicherte Gruppe nicht mehr existiert', fakeAsync(() => {
       storage.setItem('ACTIVE_GROUP', aGroup({ id: 99 }));
 
@@ -192,6 +212,26 @@ describe('GroupService', () => {
       expect(service.activeGroup()).toEqual(jasmine.objectContaining({ id: 1, name: 'WG', currencyCode: 'CHF' }));
       expect(service.activeCurrency()).toBe('CHF');
       expect(stored).toHaveBeenCalledWith('ACTIVE_GROUP', jasmine.objectContaining({ currencyCode: 'CHF' }));
+    }));
+
+    // DIV-133 (Codex-Plan-Review 1, F-001): der stille Pfad ruft updateActiveGroup nicht auf
+    it('ergänzt den Gruppenbeginn der aktiven Gruppe bei gleichem Namen und gleicher Währung', fakeAsync(() => {
+      givenActive(aGroup({ id: 1, name: 'WG', currencyCode: 'EUR' }));
+
+      resyncSideNav([aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' })]);
+
+      expect(service.activeGroup()).toEqual(jasmine.objectContaining({ id: 1, name: 'WG', startDate: '2026-12-01' }));
+      expect(stored).toHaveBeenCalledWith('ACTIVE_GROUP', jasmine.objectContaining({ startDate: '2026-12-01' }));
+    }));
+
+    it('lässt eine aktive Gruppe mit unverändertem Gruppenbeginn unverändert (kein Storage-Write)', fakeAsync(() => {
+      const wg = aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' });
+      givenActive(wg);
+
+      resyncSideNav([aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' })]);
+
+      expect(service.activeGroup()).toBe(wg);
+      expect(stored).not.toHaveBeenCalled();
     }));
 
     it('macht die erste Gruppe aktiv, wenn die aktive Gruppe nicht mehr existiert', fakeAsync(() => {
@@ -417,16 +457,16 @@ describe('GroupService', () => {
   describe('addGroup', () => {
     it('fügt die neue Gruppe nach dem Speichern in beide Listen ein, macht sie aktiv und speichert sie (ohne zu navigieren)', async () => {
       const { sideNav, overview } = givenGroups();
-      const newGroup = aGroup({ id: undefined, name: 'Verein' });
+      const newGroup = aNewGroup({ name: 'Verein' });
 
       const result = service.addGroup(newGroup);
       const req = http.expectOne(`${api}/add`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(newGroup);
-      req.flush({ ...newGroup, id: 4 });
+      req.flush({ id: 4, name: 'Verein', dateCreated: REFERENCE_DATE });
 
       // ohne currencyCode in der Antwort (Backend vor DIV-77) gilt EUR; neue Gruppe hat noch keine Buchungen
-      const created = { id: 4, name: 'Verein', dateCreated: newGroup.dateCreated, currencyCode: 'EUR' };
+      const created = { id: 4, name: 'Verein', dateCreated: REFERENCE_DATE, currencyCode: 'EUR' };
       expect(await result).toBe('ok');
       expect(service.groupsSideNav()).toEqual([...sideNav, created]);
       expect(service.groupOverviewList()).toEqual([...overview,
@@ -438,8 +478,20 @@ describe('GroupService', () => {
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
+    // DIV-133: Gruppenbeginn aus der Antwort in Seitenleiste, Übersicht, aktive Gruppe und ACTIVE_GROUP
+    it('übernimmt den Gruppenbeginn der Antwort in beide Listen und die aktive Gruppe', async () => {
+      const result = service.addGroup(aNewGroup({ name: 'WG' }));
+      http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' }));
+
+      expect(await result).toBe('ok');
+      expect(service.groupsSideNav()[0].startDate).toBe('2026-12-01');
+      expect(service.groupOverviewList()[0].startDate).toBe('2026-12-01');
+      expect(service.activeGroup().startDate).toBe('2026-12-01');
+      expect(await storage.getItem<Group>('ACTIVE_GROUP')).toEqual(jasmine.objectContaining({ startDate: '2026-12-01' }));
+    });
+
     it('sendet genau einen POST mit Name und gewählter Währung (DIV-114)', async () => {
-      const result = service.addGroup(aGroup({ id: undefined, name: 'Reisekasse', currencyCode: 'CHF' }));
+      const result = service.addGroup(aNewGroup({ name: 'Reisekasse', currencyCode: 'CHF' }));
       const req = http.expectOne(`${api}/add`);
 
       expect(req.request.body).toEqual(jasmine.objectContaining({ name: 'Reisekasse', currencyCode: 'CHF' }));
@@ -451,7 +503,7 @@ describe('GroupService', () => {
       const { wg, sideNav, overview } = givenGroups();
       service.activeGroup.set(wg);
 
-      const result = service.addGroup(aGroup({ id: undefined }));
+      const result = service.addGroup(aNewGroup());
       http.expectOne(`${api}/add`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
       expect(await result).toBe('error');
@@ -463,10 +515,108 @@ describe('GroupService', () => {
     });
 
     it('meldet bei einem Netzwerkfehler error (weist nicht zurück)', async () => {
-      const result = service.addGroup(aGroup({ id: undefined }));
+      const result = service.addGroup(aNewGroup());
       http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
 
       expect(await result).toBe('error');
+    });
+
+    // DIV-133: Gruppenbeginn beim Anlegen
+    describe('Gruppenbeginn (DIV-133)', () => {
+      const requested = aNewGroup({ name: 'WG', startDate: '2026-12-01' });
+      const startAlert = (kind: string) =>
+        [`alerts.group.${kind}.header`, `alerts.group.${kind}.message`] as const;
+
+      it('ohne Auswahl: Request-Body ohne startDate; mit Auswahl: mit startDate', async () => {
+        const ohne = service.addGroup(aNewGroup({ name: 'WG' }));
+        const req1 = http.expectOne(`${api}/add`);
+        // exakt Name und Währung: keine Platzhalter-ID, kein Gründungsdatum, kein startDate
+        expect(req1.request.body).toEqual({ name: 'WG', currencyCode: 'EUR' });
+        req1.flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-20' }));
+        expect(await ohne).toBe('ok');
+
+        const mit = service.addGroup(requested);
+        const req2 = http.expectOne(`${api}/add`);
+        expect(req2.request.body).toEqual({ name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' });
+        req2.flush(aGroup({ id: 5, name: 'WG', startDate: '2026-12-01' }));
+        expect(await mit).toBe('ok');
+
+        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      });
+
+      it('400 GROUP_START_DATE_INVALID: eigener Hinweis, State unverändert, error (AC5)', async () => {
+        const { wg, sideNav, overview } = givenGroups();
+        service.activeGroup.set(wg);
+
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(
+          { code: 'GROUP_START_DATE_INVALID', message: 'Group start date must not be in the future' },
+          { status: 400, statusText: 'Bad Request' });
+
+        expect(await result).toBe('error');
+        expect(service.groupsSideNav()).toEqual(sideNav);
+        expect(service.groupOverviewList()).toEqual(overview);
+        expect(service.activeGroup()).toBe(wg);
+        expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.start_date_invalid');
+      });
+
+      [
+        { fall: '400 ohne Code', body: { message: 'egal' }, status: 400 },
+        { fall: '400 mit Text-Body (älteres Backend)', body: 'Group start date must not be in the future', status: 400 },
+        { fall: '400 mit null', body: null, status: 400 },
+      ].forEach(({ fall, body, status }) => {
+        it(`${fall}: generischer Hinweis`, async () => {
+          const result = service.addGroup(requested);
+          http.expectOne(`${api}/add`).flush(body, { status, statusText: 'Bad Request' });
+
+          expect(await result).toBe('error');
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.add_group');
+        });
+      });
+
+      it('Netzwerkfehler (ProgressEvent): generischer Hinweis', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
+
+        expect(await result).toBe('error');
+        expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.add_group');
+      });
+
+      it('Beginn fehlt in der Antwort: Gruppe bleibt (ok), Alert „nicht gespeichert“, genau ein Request (AC6)', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', currencyCode: 'EUR' }));
+
+        expect(await result).toBe('ok');
+        expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+        expect(service.groupOverviewList().map(g => g.id)).toEqual([4]);
+        expect(service.activeGroup().id).toBe(4);
+        expect('startDate' in service.activeGroup()).toBeFalse();
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(...startAlert('start_date_not_saved'));
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        // afterEach http.verify(): kein zweiter Request, kein DELETE
+      });
+
+      it('Beginn weicht ab: Gruppe mit dem gespeicherten Beginn übernommen, Alert mit Datum', async () => {
+        const instant = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-20' }));
+
+        expect(await result).toBe('ok');
+        expect(service.activeGroup().startDate).toBe('2026-12-20');
+        expect(service.groupOverviewList()[0].startDate).toBe('2026-12-20');
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(...startAlert('start_date_differs'));
+        expect(instant).toHaveBeenCalledWith('alerts.group.start_date_differs.message', { date: '20.12.2026' });
+        expect(instant).not.toHaveBeenCalledWith('alerts.group.start_date_not_saved.message');
+      });
+
+      it('Beginn wie gewünscht: kein Alert', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-01' }));
+
+        expect(await result).toBe('ok');
+        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -517,6 +667,21 @@ describe('GroupService', () => {
       const real = { ...provisional, memberCount: 2, hasBookings: true };
       http.expectOne(overviewUrl).flush([...overview, real]);
       expect(service.groupOverviewList()).toEqual([...overview, real]);
+    });
+
+    it('übernimmt den Gruppenbeginn in Seitenleiste, vorläufige Übersicht und aktive Gruppe (DIV-133)', () => {
+      service.addJoinedGroup(joined({ startDate: '2019-01-01' }));
+      http.expectOne(overviewUrl).flush([]);
+
+      expect(service.groupsSideNav()[0].startDate).toBe('2019-01-01');
+      expect(service.activeGroup().startDate).toBe('2019-01-01');
+    });
+
+    it('übernimmt den Gruppenbeginn in den vorläufigen Übersichtseintrag (DIV-133)', () => {
+      service.addJoinedGroup(joined({ startDate: '2019-01-01' }));
+
+      expect(service.groupOverviewList()[0].startDate).toBe('2019-01-01');
+      http.expectOne(overviewUrl).flush([]);
     });
 
     it('ohne Währung in der Antwort gilt EUR', () => {
@@ -1713,7 +1878,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
         service.getGroupsForSideNav({ silent });
         const olderLoad = http.expectOne(sideNavUrl);
 
-        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+        service.addGroup(aNewGroup({ name: 'Haushalt' }));
         http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
         flushMicrotasks();
         olderLoad.flush([]);
@@ -1740,7 +1905,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       service.getGroupsForSideNav();
       const olderLoad = http.expectOne(sideNavUrl);
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
       flushMicrotasks();
       olderLoad.flush('boom', { status: 500, statusText: 'Server Error' });
@@ -1808,7 +1973,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       http.expectOne(sideNavUrl).flush([wg]);
       flushMicrotasks();
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(haushalt);
       // das Lesen startete vor der Anlage und liefert die damals gespeicherte aktive Gruppe
       releaseRead(wg);
@@ -1833,7 +1998,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       service.getGroupsForSideNav();
       const olderLoad = http.expectOne(sideNavUrl);
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
       flushMicrotasks();
       olderLoad.flush([]);
@@ -2089,7 +2254,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     ].forEach(({ fall, flush }) => {
       it(`${fall} nach Logout bzw. Nutzerwechsel: kein State, kein ACTIVE_GROUP, kein Hinweis, Ergebnis stale`, fakeAsync(() => {
         let result: string | undefined;
-        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' })).then(r => result = r);
+        service.addGroup(aNewGroup({ name: 'Haushalt' })).then(r => result = r);
         const req = http.expectOne(addUrl);
 
         login(8);

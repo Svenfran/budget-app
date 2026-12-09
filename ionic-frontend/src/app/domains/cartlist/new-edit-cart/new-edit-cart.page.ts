@@ -16,6 +16,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from 'src/app/service/language.service';
 import { calculateNextExecutionDate } from './next-execution-date';
 import { duplicateFormValues, duplicateSource } from './duplicate-cart';
+import { groupMinDay, toIsoDay } from '../iso-day';
 import { amountFromInput, amountInputText, formattedAmountInput } from 'src/app/service/amount';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 
@@ -245,9 +246,10 @@ export class NewEditCartPage implements OnInit {
   setInitialFormValues() {
     this.setToday();
 
-    this.minDate = moment(this.activeGroup.dateCreated).format('YYYY-MM-DD') + 'T00:00:00';
+    // Gruppenbeginn als Kalendertag (DIV-133), ohne Umwandlung über moment/Date
+    this.minDate = groupMinDay(this.activeGroup) + 'T00:00:00';
     // maxDate is today because adding a cart in the future and leaving the group before the date leads to a problem
-    this.maxDate = moment().format('YYYY-MM-DD') + 'T00:00:00';
+    this.maxDate = toIsoDay(new Date()) + 'T00:00:00';
 
     if (!this.isAddMode) {
       const cart: Cart = this.cartList().find(c => c.id === +this.cartId!)!;

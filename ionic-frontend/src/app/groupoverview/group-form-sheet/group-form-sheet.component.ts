@@ -2,13 +2,14 @@ import { Component, effect, Input, OnInit, signal, WritableSignal } from '@angul
 import { AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DEFAULT_CURRENCY, isSupportedCurrency } from 'src/app/constants/currency';
-import { Group } from 'src/app/model/group';
 import { currencySymbol, ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { GroupService, UpdateGroupResult } from 'src/app/service/group.service';
 import { GROUP_GONE_ROLE, GROUP_SHEET_SAVED_ROLE } from '../group-sheet-roles';
 import { GroupOverview } from '../model/group-overview';
+import { formatDisplayDate } from 'src/app/domains/cartlist/iso-day';
 import {
-  currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, toGroup,
+  currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, GroupFormValue, needsCurrencyConfirmation,
+  toGroup, toNewGroup,
 } from './group-form';
 
 export type GroupFormSheetMode = 'create' | 'edit';
@@ -91,6 +92,12 @@ export class GroupFormSheetComponent implements OnInit {
 
   get isEdit(): boolean { return this.mode === 'edit'; }
 
+  /** Beginn der bearbeiteten Gruppe als `dd.MM.yyyy` (DIV-133, nur Anzeige); fehlt er (Backend vor DIV-132), `null`. */
+  startDateText(): string | null {
+    const startDate = this.group?.startDate;
+    return startDate ? formatDisplayDate(startDate) : null;
+  }
+
   /**
    * Feldfehler erst nach einer Eingabe oder einem Speicherversuch zeigen – nicht schon, wenn das leere Feld den Fokus
    * verliert: Der Tipp aufs X löst zuerst den Blur aus, die eingeblendete Zeile ließe das unten verankerte Sheet nach
@@ -102,12 +109,13 @@ export class GroupFormSheetComponent implements OnInit {
 
   async save() {
     if (this.closed || this.saving() || this.busy) return;
+    // Gruppenbeginn gegen den UTC-Tag *jetzt* prüfen (DIV-133): die Uhr allein löst keine Validierung aus
+    this.form.updateValueAndValidity();
     if (this.form.invalid) {
       this.submitted.set(true);
       return;
     }
     const value = this.form.getRawValue();
-    const group = toGroup(value, this.isEdit ? this.group : undefined);
 
     this.busy = true;
     try {
@@ -117,11 +125,11 @@ export class GroupFormSheetComponent implements OnInit {
         confirmed = true;
       }
 
-      let result = await this.submit(group, confirmed);
+      let result = await this.submit(value, confirmed);
       // Buchung inzwischen entstanden (409): nachträglich fragen und mit Bestätigung erneut senden
       if (result === 'confirmation-required' && !confirmed && !this.closed) {
         if (!await this.confirmCurrencyChange(value.currencyCode)) return;
-        result = await this.submit(group, true);
+        result = await this.submit(value, true);
       }
 
       if (result === 'ok' && !this.closed) {
@@ -141,7 +149,7 @@ export class GroupFormSheetComponent implements OnInit {
    * Ein Request mit Lade- und Sperrzustand; Fehler sind `'error'` (der Service weist laut Vertrag nie zurück). Bei
    * Erfolg bleiben die Felder gesperrt, bis das Sheet geschlossen ist: kurz wieder aktive Felder flackern sonst sichtbar.
    */
-  private async submit(group: Group, confirmCurrencyChange: boolean): Promise<UpdateGroupResult> {
+  private async submit(value: GroupFormValue, confirmCurrencyChange: boolean): Promise<UpdateGroupResult> {
     if (this.closed) return 'error';
     this.saving.set(true);
     this.form.disable({ emitEvent: false });
@@ -149,8 +157,9 @@ export class GroupFormSheetComponent implements OnInit {
     try {
       if (!this.isEdit) {
         // 'stale' (Antwort nach Logout) wie ein Fehler: Sheet bleibt offen, ohne Hinweis (DIV-112)
-        result = await this.groupService.addGroup(group) === 'ok' ? 'ok' : 'error';
+        result = await this.groupService.addGroup(toNewGroup(value)) === 'ok' ? 'ok' : 'error';
       } else {
+        const group = toGroup(value, this.group!);
         result = await this.groupService.updateGroup(confirmCurrencyChange ? { ...group, confirmCurrencyChange: true } : group);
       }
     } catch (err) {

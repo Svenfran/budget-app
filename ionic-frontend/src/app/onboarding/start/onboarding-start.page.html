@@ -62,10 +62,14 @@
             </ion-select>
           </ion-item>
           <p class="field-hint currency-hint">{{ 'onboarding.start.currency_hint' | translate }}</p>
+
+          <!-- Gruppenbeginn (DIV-133), gemeinsamer Baustein mit dem Gruppen-Sheet -->
+          <app-group-start-date-field [form]="form" [submitted]="submitted()" [disabled]="saving()">
+          </app-group-start-date-field>
         </div>
 
         <ion-button expand="block" shape="round" class="btn-create" (click)="onSubmit()"
-                    [disabled]="saving() || form.invalid">
+                    [disabled]="saving() || name.invalid">
           <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
           {{ 'onboarding.start.submit' | translate }}
         </ion-button>

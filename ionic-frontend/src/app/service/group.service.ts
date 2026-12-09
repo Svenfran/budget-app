@@ -1,7 +1,7 @@
 import { computed, Injectable, signal, WritableSignal } from '@angular/core';
 import { environment } from 'src/environments/environment';
 import { HttpClient } from '@angular/common/http';
-import { Group } from '../model/group';
+import { Group, NewGroupRequest } from '../model/group';
 import { StorageService } from './storage.service';
 import { Init, INIT_VALUES, ONBOARDING_START_URL, ONBOARDING_WELCOME_URL } from '../constants/default-values';
 import { Zeitraum } from '../domains/cartlist/new-edit-cart/model/gmh-zeitraum';
@@ -15,12 +15,14 @@ import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dt
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
-import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent } from './group-events';
+import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, startDateField } from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
 import { groupIcon } from '../components/group-select-sheet/group-select-items';
+import { startDateEcho } from '../groupoverview/group-form-sheet/group-form';
+import { formatDisplayDate } from '../domains/cartlist/iso-day';
 
 @Injectable({
   providedIn: 'root'
@@ -295,7 +297,8 @@ export class GroupService {
       name: group.name,
       dateCreated: group.dateCreated,
       flag: group.flag,
-      currencyCode: group.currencyCode
+      currencyCode: group.currencyCode,
+      ...startDateField(group.startDate),
     }
     this.storageService.setItem("ACTIVE_GROUP", activeGroup);
     this.activeGroup.set(activeGroup);
@@ -311,8 +314,9 @@ export class GroupService {
     }
   
     if (foundGroup) {
-      // Falls sich Name oder Währung geändert haben (oder die gespeicherte Gruppe noch keine Währung kennt), übernehmen
-      if (activeGroup.name !== foundGroup.name || activeGroup.currencyCode !== foundGroup.currencyCode) {
+      // Falls sich Name, Währung oder Gruppenbeginn geändert haben (oder die gespeicherte Gruppe noch keine Währung bzw.
+      // keinen Beginn kennt, DIV-77/DIV-133), übernehmen
+      if (activeGroupChanged(activeGroup, foundGroup)) {
         this.setActiveGroup(foundGroup);
       } else {
         this.setActiveGroup(activeGroup);
@@ -399,8 +403,8 @@ export class GroupService {
   }
 
   /**
-   * Stiller Resync der Seitenleiste: die aktive Gruppe wird nur neu gesetzt, wenn sich ihr Name oder ihre Währung
-   * (DIV-77) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird die Ersteinrichtung verlassen.
+   * Stiller Resync der Seitenleiste: die aktive Gruppe wird nur neu gesetzt, wenn sich ihr Name, ihre Währung (DIV-77)
+   * oder ihr Gruppenbeginn (DIV-133, z. B. gespeicherte Gruppe von vor dem Update) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird die Ersteinrichtung verlassen.
    */
   private applyGroupsSilently(groups: Group[]): void {
     this.groupsSideNav.set(groups);
@@ -415,8 +419,11 @@ export class GroupService {
 
     const foundGroup = wasPlaceholder ? undefined : groups.find(group => group.id === activeGroup.id);
     if (foundGroup) {
-      if (foundGroup.name !== activeGroup.name || foundGroup.currencyCode !== activeGroup.currencyCode) {
-        this.setActiveGroup({ ...activeGroup, name: foundGroup.name, currencyCode: foundGroup.currencyCode });
+      if (activeGroupChanged(activeGroup, foundGroup)) {
+        // setActiveGroup übernimmt startDate nur, wenn vorhanden (fehlt es in der Antwort, entfällt es auch hier)
+        this.setActiveGroup({
+          ...activeGroup, name: foundGroup.name, currencyCode: foundGroup.currencyCode, startDate: foundGroup.startDate,
+        });
       }
     } else {
       this.updateActiveGroup(groups, activeGroup);
@@ -459,8 +466,12 @@ export class GroupService {
    * Promise weist nie zurück (DIV-80): `'ok'`, `'error'` (mit Hinweis) oder `'stale'`, wenn die Antwort erst nach einem
    * Logout bzw. Nutzerwechsel eintrifft – dann ändert sie weder State noch Storage und zeigt keinen Hinweis (DIV-112).
    * Navigiert selbst nicht; das übernimmt der Aufrufer (Bottom Sheet, Ersteinrichtung).
+   *
+   * Gruppenbeginn (DIV-133): ein ungültiges `startDate` (400 `GROUP_START_DATE_INVALID`) meldet einen eigenen Hinweis.
+   * Fehlt der gewünschte Beginn in der Antwort oder weicht er ab, bleibt die angelegte Gruppe bestehen (Ergebnis `'ok'`,
+   * kein zweiter Request); ein Alert sagt, welcher Beginn tatsächlich gilt.
    */
-  addGroup(group: Group): Promise<AddGroupResult> {
+  addGroup(group: NewGroupRequest): Promise<AddGroupResult> {
     const isCurrent = this.sessionGuard();
     return new Promise(resolve => this.http
       .post<Group>(this.addGroupUrl, group)
@@ -475,7 +486,8 @@ export class GroupService {
             id: result.id,
             name: result.name,
             dateCreated: result.dateCreated,
-            currencyCode: result.currencyCode ?? DEFAULT_CURRENCY
+            currencyCode: result.currencyCode ?? DEFAULT_CURRENCY,
+            ...startDateField(result.startDate),
           }
           this.groupsSideNav.update(groups => [...groups, newGroupSidenav]);
           this.markGroupsChanged();
@@ -490,9 +502,11 @@ export class GroupService {
             ownerId: this.user?.id!,
             memberCount: 0,
             currencyCode: newGroupSidenav.currencyCode!,
+            ...startDateField(newGroupSidenav.startDate),
             hasBookings: false
           }
           this.groupOverviewList.update(groups => [...groups, newGroupOverview]);
+          this.reportStartDateEcho(group.startDate, result);
           resolve('ok');
         },
         error: (err) => {
@@ -501,7 +515,9 @@ export class GroupService {
             return;
           }
           console.error("Error adding group:", err);
-          this.showErrorToast("alerts.group.error.add_group");
+          this.showErrorToast(apiErrorCode(err) === API_ERROR_CODES.GROUP_START_DATE_INVALID
+            ? "alerts.group.error.start_date_invalid"
+            : "alerts.group.error.add_group");
           resolve('error');
         }
       }));
@@ -523,6 +539,7 @@ export class GroupService {
       name: dto.name,
       dateCreated: dto.dateCreated,
       currencyCode: dto.currencyCode ?? DEFAULT_CURRENCY,
+      ...startDateField(dto.startDate),
     };
     if (!this.groupsSideNav().some(existing => existing.id === group.id)) {
       this.groupsSideNav.update(groups => [...groups, group]);
@@ -539,6 +556,7 @@ export class GroupService {
         ownerId: dto.userDto.id,
         memberCount: 1,
         currencyCode: group.currencyCode!,
+        ...startDateField(group.startDate),
       };
       this.groupOverviewList.update(groups => [...groups, overview]);
     }
@@ -747,6 +765,20 @@ export class GroupService {
       }));
   }
 
+  /** Hinweis, wenn die Anlage den gewünschten Gruppenbeginn nicht übernommen hat (DIV-133, `startDateEcho`). */
+  private reportStartDateEcho(requested: string | undefined, response: Group): void {
+    const echo = startDateEcho(requested, response);
+    if (echo === 'missing') {
+      this.alertService.showErrorAlert(
+        this.translate.instant("alerts.group.start_date_not_saved.header"),
+        this.translate.instant("alerts.group.start_date_not_saved.message"));
+    } else if (echo === 'differs') {
+      this.alertService.showErrorAlert(
+        this.translate.instant("alerts.group.start_date_differs.header"),
+        this.translate.instant("alerts.group.start_date_differs.message", { date: formatDisplayDate(response.startDate!) }));
+    }
+  }
+
   private showErrorToast(key: string): void {
     this.alertService.showToast(this.translate.instant(key));
   }
@@ -760,3 +792,11 @@ export type RegistrationTarget = 'welcome' | 'app' | 'none';
 
 /** Ergebnis von `addGroup` (DIV-112): `'stale'` = Antwort einer beendeten Anmelde-Sitzung, ohne jede Wirkung verworfen. */
 export type AddGroupResult = 'ok' | 'error' | 'stale';
+
+/**
+ * Muss die gespeicherte aktive Gruppe aus der geladenen übernommen werden? Name, Währung (DIV-77) oder fachlicher
+ * Gruppenbeginn (DIV-133) weichen ab – auch, wenn die gespeicherte Gruppe ein Feld noch gar nicht kennt.
+ */
+function activeGroupChanged(active: Group, loaded: Group): boolean {
+  return active.name !== loaded.name || active.currencyCode !== loaded.currencyCode || active.startDate !== loaded.startDate;
+}

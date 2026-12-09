@@ -10,6 +10,11 @@ import { provideServiceTesting } from 'src/testing/test-providers';
 import { GROUP_GONE_ROLE, GROUP_SHEET_SAVED_ROLE } from '../group-sheet-roles';
 import { GroupOverview } from '../model/group-overview';
 import { GroupFormSheetComponent, GroupFormSheetMode } from './group-form-sheet.component';
+import { GroupStartDateFieldComponent } from './group-start-date-field/group-start-date-field.component';
+
+/** Berechneter Hintergrund der Feldzeile (`.item-native` im Shadow DOM von `ion-item`). */
+const itemBackground = (item: Element | null) =>
+  getComputedStyle(item!.shadowRoot!.querySelector('.item-native')!).backgroundColor;
 
 describe('GroupFormSheetComponent (DIV-80)', () => {
   let fixture: ComponentFixture<GroupFormSheetComponent>;
@@ -71,7 +76,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     saving = signal(false);
     TestBed.configureTestingModule({
       declarations: [GroupFormSheetComponent],
-      imports: [IonicModule.forRoot(), TranslateModule, ReactiveFormsModule],
+      imports: [IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, GroupStartDateFieldComponent],
       providers: [
         ...provideServiceTesting(),
         { provide: ModalController, useValue: modalCtrl },
@@ -87,7 +92,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     it('zeigt Titel „Gruppe hinzufügen“, leeres Feld und „Erstellen“', () => {
       expect(el().querySelector('h2')!.textContent!.trim()).toBe('groups.form_sheet.title_create');
       expect(el().querySelector('.sheet-subtitle')).toBeNull();
-      expect(component.form.getRawValue()).toEqual({ name: '', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: '', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(button('btn-save').textContent!.trim()).toBe('groups.form_sheet.btn_create');
     });
 
@@ -147,7 +152,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
       await component.save();
 
       expect(modalCtrl.dismiss).not.toHaveBeenCalled();
-      expect(component.form.getRawValue()).toEqual({ name: 'Verein', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: 'Verein', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(component.form.enabled).toBeTrue();
       expect(saving()).toBeFalse();
     });
@@ -182,7 +187,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     it('zeigt Titel, aktuellen Namen als Untertitel, vorbelegtes Feld und „Speichern“', () => {
       expect(el().querySelector('h2')!.textContent!.trim()).toBe('groups.form_sheet.title_edit');
       expect(el().querySelector('.sheet-subtitle')!.textContent!.trim()).toBe('WG');
-      expect(component.form.getRawValue()).toEqual({ name: 'WG', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: 'WG', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(button('btn-save').textContent!.trim()).toBe('groups.form_sheet.btn_save');
     });
 
@@ -515,6 +520,131 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
           if (frame) frame.style.height = frameHeight;
         }
       });
+    });
+  });
+
+  // DIV-133: Gruppenbeginn – Logik (Revalidierung beim Speichern, Moduswechsel); das Datumsfeld folgt in Phase 3
+  describe('Gruppenbeginn (DIV-133)', () => {
+    beforeEach(() => {
+      jasmine.clock().install();
+      create('create');
+      component.form.patchValue({ name: 'WG' });
+    });
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('UTC-Mitternacht: Speichern ohne neue Eingabe prüft gegen den aktuellen UTC-Tag', async () => {
+      jasmine.clock().mockDate(new Date('2026-12-20T23:00:00Z'));
+      component.form.patchValue({ startMode: 'custom', startDate: '2026-12-21' });
+
+      await component.save();
+      fixture.detectChanges();
+      expect(component.form.errors).toEqual({ startDateFuture: true });
+      expect(component.submitted()).toBeTrue();
+      expect(addGroup).not.toHaveBeenCalled();
+      expect(el().querySelector('.error-start-date')!.textContent!.trim()).toBe('groups.form_sheet.start_date_future');
+
+      jasmine.clock().mockDate(new Date('2026-12-21T00:30:00Z'));
+      await component.save();
+
+      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'WG', startDate: '2026-12-21' }));
+    });
+
+    it('Moduswechsel auf „Ab heute“ nach ungültigem Datum: Fehler verschwindet, speichert ohne startDate', async () => {
+      jasmine.clock().mockDate(new Date('2026-12-20T12:00:00Z'));
+      component.form.patchValue({ startMode: 'custom', startDate: '2026-12-25' });
+      await component.save();
+      fixture.detectChanges();
+      expect(addGroup).not.toHaveBeenCalled();
+      expect(el().querySelector('.error-start-date')!.textContent!.trim()).toBe('groups.form_sheet.start_date_future');
+
+      component.form.controls.startMode.setValue('today');
+      fixture.detectChanges();
+      expect(el().querySelector('.error-start-date')).toBeNull();
+      await component.save();
+
+      expect(addGroup).toHaveBeenCalledTimes(1);
+      expect('startDate' in addGroup.calls.mostRecent().args[0]).toBeFalse();
+    });
+  });
+
+  // DIV-133: Datumsfeld im Sheet (Bedienung über die gemeinsame Komponente)
+  describe('Gruppenbeginn – Anzeige (DIV-133)', () => {
+    const startField = () => el().querySelector('app-group-start-date-field');
+
+    it('Anlegen: Feld mit „Ab heute“ und Hinweis; Standard sendet kein startDate (AC1)', async () => {
+      create('create');
+      component.form.patchValue({ name: 'WG' });
+
+      expect(startField()).not.toBeNull();
+      expect(el().querySelector('.start-hint')!.textContent!.trim()).toBe('groups.form_sheet.start_hint');
+      await component.save();
+
+      expect('startDate' in addGroup.calls.mostRecent().args[0]).toBeFalse();
+    });
+
+    it('Datumszeile mit demselben Hintergrund wie Name und Währung', async () => {
+      create('create');
+      component.form.controls.startMode.setValue('custom');
+      fixture.detectChanges();
+      await ionicReady(el());
+
+      const name = itemBackground(el().querySelector('ion-item.group-form-field'));
+      expect(itemBackground(el().querySelector('ion-item.start-date-item'))).toBe(name);
+    });
+
+    it('Anlegen mit früherem Datum: addGroup mit startDate (AC2)', async () => {
+      jasmine.clock().install();
+      try {
+        jasmine.clock().mockDate(new Date('2026-12-20T12:00:00Z'));
+        create('create');
+        component.form.patchValue({ name: 'WG', startMode: 'custom', startDate: '2026-12-01' });
+        fixture.detectChanges();
+        expect(el().querySelector('.start-date-item .date-value')!.textContent!.trim()).toBe('01.12.2026');
+
+        await component.save();
+
+        expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'WG', startDate: '2026-12-01' }));
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+
+    it('Fehler (z. B. 400 GROUP_START_DATE_INVALID): Sheet bleibt offen, Name und Datum bleiben erhalten', async () => {
+      addGroup.and.resolveTo('error');
+      jasmine.clock().install();
+      try {
+        jasmine.clock().mockDate(new Date('2026-12-20T12:00:00Z'));
+        create('create');
+        component.form.patchValue({ name: 'WG', startMode: 'custom', startDate: '2026-12-01' });
+
+        await component.save();
+        fixture.detectChanges();
+
+        expect(modalCtrl.dismiss).not.toHaveBeenCalled();
+        expect(component.form.getRawValue()).toEqual(
+          jasmine.objectContaining({ name: 'WG', startMode: 'custom', startDate: '2026-12-01' }));
+        expect(el().querySelector('.start-date-item .date-value')!.textContent!.trim()).toBe('01.12.2026');
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+
+    it('Bearbeiten: kein Datumsfeld, Beginn nur als Text; ohne bekannten Beginn keine Zeile', () => {
+      create('edit', { ...wg, startDate: '2026-12-01' });
+
+      expect(startField()).toBeNull();
+      expect(el().querySelector('ion-segment')).toBeNull();
+      expect(el().querySelector('.start-date-readonly')!.textContent!.trim()).toBe('groups.form_sheet.start_date_readonly');
+
+      fixture.destroy();
+      create('edit', wg);
+      expect(el().querySelector('.start-date-readonly')).toBeNull();
+    });
+
+    it('Bearbeiten: Datum für den Text im Anzeigeformat dd.MM.yyyy', () => {
+      create('edit', { ...wg, startDate: '2019-01-01' });
+
+      expect(component.startDateText()).toBe('01.01.2019');
     });
   });
 });

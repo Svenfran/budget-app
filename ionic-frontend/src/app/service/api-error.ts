@@ -18,6 +18,8 @@ export const API_ERROR_CODES = {
   /** Vorschau/Beitritt per Einladungscode (DIV-127, Vertrag I1/I2): unbekannter Code bzw. abgelaufen oder widerrufen. */
   INVITATION_INVALID: 'INVITATION_INVALID',
   INVITATION_EXPIRED: 'INVITATION_EXPIRED',
+  /** Gruppe anlegen mit `startDate` (DIV-132/133): Datum in der Zukunft (UTC) oder nicht lesbar. */
+  GROUP_START_DATE_INVALID: 'GROUP_START_DATE_INVALID',
 } as const;
 
 /** Request-Header, mit dem die App das JSON-Fehlerformat anfordert (Backend: CORS-allowedHeaders). */

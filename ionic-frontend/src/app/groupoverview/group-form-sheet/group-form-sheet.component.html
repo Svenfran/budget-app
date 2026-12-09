@@ -38,6 +38,12 @@
       </ion-select>
     </ion-item>
     <p class="field-hint currency-hint">{{ 'groups.form_sheet.currency_hint' | translate }}</p>
+    <!-- Gruppenbeginn (DIV-133): wählbar nur beim Anlegen; beim Bearbeiten nur als Text, falls bekannt -->
+    <app-group-start-date-field *ngIf="!isEdit" [form]="form" [submitted]="submitted()" [disabled]="saving()">
+    </app-group-start-date-field>
+    <p class="field-hint start-date-readonly" *ngIf="isEdit && startDateText() as date">
+      {{ 'groups.form_sheet.start_date_readonly' | translate: { date: date } }}
+    </p>
   </div>
 
   <!-- Footer wie im Ausgabenfilter (DIV-71): Nebenaktion als Text-Button, Hauptaktion breiter mit Icon -->

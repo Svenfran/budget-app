@@ -1,5 +1,8 @@
-import { REFERENCE_DATE } from 'src/testing/test-data';
-import { currencyOptions, GROUP_NAME_MAX_LENGTH, groupForm, needsCurrencyConfirmation, toGroup } from './group-form';
+import { toIsoDay } from 'src/app/domains/cartlist/iso-day';
+import {
+  currencyOptions, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, startDateEcho, toGroup, toNewGroup,
+  utcToday,
+} from './group-form';
 
 describe('group-form (DIV-80)', () => {
   describe('groupForm', () => {
@@ -7,7 +10,7 @@ describe('group-form (DIV-80)', () => {
       const form = groupForm('Haushalt');
 
       expect(form.valid).toBeTrue();
-      expect(form.getRawValue()).toEqual({ name: 'Haushalt', currencyCode: 'EUR' });
+      expect(form.getRawValue()).toEqual({ name: 'Haushalt', currencyCode: 'EUR', startMode: 'today', startDate: null });
     });
 
     it('leer oder nur Leerzeichen ist ungültig (required)', () => {
@@ -24,16 +27,13 @@ describe('group-form (DIV-80)', () => {
     });
   });
 
-  describe('toGroup', () => {
-    it('neue Gruppe: getrimmter Name, Platzhalter-ID und aktuelles Datum', () => {
-      jasmine.clock().install();
-      jasmine.clock().mockDate(REFERENCE_DATE);
-      try {
-        expect(toGroup({ name: '  Verein  ', currencyCode: 'USD' }))
-          .toEqual({ id: REFERENCE_DATE.getTime(), name: 'Verein', dateCreated: REFERENCE_DATE, currencyCode: 'USD' });
-      } finally {
-        jasmine.clock().uninstall();
-      }
+  describe('toNewGroup / toGroup', () => {
+    // DIV-133: keine Platzhalter mehr – ID und Gründungszeitpunkt vergibt der Server
+    it('neue Gruppe (toNewGroup): nur getrimmter Name und Währung, ohne id, dateCreated und startDate', () => {
+      const request = toNewGroup({ name: '  Verein  ', currencyCode: 'USD' });
+
+      expect(request).toEqual({ name: 'Verein', currencyCode: 'USD' });
+      expect(Object.keys(request)).toEqual(['name', 'currencyCode']);
     });
 
     it('bestehende Gruppe: ID und Gründungsdatum bleiben, Name getrimmt', () => {
@@ -85,6 +85,118 @@ describe('group-form (DIV-80)', () => {
 
     it('needsCurrencyConfirmation: beim Anlegen (keine Gruppe) nie', () => {
       expect(needsCurrencyConfirmation(undefined, { currencyCode: 'USD' })).toBeFalse();
+    });
+  });
+
+  // DIV-133: fachlicher Gruppenbeginn beim Anlegen
+  describe('Gruppenbeginn', () => {
+    afterEach(() => jasmine.clock().uninstall());
+
+    /** Uhr auf einen UTC-Zeitpunkt stellen; die Fälle sind so gewählt, dass sie in jeder Gerätezone gelten. */
+    function clockAt(iso: string) {
+      jasmine.clock().uninstall();
+      jasmine.clock().install();
+      jasmine.clock().mockDate(new Date(iso));
+    }
+
+    function customForm(startDate: string | null): GroupFormGroup {
+      const form = groupForm('WG');
+      form.controls.startMode.setValue('custom');
+      form.controls.startDate.setValue(startDate);
+      return form;
+    }
+
+    it('„Ab heute“ (Standard): gültig, toNewGroup ohne Key startDate (AC1)', () => {
+      const form = groupForm('WG');
+
+      expect(form.controls.startMode.value).toBe('today');
+      expect(form.valid).toBeTrue();
+      expect('startDate' in toNewGroup(form.getRawValue())).toBeFalse();
+    });
+
+    it('früheres Datum wird unverändert gesendet, auch mehrere Jahre zurück', () => {
+      clockAt('2026-12-20T12:00:00Z');
+
+      expect(toNewGroup(customForm('2026-12-01').getRawValue()).startDate).toBe('2026-12-01');
+      expect(toNewGroup(customForm('2019-01-01').getRawValue()).startDate).toBe('2019-01-01');
+    });
+
+    it('Bearbeiten sendet nie startDate', () => {
+      const form = customForm('2019-01-01');
+
+      expect('startDate' in toGroup(form.getRawValue(), { id: 7, dateCreated: new Date(0) })).toBeFalse();
+    });
+
+    it('ein ausdrücklich gewählter lokaler heutiger Tag wird nicht in „Ab heute“ umgewandelt', () => {
+      clockAt('2026-12-20T12:00:00Z');
+      const today = toIsoDay(new Date());
+
+      expect(toNewGroup(customForm(today).getRawValue()).startDate).toBe(today);
+    });
+
+    it('UTC-Grenze östlich: lokal schon 21.12., UTC noch 20.12. → 20.12. gültig, 21.12. Zukunft', () => {
+      clockAt('2026-12-20T23:30:00Z');
+
+      expect(utcToday()).toBe('2026-12-20');
+      expect(customForm('2026-12-20').valid).toBeTrue();
+      expect(customForm('2026-12-21').errors).toEqual({ startDateFuture: true });
+    });
+
+    it('UTC-Grenze westlich: lokal noch 20.12., UTC schon 21.12. → 21.12. gültig, 22.12. Zukunft', () => {
+      clockAt('2026-12-21T01:00:00Z');
+
+      expect(utcToday()).toBe('2026-12-21');
+      expect(customForm('2026-12-21').valid).toBeTrue();
+      expect(customForm('2026-12-22').errors).toEqual({ startDateFuture: true });
+    });
+
+    it('Fehler liegen auf der Gruppe: ohne Datum startDateRequired, Zukunft startDateFuture', () => {
+      clockAt('2026-12-20T12:00:00Z');
+      const ohne = customForm(null);
+      const zukunft = customForm('2026-12-21');
+
+      expect(ohne.errors).toEqual({ startDateRequired: true });
+      expect(zukunft.errors).toEqual({ startDateFuture: true });
+      expect(ohne.controls.startDate.errors).toBeNull();
+      expect(zukunft.controls.startDate.errors).toBeNull();
+    });
+
+    it('UTC-Mitternacht: ein Zukunftsdatum wird nach updateValueAndValidity ohne Eingabe gültig', () => {
+      clockAt('2026-12-20T23:00:00Z');
+      const form = customForm('2026-12-21');
+      expect(form.errors).toEqual({ startDateFuture: true });
+
+      jasmine.clock().mockDate(new Date('2026-12-21T00:30:00Z'));
+      form.updateValueAndValidity();
+
+      expect(form.valid).toBeTrue();
+      expect(toNewGroup(form.getRawValue()).startDate).toBe('2026-12-21');
+    });
+
+    [
+      { fall: 'leeres Datum', startDate: null },
+      { fall: 'Zukunftsdatum', startDate: '2026-12-21' },
+    ].forEach(({ fall, startDate }) => {
+      it(`Moduswechsel auf „Ab heute“ macht das Formular sofort gültig (${fall})`, () => {
+        clockAt('2026-12-20T12:00:00Z');
+        const form = customForm(startDate);
+        expect(form.invalid).toBeTrue();
+
+        form.controls.startMode.setValue('today');
+
+        expect(form.valid).toBeTrue();
+        expect(form.errors).toBeNull();
+        expect('startDate' in toNewGroup(form.getRawValue())).toBeFalse();
+      });
+    });
+
+    it('startDateEcho: ok, missing (fehlt oder null), differs', () => {
+      expect(startDateEcho(undefined, {})).toBe('ok');
+      expect(startDateEcho(undefined, { startDate: '2026-12-20' })).toBe('ok');
+      expect(startDateEcho('2026-12-01', { startDate: '2026-12-01' })).toBe('ok');
+      expect(startDateEcho('2026-12-01', {})).toBe('missing');
+      expect(startDateEcho('2026-12-01', { startDate: null as unknown as string })).toBe('missing');
+      expect(startDateEcho('2026-12-01', { startDate: '2026-12-20' })).toBe('differs');
     });
   });
 });

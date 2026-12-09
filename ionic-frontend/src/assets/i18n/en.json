@@ -219,7 +219,16 @@
                 "update_group": "The group could not be saved.",
                 "delete_group": "The group could not be deleted.",
                 "remove_member": "The member could not be removed.",
-                "change_owner": "The group admin could not be changed."
+                "change_owner": "The group admin could not be changed.",
+                "start_date_invalid": "The group start date must not be in the future. Please check your device's date and time."
+            },
+            "start_date_not_saved": {
+                "header": "Start date not saved",
+                "message": "The group was created, but the chosen start date could not be saved. The group starts today."
+            },
+            "start_date_differs": {
+                "header": "Different start date",
+                "message": "The group was created, but it starts on {{date}}."
             }
         },
         "category": {
@@ -576,6 +585,15 @@
             "btn_save": "Save",
             "currency_label": "Currency",
             "currency_hint": "Changing it does not convert any amounts.",
+            "start_label": "Group start",
+            "start_today": "From today",
+            "start_custom": "Earlier date",
+            "start_hint": "Expenses can be recorded from this day on. The group start cannot be changed later.",
+            "start_date_label": "Starts on",
+            "start_date_placeholder": "Choose a date",
+            "start_date_required": "Please choose a date.",
+            "start_date_future": "The group start must not be in the future.",
+            "start_date_readonly": "Group start: {{date}}",
             "currency_confirm": {
                 "header": "Change currency?",
                 "message": "All existing amounts of this group will then be in {{currency}}. Nothing is converted: {{before}} becomes {{after}}.",

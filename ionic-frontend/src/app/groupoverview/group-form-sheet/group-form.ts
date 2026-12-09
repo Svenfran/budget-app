@@ -1,14 +1,14 @@
 import { AbstractControl, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { DEFAULT_CURRENCY, isSupportedCurrency, SUPPORTED_CURRENCIES } from 'src/app/constants/currency';
 import { INIT_NUMBERS } from 'src/app/constants/default-values';
-import { Group } from 'src/app/model/group';
+import { Group, NewGroupRequest } from 'src/app/model/group';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 import { GroupOverview } from '../model/group-overview';
 
 /*
  * Formular „Gruppe hinzufügen / bearbeiten“ (DIV-80) als pure Funktionen. Regeln wie bisher im Alert: Name getrimmt,
  * nicht leer, höchstens INIT_NUMBERS.MAX_LENGTH Zeichen. DIV-77: Gruppenwährung (neue Gruppe EUR, beim Bearbeiten die
- * Währung der Gruppe).
+ * Währung der Gruppe). DIV-133: fachlicher Gruppenbeginn beim Anlegen („Ab heute“ oder ein früheres Datum).
  */
 
 export const GROUP_NAME_MAX_LENGTH = INIT_NUMBERS.MAX_LENGTH;
@@ -20,9 +20,21 @@ export const GROUP_NAME_MAX_LENGTH = INIT_NUMBERS.MAX_LENGTH;
 export interface GroupFormValue {
   name: string;
   currencyCode: string;
+  /** Gruppenbeginn (DIV-133): `'today'` = Server bestimmt den Tag (Feld wird nicht gesendet), `'custom'` = `startDate`. */
+  startMode?: GroupStartMode;
+  /** Gewählter Beginn als ISO-Kalendertag `YYYY-MM-DD`; nur bei `'custom'` ausgewertet. */
+  startDate?: string | null;
 }
 
-export type GroupFormGroup = FormGroup<{ name: FormControl<string>; currencyCode: FormControl<string> }>;
+/** „Ab heute“ (Standard, der Server bestimmt den UTC-Tag) oder ein ausdrücklich gewähltes früheres Datum (DIV-133). */
+export type GroupStartMode = 'today' | 'custom';
+
+export type GroupFormGroup = FormGroup<{
+  name: FormControl<string>;
+  currencyCode: FormControl<string>;
+  startMode: FormControl<GroupStartMode>;
+  startDate: FormControl<string | null>;
+}>;
 
 /** Eintrag der Währungsauswahl; `known`: in dieser App-Version unterstützt (nur dann gibt es einen übersetzten Namen). */
 export interface CurrencyOption {
@@ -54,7 +66,32 @@ export function groupForm(initialName = '', initialCurrency?: string): GroupForm
       initialCurrency && ISO_CODE.test(initialCurrency) ? initialCurrency : DEFAULT_CURRENCY,
       { nonNullable: true, validators: [Validators.required] },
     ),
-  });
+    startMode: new FormControl<GroupStartMode>('today', { nonNullable: true }),
+    // bewusst ohne eigenen Validator: die Prüfung hängt vom Modus ab (startDateValidator auf der Gruppe)
+    startDate: new FormControl<string | null>(null),
+  }, { validators: startDateValidator });
+}
+
+/**
+ * UTC-Kalendertag der Geräteuhr als `YYYY-MM-DD` (DIV-133): das Maximaldatum des Gruppenbeginns, ohne Request.
+ * „Heute“ ist serverseitig der UTC-Tag; der lokale Tag kann davon abweichen (östlich von UTC nach Mitternacht kleiner,
+ * westlich am Abend größer).
+ */
+export function utcToday(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/**
+ * Gruppenbeginn prüfen (DIV-133), als Validator der **FormGroup**: Angular führt ihn nach jeder Änderung eines
+ * Kind-Controls neu aus, also auch beim Wechsel des Modus – ein Wechsel auf „Ab heute“ macht das Formular sofort gültig.
+ * Nur bei `'custom'`: Pflichtfeld und höchstens der UTC-Tag zur Prüfzeit (weil die Uhr allein keine Prüfung auslöst,
+ * revalidieren die Speichern-Pfade vorher). Keine Untergrenze.
+ */
+export function startDateValidator(group: AbstractControl): ValidationErrors | null {
+  if (group.get('startMode')?.value !== 'custom') return null;
+  const startDate = group.get('startDate')?.value as string | null | undefined;
+  if (!startDate) return { startDateRequired: true };
+  return startDate > utcToday() ? { startDateFuture: true } : null;
 }
 
 /** Auswahl: alle unterstützten Währungen, dazu die aktuelle, falls diese App-Version sie nicht kennt (am Ende). */
@@ -65,17 +102,45 @@ export function currencyOptions(current?: string): CurrencyOption[] {
 }
 
 /**
- * Request-Objekt aus den Formularwerten: Name getrimmt, Währung; beim Bearbeiten ID und Gründungsdatum der bestehenden
- * Gruppe. Die ID einer neuen Gruppe vergibt das Backend (wie bisher wird ein Platzhalter mitgeschickt).
+ * Request „Gruppe anlegen“ aus den Formularwerten: Name getrimmt, Währung – ohne ID und Gründungsdatum, die vergibt der
+ * Server (DIV-133; vorher wurden Platzhalter mitgeschickt und ignoriert).
+ *
+ * Gruppenbeginn: nur bei ausdrücklich gewähltem Datum – unverändert, auch wenn es dem heutigen Tag entspricht (keine
+ * Umwandlung in „Ab heute“). Bei „Ab heute“ fehlt der Key.
  */
-export function toGroup(value: GroupFormValue, existing?: Pick<Group, 'id' | 'dateCreated'>): Group {
-  const now = new Date();
+export function toNewGroup(value: GroupFormValue): NewGroupRequest {
+  const startDate = value.startMode === 'custom' && value.startDate ? value.startDate : undefined;
   return {
-    id: existing?.id ?? now.getTime(),
     name: value.name.trim(),
-    dateCreated: existing?.dateCreated ?? now,
+    currencyCode: value.currencyCode,
+    ...(startDate ? { startDate } : {}),
+  };
+}
+
+/**
+ * Request „Gruppe bearbeiten“: Name getrimmt, Währung; ID und Gründungsdatum der bestehenden Gruppe. Der Gruppenbeginn
+ * ist nicht änderbar und wird nie gesendet (DIV-133).
+ */
+export function toGroup(value: GroupFormValue, existing: Pick<Group, 'id' | 'dateCreated'>): Group {
+  return {
+    id: existing.id,
+    name: value.name.trim(),
+    dateCreated: existing.dateCreated,
     currencyCode: value.currencyCode,
   };
+}
+
+/**
+ * Hat die Anlage den gewählten Gruppenbeginn übernommen (DIV-133)? `'ok'`: nichts gewählt oder Echo gleich;
+ * `'missing'`: gewählt, die Antwort hat keinen Beginn (älteres Backend – die Gruppe beginnt heute);
+ * `'differs'`: gewählt, die Antwort nennt einen anderen Beginn.
+ */
+export type StartDateEcho = 'ok' | 'missing' | 'differs';
+
+export function startDateEcho(requested: string | undefined, response: Pick<Group, 'startDate'>): StartDateEcho {
+  if (!requested) return 'ok';
+  if (!response.startDate) return 'missing';
+  return response.startDate === requested ? 'ok' : 'differs';
 }
 
 /**

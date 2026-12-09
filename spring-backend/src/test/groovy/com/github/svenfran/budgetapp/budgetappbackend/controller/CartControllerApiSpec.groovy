@@ -45,6 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * X2  userprofile.service.ts changePassword         400  INCORRECT_PASSWORD                    'Incorrect password'                       UserProfileControllerApiSpec
  * X3  auth-error-message.ts Login/Registrierung     400  DEVICE_ID_REQUIRED                    'DeviceId is required'                     AuthenticationControllerApiSpec
  * S1  group.service.ts updateGroup (DIV-77)         409  CURRENCY_CHANGE_CONFIRMATION_REQUIRED 'Changing the currency of a group with bookings requires confirmation'  GroupControllerApiSpec
+ * G1  group.service.ts addGroup (DIV-133)          400  GROUP_START_DATE_INVALID              'Group start date must not be in the future'  GroupControllerApiSpec
  * R1  auth-error-message.ts Login (DIV-64)         429  TOO_MANY_LOGIN_ATTEMPTS               'Too many login attempts'                  AuthenticationControllerApiSpec
  * P1  userprofile.service.ts confirmPasswordReset   400  PASSWORD_RESET_CODE_INVALID           'Invalid or expired password reset code'   PasswordResetControllerApiSpec
  * P2  userprofile.service.ts request/confirmPasswordReset (DIV-121)
