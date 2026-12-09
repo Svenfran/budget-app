@@ -120,10 +120,13 @@ describe('GroupStartDateFieldComponent (DIV-133)', () => {
     expect(picker!.max).toBe('2026-12-21');
     expect(picker!.min).toBeUndefined();
     // Modal vollständig schließen (wie Backdrop/Hardware-Back), damit kein Overlay in andere Specs hineinwirkt;
-    // didDismiss setzt den Zustand zurück
+    // didDismiss setzt den Zustand zurück. Das Modal hängt danach noch kurz sichtbar am body und überdeckt sonst die
+    // Treffer-Tests der nächsten Spec (CI-Fehler in CartlistPage – Header) – daher mit echter Zeit abwarten.
     await modal.dismiss();
     detect();
     expect(component.openPicker()).toBeFalse();
+    const removed = await waitFor(() => (document.querySelector('ion-modal.show-modal') ? null : true));
+    expect(removed).withContext('Picker-Modal aus dem Dokument entfernt').toBeTrue();
     jasmine.clock().install();
   });
 
