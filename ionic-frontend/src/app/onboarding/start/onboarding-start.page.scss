@@ -97,6 +97,11 @@
   margin-top: 4px;
 }
 
+// Datumszeile des Gruppenbeginns (DIV-133) mit demselben Hintergrund wie Name und Währung
+app-group-start-date-field {
+  --start-date-field-background: var(--ion-color-light);
+}
+
 .field-hint,
 .field-error {
   margin: 4px 4px 12px;

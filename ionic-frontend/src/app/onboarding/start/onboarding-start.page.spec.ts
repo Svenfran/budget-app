@@ -17,7 +17,12 @@ import {
 import { AddGroupResult, GroupService } from 'src/app/service/group.service';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { alertServiceSpy, provideServiceTesting } from 'src/testing/test-providers';
+import { GroupStartDateFieldComponent } from 'src/app/groupoverview/group-form-sheet/group-start-date-field/group-start-date-field.component';
 import { AFTER_CREATE_URL, OnboardingStartPage } from './onboarding-start.page';
+
+/** Berechneter Hintergrund der Feldzeile (`.item-native` im Shadow DOM von `ion-item`). */
+const itemBackground = (item: Element | null) =>
+  getComputedStyle(item!.shadowRoot!.querySelector('.item-native')!).backgroundColor;
 
 /** Promise, das der Test selbst auflöst. */
 function deferred<T>() {
@@ -107,7 +112,7 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     TestBed.configureTestingModule({
       declarations: [OnboardingStartPage],
       imports: [
-        IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, GroupJoinCodeFieldComponent,
+        IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, GroupJoinCodeFieldComponent, GroupStartDateFieldComponent,
       ],
       providers: [
         ...provideServiceTesting(),
@@ -201,6 +206,7 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(page.submitted()).toBeTrue();
       expect(groupService.addGroup).not.toHaveBeenCalled();
       expect(createButton().disabled).toBeFalse();
+      expect(el().querySelector('.error-start-date')!.textContent!.trim()).toBe('groups.form_sheet.start_date_future');
 
       jasmine.clock().mockDate(new Date('2026-12-21T00:30:00Z'));
       createButton().click();
@@ -210,6 +216,39 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     } finally {
       jasmine.clock().uninstall();
     }
+  });
+
+  // DIV-133: Gruppenbeginn in der Ersteinrichtung
+  it('Gruppenbeginn: Datumszeile mit demselben Hintergrund wie Name und Währung', async () => {
+    page.form.controls.startMode.setValue('custom');
+    fixture.detectChanges();
+    await ionicReady(el());
+
+    const name = itemBackground(el().querySelector('ion-item.onboarding-field'));
+    expect(itemBackground(el().querySelector('ion-item.start-date-item'))).toBe(name);
+  });
+
+  it('Gruppenbeginn: Feld sichtbar, Standard sendet kein startDate', async () => {
+    expect(el().querySelector('app-group-start-date-field')).not.toBeNull();
+
+    await page.onSubmit();
+
+    expect('startDate' in groupService.addGroup.calls.mostRecent().args[0]).toBeFalse();
+  });
+
+  it('Gruppenbeginn: früheres Datum geht mit, danach wie bisher in die Ausgabenliste (AC2)', async () => {
+    jasmine.clock().install();
+    try {
+      jasmine.clock().mockDate(new Date('2026-12-20T12:00:00Z'));
+      page.form.patchValue({ startMode: 'custom', startDate: '2019-01-01' });
+
+      await page.onSubmit();
+    } finally {
+      jasmine.clock().uninstall();
+    }
+
+    expect(groupService.addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ startDate: '2019-01-01' }));
+    expect(groupService.leaveNoGroupsState).toHaveBeenCalledOnceWith(AFTER_CREATE_URL);
   });
 
   it('zu langer Name (> 200 Zeichen): Button deaktiviert, kein Request', async () => {
@@ -407,6 +446,7 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
       expect(exists('.group-name-input')).toBeFalse();
       expect(exists('.currency-select')).toBeFalse();
       expect(exists('ion-button.btn-create')).toBeFalse();
+      expect(exists('app-group-start-date-field')).withContext('kein Gruppenbeginn beim Beitritt (DIV-133)').toBeFalse();
 
       expect(text('.join-intro')).toBe('groups.join.intro');
       expect(exists('ion-input.invitation-code-input')).toBeTrue();

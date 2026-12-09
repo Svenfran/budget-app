@@ -98,7 +98,8 @@ describe('GroupoverviewPage – Gruppe auswählen', () => {
     expect(modal.present).toHaveBeenCalledTimes(2);
   });
 
-  it('setzt den Fokus nur beim Anlegen ins Namensfeld, beim Bearbeiten nicht (DIV-77: Tastatur bleibt zu)', async () => {
+  // DIV-133: auch beim Anlegen kein Autofokus mehr (die Tastatur verdeckte den Gruppenbeginn)
+  it('setzt weder beim Bearbeiten noch beim Anlegen den Fokus ins Namensfeld (Tastatur bleibt zu)', async () => {
     const setFocus = jasmine.createSpy('setFocus').and.resolveTo();
     const modal = { present: jasmine.createSpy('present').and.resolveTo(), querySelector: () => ({ setFocus }) };
     spyOn(TestBed.inject(ModalController), 'create').and.resolveTo(modal as unknown as HTMLIonModalElement);
@@ -107,7 +108,8 @@ describe('GroupoverviewPage – Gruppe auswählen', () => {
     expect(setFocus).not.toHaveBeenCalled();
 
     await page.onCreateGroup();
-    expect(setFocus).toHaveBeenCalledTimes(1);
+    expect(modal.present).toHaveBeenCalledTimes(2);
+    expect(setFocus).not.toHaveBeenCalled();
   });
 
   it('zeigt je Gruppe ihre Währung, Symbol nur wenn es vom Code abweicht (DIV-77)', () => {

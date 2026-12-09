@@ -7,6 +7,7 @@ import { currencySymbol, ScientificCurrencyPipe } from 'src/app/pipe/scientific.
 import { GroupService, UpdateGroupResult } from 'src/app/service/group.service';
 import { GROUP_GONE_ROLE, GROUP_SHEET_SAVED_ROLE } from '../group-sheet-roles';
 import { GroupOverview } from '../model/group-overview';
+import { formatDisplayDate } from 'src/app/domains/cartlist/iso-day';
 import {
   currencyOptions, CurrencyOption, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, toGroup,
 } from './group-form';
@@ -90,6 +91,12 @@ export class GroupFormSheetComponent implements OnInit {
   get name() { return this.form.controls.name; }
 
   get isEdit(): boolean { return this.mode === 'edit'; }
+
+  /** Beginn der bearbeiteten Gruppe als `dd.MM.yyyy` (DIV-133, nur Anzeige); fehlt er (Backend vor DIV-132), `null`. */
+  startDateText(): string | null {
+    const startDate = this.group?.startDate;
+    return startDate ? formatDisplayDate(startDate) : null;
+  }
 
   /**
    * Feldfehler erst nach einer Eingabe oder einem Speicherversuch zeigen – nicht schon, wenn das leere Feld den Fokus

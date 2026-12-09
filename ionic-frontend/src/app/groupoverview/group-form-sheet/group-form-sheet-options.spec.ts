@@ -46,12 +46,13 @@ describe('groupFormSheetModalOptions (DIV-80)', () => {
     });
     const modalCtrl = () => ({ create } as unknown as ModalController);
 
-    it('Anlegen: öffnet das Sheet und setzt den Fokus ins Namensfeld', async () => {
+    // DIV-133: kein Autofokus mehr – die Tastatur verdeckte sonst den Gruppenbeginn
+    it('Anlegen: öffnet das Sheet ohne Fokus ins Namensfeld (Tastatur bleibt zu)', async () => {
       await openGroupFormSheet(modalCtrl(), state());
 
       expect(create.calls.mostRecent().args[0].componentProps).toEqual(jasmine.objectContaining({ mode: 'create' }));
       expect(present).toHaveBeenCalledTimes(1);
-      expect(setFocus).toHaveBeenCalledTimes(1);
+      expect(setFocus).not.toHaveBeenCalled();
     });
 
     it('Bearbeiten: kein Fokus (Tastatur bleibt zu)', async () => {
@@ -82,13 +83,13 @@ describe('groupFormSheetModalOptions (DIV-80)', () => {
       });
       const modal = () => ({ present, remove, dismiss, querySelector: () => ({ setFocus }) });
 
-      it('Kontext bleibt gültig: präsentiert und setzt den Fokus wie bisher', async () => {
+      it('Kontext bleibt gültig: präsentiert (ohne Fokus, DIV-133)', async () => {
         create.and.resolveTo(modal());
 
         await openGroupFormSheet(modalCtrl(), state(), guard);
 
         expect(present).toHaveBeenCalledTimes(1);
-        expect(setFocus).toHaveBeenCalledTimes(1);
+        expect(setFocus).not.toHaveBeenCalled();
         expect(remove).not.toHaveBeenCalled();
         expect(dismiss).not.toHaveBeenCalled();
       });

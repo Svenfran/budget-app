@@ -1,0 +1,48 @@
+<!-- Gruppenbeginn (DIV-133): Auswahl, bei „Früheres Datum“ das Datumsfeld; Hinweis immer sichtbar -->
+<div class="start-date-field">
+  <p class="start-label">{{ 'groups.form_sheet.start_label' | translate }}</p>
+  <ion-segment class="start-mode-segment" [value]="mode" [disabled]="disabled"
+               (ionChange)="changeMode($event.detail.value)">
+    <ion-segment-button value="today" class="start-today">
+      <ion-label class="ion-text-wrap">{{ 'groups.form_sheet.start_today' | translate }}</ion-label>
+    </ion-segment-button>
+    <ion-segment-button value="custom" class="start-custom">
+      <ion-label class="ion-text-wrap">{{ 'groups.form_sheet.start_custom' | translate }}</ion-label>
+    </ion-segment-button>
+  </ion-segment>
+
+  <!-- Datumszeile immer sichtbar (bei „Ab heute“ gesperrt): Das Umschalten ändert die Höhe nicht. Sonst wüchse das unten
+       angedockte Gruppen-Sheet nach oben, die neue Zeile läge unter dem Finger und der Klick öffnete sofort den Picker. -->
+  <ion-item lines="none" class="start-date-item" [button]="true" [detail]="false"
+            [disabled]="disabled || mode !== 'custom'" (click)="openDatePicker()">
+    <ion-icon name="calendar-outline" slot="start" aria-hidden="true"></ion-icon>
+    <ion-label class="ion-text-wrap">
+      <span class="date-caption">{{ 'groups.form_sheet.start_date_label' | translate }}</span>
+      <span class="date-value">{{ dateValueText() | translate }}</span>
+    </ion-label>
+  </ion-item>
+  <p class="field-error error-start-date" *ngIf="errorKey() as key" role="alert">{{ key | translate }}</p>
+
+  <p class="field-hint start-hint">{{ 'groups.form_sheet.start_hint' | translate }}</p>
+
+  <!-- Inline-Picker; sein Inhalt wird bei jedem Öffnen neu erzeugt und zeigt so immer den Formularwert. Kein [min]. -->
+  <ion-modal class="start-date-picker date-picker-modal" [isOpen]="openPicker()" (didDismiss)="closeDatePicker()">
+    <ng-template>
+      <ion-content>
+        <ion-datetime #datetime
+                      [locale]="currentLang()"
+                      size="cover"
+                      presentation="date"
+                      [firstDayOfWeek]="1"
+                      [preferWheel]="false"
+                      [value]="pickerValue()"
+                      [max]="maxDay()">
+          <ion-buttons slot="buttons">
+            <ion-button color="primary" class="btn-picker-cancel" (click)="closeDatePicker()">{{ 'global.date_picker.btn_cancel' | translate }}</ion-button>
+            <ion-button color="primary" class="btn-picker-ok" (click)="pickDate(datetime)">{{ 'global.date_picker.btn_ok' | translate }}</ion-button>
+          </ion-buttons>
+        </ion-datetime>
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+</div>
