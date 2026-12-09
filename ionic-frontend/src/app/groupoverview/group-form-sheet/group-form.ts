@@ -1,7 +1,7 @@
 import { AbstractControl, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { DEFAULT_CURRENCY, isSupportedCurrency, SUPPORTED_CURRENCIES } from 'src/app/constants/currency';
 import { INIT_NUMBERS } from 'src/app/constants/default-values';
-import { Group } from 'src/app/model/group';
+import { Group, NewGroupRequest } from 'src/app/model/group';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 import { GroupOverview } from '../model/group-overview';
 
@@ -102,21 +102,31 @@ export function currencyOptions(current?: string): CurrencyOption[] {
 }
 
 /**
- * Request-Objekt aus den Formularwerten: Name getrimmt, Währung; beim Bearbeiten ID und Gründungsdatum der bestehenden
- * Gruppe. Die ID einer neuen Gruppe vergibt das Backend (wie bisher wird ein Platzhalter mitgeschickt).
+ * Request „Gruppe anlegen“ aus den Formularwerten: Name getrimmt, Währung – ohne ID und Gründungsdatum, die vergibt der
+ * Server (DIV-133; vorher wurden Platzhalter mitgeschickt und ignoriert).
  *
- * Gruppenbeginn (DIV-133): nur beim Anlegen und nur bei ausdrücklich gewähltem Datum – unverändert, auch wenn es dem
- * heutigen Tag entspricht (keine Umwandlung in „Ab heute“). Bei „Ab heute“ und beim Bearbeiten fehlt der Key.
+ * Gruppenbeginn: nur bei ausdrücklich gewähltem Datum – unverändert, auch wenn es dem heutigen Tag entspricht (keine
+ * Umwandlung in „Ab heute“). Bei „Ab heute“ fehlt der Key.
  */
-export function toGroup(value: GroupFormValue, existing?: Pick<Group, 'id' | 'dateCreated'>): Group {
-  const now = new Date();
-  const startDate = !existing && value.startMode === 'custom' && value.startDate ? value.startDate : undefined;
+export function toNewGroup(value: GroupFormValue): NewGroupRequest {
+  const startDate = value.startMode === 'custom' && value.startDate ? value.startDate : undefined;
   return {
-    id: existing?.id ?? now.getTime(),
     name: value.name.trim(),
-    dateCreated: existing?.dateCreated ?? now,
     currencyCode: value.currencyCode,
     ...(startDate ? { startDate } : {}),
+  };
+}
+
+/**
+ * Request „Gruppe bearbeiten“: Name getrimmt, Währung; ID und Gründungsdatum der bestehenden Gruppe. Der Gruppenbeginn
+ * ist nicht änderbar und wird nie gesendet (DIV-133).
+ */
+export function toGroup(value: GroupFormValue, existing: Pick<Group, 'id' | 'dateCreated'>): Group {
+  return {
+    id: existing.id,
+    name: value.name.trim(),
+    dateCreated: existing.dateCreated,
+    currencyCode: value.currencyCode,
   };
 }
 

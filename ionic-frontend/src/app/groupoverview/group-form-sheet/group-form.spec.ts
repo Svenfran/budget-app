@@ -1,7 +1,7 @@
-import { REFERENCE_DATE } from 'src/testing/test-data';
 import { toIsoDay } from 'src/app/domains/cartlist/iso-day';
 import {
-  currencyOptions, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, startDateEcho, toGroup, utcToday,
+  currencyOptions, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, startDateEcho, toGroup, toNewGroup,
+  utcToday,
 } from './group-form';
 
 describe('group-form (DIV-80)', () => {
@@ -27,16 +27,13 @@ describe('group-form (DIV-80)', () => {
     });
   });
 
-  describe('toGroup', () => {
-    it('neue Gruppe: getrimmter Name, Platzhalter-ID und aktuelles Datum', () => {
-      jasmine.clock().install();
-      jasmine.clock().mockDate(REFERENCE_DATE);
-      try {
-        expect(toGroup({ name: '  Verein  ', currencyCode: 'USD' }))
-          .toEqual({ id: REFERENCE_DATE.getTime(), name: 'Verein', dateCreated: REFERENCE_DATE, currencyCode: 'USD' });
-      } finally {
-        jasmine.clock().uninstall();
-      }
+  describe('toNewGroup / toGroup', () => {
+    // DIV-133: keine Platzhalter mehr – ID und Gründungszeitpunkt vergibt der Server
+    it('neue Gruppe (toNewGroup): nur getrimmter Name und Währung, ohne id, dateCreated und startDate', () => {
+      const request = toNewGroup({ name: '  Verein  ', currencyCode: 'USD' });
+
+      expect(request).toEqual({ name: 'Verein', currencyCode: 'USD' });
+      expect(Object.keys(request)).toEqual(['name', 'currencyCode']);
     });
 
     it('bestehende Gruppe: ID und Gründungsdatum bleiben, Name getrimmt', () => {
@@ -109,19 +106,19 @@ describe('group-form (DIV-80)', () => {
       return form;
     }
 
-    it('„Ab heute“ (Standard): gültig, toGroup ohne Key startDate (AC1)', () => {
+    it('„Ab heute“ (Standard): gültig, toNewGroup ohne Key startDate (AC1)', () => {
       const form = groupForm('WG');
 
       expect(form.controls.startMode.value).toBe('today');
       expect(form.valid).toBeTrue();
-      expect('startDate' in toGroup(form.getRawValue())).toBeFalse();
+      expect('startDate' in toNewGroup(form.getRawValue())).toBeFalse();
     });
 
     it('früheres Datum wird unverändert gesendet, auch mehrere Jahre zurück', () => {
       clockAt('2026-12-20T12:00:00Z');
 
-      expect(toGroup(customForm('2026-12-01').getRawValue()).startDate).toBe('2026-12-01');
-      expect(toGroup(customForm('2019-01-01').getRawValue()).startDate).toBe('2019-01-01');
+      expect(toNewGroup(customForm('2026-12-01').getRawValue()).startDate).toBe('2026-12-01');
+      expect(toNewGroup(customForm('2019-01-01').getRawValue()).startDate).toBe('2019-01-01');
     });
 
     it('Bearbeiten sendet nie startDate', () => {
@@ -134,7 +131,7 @@ describe('group-form (DIV-80)', () => {
       clockAt('2026-12-20T12:00:00Z');
       const today = toIsoDay(new Date());
 
-      expect(toGroup(customForm(today).getRawValue()).startDate).toBe(today);
+      expect(toNewGroup(customForm(today).getRawValue()).startDate).toBe(today);
     });
 
     it('UTC-Grenze östlich: lokal schon 21.12., UTC noch 20.12. → 20.12. gültig, 21.12. Zukunft', () => {
@@ -173,7 +170,7 @@ describe('group-form (DIV-80)', () => {
       form.updateValueAndValidity();
 
       expect(form.valid).toBeTrue();
-      expect(toGroup(form.getRawValue()).startDate).toBe('2026-12-21');
+      expect(toNewGroup(form.getRawValue()).startDate).toBe('2026-12-21');
     });
 
     [
@@ -189,7 +186,7 @@ describe('group-form (DIV-80)', () => {
 
         expect(form.valid).toBeTrue();
         expect(form.errors).toBeNull();
-        expect('startDate' in toGroup(form.getRawValue())).toBeFalse();
+        expect('startDate' in toNewGroup(form.getRawValue())).toBeFalse();
       });
     });
 

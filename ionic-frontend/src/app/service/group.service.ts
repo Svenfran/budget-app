@@ -1,7 +1,7 @@
 import { computed, Injectable, signal, WritableSignal } from '@angular/core';
 import { environment } from 'src/environments/environment';
 import { HttpClient } from '@angular/common/http';
-import { Group } from '../model/group';
+import { Group, NewGroupRequest } from '../model/group';
 import { StorageService } from './storage.service';
 import { Init, INIT_VALUES, ONBOARDING_START_URL, ONBOARDING_WELCOME_URL } from '../constants/default-values';
 import { Zeitraum } from '../domains/cartlist/new-edit-cart/model/gmh-zeitraum';
@@ -471,7 +471,7 @@ export class GroupService {
    * Fehlt der gewünschte Beginn in der Antwort oder weicht er ab, bleibt die angelegte Gruppe bestehen (Ergebnis `'ok'`,
    * kein zweiter Request); ein Alert sagt, welcher Beginn tatsächlich gilt.
    */
-  addGroup(group: Group): Promise<AddGroupResult> {
+  addGroup(group: NewGroupRequest): Promise<AddGroupResult> {
     const isCurrent = this.sessionGuard();
     return new Promise(resolve => this.http
       .post<Group>(this.addGroupUrl, group)

@@ -571,6 +571,13 @@ describe('NewEditCartPage', () => {
   });
 
   // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
+  // DIV-133 (Phase 4): maxDate ohne moment, weiterhin der lokale heutige Tag
+  it('maxDate ist der lokale heutige Tag (15.06.2025 mittags)', () => {
+    createPage({}, []);
+
+    expect(page.maxDate).toBe('2025-06-15T00:00:00');
+  });
+
   describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
     /** Owner-Historie, wie sie das Backend liefert: Beginn = startDate 00:00 UTC, offen (DIV-132). */
     const ownerHistory = (startDate: string): Zeitraum[] => [

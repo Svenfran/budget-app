@@ -11,7 +11,7 @@ import { Zeitraum } from 'src/app/domains/cartlist/new-edit-cart/model/gmh-zeitr
 import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
 import { GroupOverview } from 'src/app/groupoverview/model/group-overview';
 import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
-import { Group } from 'src/app/model/group';
+import { Group, NewGroupRequest } from 'src/app/model/group';
 import { environment } from 'src/environments/environment';
 import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
@@ -20,6 +20,10 @@ import { GroupService } from './group.service';
 import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
+
+/** Request „Gruppe anlegen“ (DIV-133: ohne id/dateCreated). */
+const aNewGroup = (overrides: Partial<NewGroupRequest> = {}): NewGroupRequest =>
+  ({ name: 'Neue Gruppe', currencyCode: 'EUR', ...overrides });
 
 describe('GroupService', () => {
   let service: GroupService;
@@ -453,16 +457,16 @@ describe('GroupService', () => {
   describe('addGroup', () => {
     it('fügt die neue Gruppe nach dem Speichern in beide Listen ein, macht sie aktiv und speichert sie (ohne zu navigieren)', async () => {
       const { sideNav, overview } = givenGroups();
-      const newGroup = aGroup({ id: undefined, name: 'Verein' });
+      const newGroup = aNewGroup({ name: 'Verein' });
 
       const result = service.addGroup(newGroup);
       const req = http.expectOne(`${api}/add`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(newGroup);
-      req.flush({ ...newGroup, id: 4 });
+      req.flush({ id: 4, name: 'Verein', dateCreated: REFERENCE_DATE });
 
       // ohne currencyCode in der Antwort (Backend vor DIV-77) gilt EUR; neue Gruppe hat noch keine Buchungen
-      const created = { id: 4, name: 'Verein', dateCreated: newGroup.dateCreated, currencyCode: 'EUR' };
+      const created = { id: 4, name: 'Verein', dateCreated: REFERENCE_DATE, currencyCode: 'EUR' };
       expect(await result).toBe('ok');
       expect(service.groupsSideNav()).toEqual([...sideNav, created]);
       expect(service.groupOverviewList()).toEqual([...overview,
@@ -476,7 +480,7 @@ describe('GroupService', () => {
 
     // DIV-133: Gruppenbeginn aus der Antwort in Seitenleiste, Übersicht, aktive Gruppe und ACTIVE_GROUP
     it('übernimmt den Gruppenbeginn der Antwort in beide Listen und die aktive Gruppe', async () => {
-      const result = service.addGroup(aGroup({ id: undefined, name: 'WG' }));
+      const result = service.addGroup(aNewGroup({ name: 'WG' }));
       http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' }));
 
       expect(await result).toBe('ok');
@@ -487,7 +491,7 @@ describe('GroupService', () => {
     });
 
     it('sendet genau einen POST mit Name und gewählter Währung (DIV-114)', async () => {
-      const result = service.addGroup(aGroup({ id: undefined, name: 'Reisekasse', currencyCode: 'CHF' }));
+      const result = service.addGroup(aNewGroup({ name: 'Reisekasse', currencyCode: 'CHF' }));
       const req = http.expectOne(`${api}/add`);
 
       expect(req.request.body).toEqual(jasmine.objectContaining({ name: 'Reisekasse', currencyCode: 'CHF' }));
@@ -499,7 +503,7 @@ describe('GroupService', () => {
       const { wg, sideNav, overview } = givenGroups();
       service.activeGroup.set(wg);
 
-      const result = service.addGroup(aGroup({ id: undefined }));
+      const result = service.addGroup(aNewGroup());
       http.expectOne(`${api}/add`).flush('Server error', { status: 500, statusText: 'Server Error' });
 
       expect(await result).toBe('error');
@@ -511,7 +515,7 @@ describe('GroupService', () => {
     });
 
     it('meldet bei einem Netzwerkfehler error (weist nicht zurück)', async () => {
-      const result = service.addGroup(aGroup({ id: undefined }));
+      const result = service.addGroup(aNewGroup());
       http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
 
       expect(await result).toBe('error');
@@ -519,20 +523,21 @@ describe('GroupService', () => {
 
     // DIV-133: Gruppenbeginn beim Anlegen
     describe('Gruppenbeginn (DIV-133)', () => {
-      const requested = { ...aGroup({ id: undefined, name: 'WG' }), startDate: '2026-12-01' };
+      const requested = aNewGroup({ name: 'WG', startDate: '2026-12-01' });
       const startAlert = (kind: string) =>
         [`alerts.group.${kind}.header`, `alerts.group.${kind}.message`] as const;
 
       it('ohne Auswahl: Request-Body ohne startDate; mit Auswahl: mit startDate', async () => {
-        const ohne = service.addGroup(aGroup({ id: undefined, name: 'WG' }));
+        const ohne = service.addGroup(aNewGroup({ name: 'WG' }));
         const req1 = http.expectOne(`${api}/add`);
-        expect('startDate' in req1.request.body).toBeFalse();
+        // exakt Name und Währung: keine Platzhalter-ID, kein Gründungsdatum, kein startDate
+        expect(req1.request.body).toEqual({ name: 'WG', currencyCode: 'EUR' });
         req1.flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-20' }));
         expect(await ohne).toBe('ok');
 
         const mit = service.addGroup(requested);
         const req2 = http.expectOne(`${api}/add`);
-        expect(req2.request.body.startDate).toBe('2026-12-01');
+        expect(req2.request.body).toEqual({ name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' });
         req2.flush(aGroup({ id: 5, name: 'WG', startDate: '2026-12-01' }));
         expect(await mit).toBe('ok');
 
@@ -1873,7 +1878,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
         service.getGroupsForSideNav({ silent });
         const olderLoad = http.expectOne(sideNavUrl);
 
-        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+        service.addGroup(aNewGroup({ name: 'Haushalt' }));
         http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
         flushMicrotasks();
         olderLoad.flush([]);
@@ -1900,7 +1905,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       service.getGroupsForSideNav();
       const olderLoad = http.expectOne(sideNavUrl);
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
       flushMicrotasks();
       olderLoad.flush('boom', { status: 500, statusText: 'Server Error' });
@@ -1968,7 +1973,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       http.expectOne(sideNavUrl).flush([wg]);
       flushMicrotasks();
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(haushalt);
       // das Lesen startete vor der Anlage und liefert die damals gespeicherte aktive Gruppe
       releaseRead(wg);
@@ -1993,7 +1998,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
       service.getGroupsForSideNav();
       const olderLoad = http.expectOne(sideNavUrl);
 
-      service.addGroup(aGroup({ id: undefined, name: 'Haushalt' }));
+      service.addGroup(aNewGroup({ name: 'Haushalt' }));
       http.expectOne(addUrl).flush(aGroup({ id: 4, name: 'Haushalt' }));
       flushMicrotasks();
       olderLoad.flush([]);
@@ -2249,7 +2254,7 @@ describe('GroupService – 0-Gruppen-Zustand (DIV-112)', () => {
     ].forEach(({ fall, flush }) => {
       it(`${fall} nach Logout bzw. Nutzerwechsel: kein State, kein ACTIVE_GROUP, kein Hinweis, Ergebnis stale`, fakeAsync(() => {
         let result: string | undefined;
-        service.addGroup(aGroup({ id: undefined, name: 'Haushalt' })).then(r => result = r);
+        service.addGroup(aNewGroup({ name: 'Haushalt' })).then(r => result = r);
         const req = http.expectOne(addUrl);
 
         login(8);

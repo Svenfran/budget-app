@@ -4,7 +4,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { REFERENCE_NOON } from 'src/testing/test-data';
 import { provideServiceTesting } from 'src/testing/test-providers';
-import { groupForm, GroupFormGroup, toGroup } from '../group-form';
+import { groupForm, GroupFormGroup, toNewGroup } from '../group-form';
 import { GroupStartDateFieldComponent, StartDatePickerRef } from './group-start-date-field.component';
 
 // DIV-133: gemeinsamer Baustein „Gruppenbeginn“ (Gruppen-Sheet und Ersteinrichtung)
@@ -139,7 +139,7 @@ describe('GroupStartDateFieldComponent (DIV-133)', () => {
     expect(form.controls.startDate.value).toBe('1927-06-15');
     expect(form.controls.startDate.dirty).toBeTrue();
     expect(form.valid).toBeTrue();
-    expect(toGroup(form.getRawValue()).startDate).toBe('1927-06-15');
+    expect(toNewGroup(form.getRawValue()).startDate).toBe('1927-06-15');
     expect(text('.start-date-item .date-value')).toBe('15.06.1927');
     expect(component.openPicker()).toBeFalse();
   });

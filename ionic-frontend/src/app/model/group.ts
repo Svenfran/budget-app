@@ -19,3 +19,13 @@ export interface Group {
      */
     confirmCurrencyChange?: boolean,
 }
+
+/**
+ * Request „Gruppe anlegen“ (`POST /api/groups/add`, DIV-133): ID und Gründungszeitpunkt vergibt der Server; `startDate`
+ * nur bei ausdrücklich gewähltem früherem Beginn (`"YYYY-MM-DD"`), sonst bestimmt der Server den Tag.
+ */
+export interface NewGroupRequest {
+    name: string,
+    currencyCode: string,
+    startDate?: string,
+}
