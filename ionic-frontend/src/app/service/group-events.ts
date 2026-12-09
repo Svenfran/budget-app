@@ -9,6 +9,14 @@ import { UserDto } from '../model/user-dto';
  * Unbekannte Gruppen ändern nichts und werfen nicht.
  */
 
+/**
+ * `startDate` als optionales Feld eines neu gebildeten Gruppenobjekts (DIV-133): nur, wenn vorhanden – ein Key mit
+ * `undefined` (Backend vor DIV-132, gespeicherte Gruppe von vor dem Update) soll nicht in State und Storage landen.
+ */
+export function startDateField(startDate: string | undefined): { startDate?: string } {
+  return startDate ? { startDate } : {};
+}
+
 /** Payload von `update-group` (Backend `GroupDto`); `currencyCode` fehlt nur bei einem Backend vor DIV-77. */
 export interface GroupUpdateEvent {
   id: number;
@@ -42,6 +50,8 @@ export interface GroupMembersEvent extends GroupMembers {
   dateCreated: Date;
   /** Gruppenwährung (DIV-77, aus `GroupSideNavDto`). */
   currencyCode: string;
+  /** Fachlicher Gruppenbeginn `"YYYY-MM-DD"` (DIV-132/133, aus `GroupSideNavDto`). */
+  startDate?: string;
   updatedMember: UserDto;
 }
 
@@ -68,6 +78,7 @@ export function applyMemberAddedToOverview(groups: GroupOverview[], data: GroupM
       ownerId: data.ownerId,
       memberCount: data.members.length,
       currencyCode: data.currencyCode,
+      ...startDateField(data.startDate),
       // hasBookings bleibt unbekannt (undefined): das Sheet fragt beim Währungswechsel vorsorglich nach
     }];
   }

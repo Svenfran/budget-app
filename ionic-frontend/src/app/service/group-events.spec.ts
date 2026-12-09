@@ -94,6 +94,15 @@ describe('group-events', () => {
         }]);
       });
 
+      // DIV-133: Gruppenbeginn aus dem Payload übernehmen (Untergrenze im Ausgabeformular), ohne undefined-Key ohne ihn
+      it('übernimmt den Gruppenbeginn aus dem Payload; ohne ihn entsteht kein startDate-Key', () => {
+        const mit = applyMemberAddedToOverview([], event({ updatedMember: aUser({ id: ME }), startDate: '2019-01-01' }), ME);
+        const ohne = applyMemberAddedToOverview([], event({ updatedMember: aUser({ id: ME }) }), ME);
+
+        expect(mit[0].startDate).toBe('2019-01-01');
+        expect('startDate' in ohne[0]).toBeFalse();
+      });
+
       // Regression Codex-Review 1 F-003: live in eine USD-Gruppe aufgenommen → Übersicht mit USD, hasBookings unbekannt
       it('übernimmt die Währung der Gruppe, hasBookings bleibt unbekannt', () => {
         const result = applyMemberAddedToOverview([], event({ updatedMember: aUser({ id: ME }), currencyCode: 'USD' }), ME);

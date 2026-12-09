@@ -9,7 +9,7 @@ import { LanguageService } from 'src/app/service/language.service';
 import { amountInputText, formattedAmountInput } from 'src/app/service/amount';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 import { DEFAULT_CURRENCY } from 'src/app/constants/currency';
-import { formatDisplayDate, isoDayOf, toIsoDay } from '../iso-day';
+import { formatDisplayDate, groupMinDay, isoDayOf, toIsoDay } from '../iso-day';
 import { CartService } from '../service/cart.service';
 import { TranslateService } from '@ngx-translate/core';
 import { OverviewService } from 'src/app/domains/overview/service/overview.service';
@@ -122,7 +122,8 @@ export class SettlementSheetComponent implements OnInit {
   readonly memberSelectClosed = signal(false);
 
   /** Frühestens der Gründungstag der Gruppe, spätestens heute (wie bisher). */
-  readonly minDate = toIsoDay(new Date(this.group.dateCreated));
+  /** Gruppenbeginn als Kalendertag (DIV-133); Rückfall `dateCreated` siehe `groupMinDay`. */
+  readonly minDate = groupMinDay(this.group);
   readonly maxDate = toIsoDay(new Date());
 
   form = new FormGroup({

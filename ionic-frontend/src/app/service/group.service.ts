@@ -15,7 +15,7 @@ import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dt
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
-import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent } from './group-events';
+import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, startDateField } from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
@@ -295,7 +295,8 @@ export class GroupService {
       name: group.name,
       dateCreated: group.dateCreated,
       flag: group.flag,
-      currencyCode: group.currencyCode
+      currencyCode: group.currencyCode,
+      ...startDateField(group.startDate),
     }
     this.storageService.setItem("ACTIVE_GROUP", activeGroup);
     this.activeGroup.set(activeGroup);
@@ -311,8 +312,9 @@ export class GroupService {
     }
   
     if (foundGroup) {
-      // Falls sich Name oder Währung geändert haben (oder die gespeicherte Gruppe noch keine Währung kennt), übernehmen
-      if (activeGroup.name !== foundGroup.name || activeGroup.currencyCode !== foundGroup.currencyCode) {
+      // Falls sich Name, Währung oder Gruppenbeginn geändert haben (oder die gespeicherte Gruppe noch keine Währung bzw.
+      // keinen Beginn kennt, DIV-77/DIV-133), übernehmen
+      if (activeGroupChanged(activeGroup, foundGroup)) {
         this.setActiveGroup(foundGroup);
       } else {
         this.setActiveGroup(activeGroup);
@@ -399,8 +401,8 @@ export class GroupService {
   }
 
   /**
-   * Stiller Resync der Seitenleiste: die aktive Gruppe wird nur neu gesetzt, wenn sich ihr Name oder ihre Währung
-   * (DIV-77) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird die Ersteinrichtung verlassen.
+   * Stiller Resync der Seitenleiste: die aktive Gruppe wird nur neu gesetzt, wenn sich ihr Name, ihre Währung (DIV-77)
+   * oder ihr Gruppenbeginn (DIV-133, z. B. gespeicherte Gruppe von vor dem Update) geändert hat oder sie nicht mehr existiert; gibt es nach einer Zeit ohne Gruppen wieder welche, wird die Ersteinrichtung verlassen.
    */
   private applyGroupsSilently(groups: Group[]): void {
     this.groupsSideNav.set(groups);
@@ -415,8 +417,11 @@ export class GroupService {
 
     const foundGroup = wasPlaceholder ? undefined : groups.find(group => group.id === activeGroup.id);
     if (foundGroup) {
-      if (foundGroup.name !== activeGroup.name || foundGroup.currencyCode !== activeGroup.currencyCode) {
-        this.setActiveGroup({ ...activeGroup, name: foundGroup.name, currencyCode: foundGroup.currencyCode });
+      if (activeGroupChanged(activeGroup, foundGroup)) {
+        // setActiveGroup übernimmt startDate nur, wenn vorhanden (fehlt es in der Antwort, entfällt es auch hier)
+        this.setActiveGroup({
+          ...activeGroup, name: foundGroup.name, currencyCode: foundGroup.currencyCode, startDate: foundGroup.startDate,
+        });
       }
     } else {
       this.updateActiveGroup(groups, activeGroup);
@@ -475,7 +480,8 @@ export class GroupService {
             id: result.id,
             name: result.name,
             dateCreated: result.dateCreated,
-            currencyCode: result.currencyCode ?? DEFAULT_CURRENCY
+            currencyCode: result.currencyCode ?? DEFAULT_CURRENCY,
+            ...startDateField(result.startDate),
           }
           this.groupsSideNav.update(groups => [...groups, newGroupSidenav]);
           this.markGroupsChanged();
@@ -490,6 +496,7 @@ export class GroupService {
             ownerId: this.user?.id!,
             memberCount: 0,
             currencyCode: newGroupSidenav.currencyCode!,
+            ...startDateField(newGroupSidenav.startDate),
             hasBookings: false
           }
           this.groupOverviewList.update(groups => [...groups, newGroupOverview]);
@@ -523,6 +530,7 @@ export class GroupService {
       name: dto.name,
       dateCreated: dto.dateCreated,
       currencyCode: dto.currencyCode ?? DEFAULT_CURRENCY,
+      ...startDateField(dto.startDate),
     };
     if (!this.groupsSideNav().some(existing => existing.id === group.id)) {
       this.groupsSideNav.update(groups => [...groups, group]);
@@ -539,6 +547,7 @@ export class GroupService {
         ownerId: dto.userDto.id,
         memberCount: 1,
         currencyCode: group.currencyCode!,
+        ...startDateField(group.startDate),
       };
       this.groupOverviewList.update(groups => [...groups, overview]);
     }
@@ -760,3 +769,11 @@ export type RegistrationTarget = 'welcome' | 'app' | 'none';
 
 /** Ergebnis von `addGroup` (DIV-112): `'stale'` = Antwort einer beendeten Anmelde-Sitzung, ohne jede Wirkung verworfen. */
 export type AddGroupResult = 'ok' | 'error' | 'stale';
+
+/**
+ * Muss die gespeicherte aktive Gruppe aus der geladenen übernommen werden? Name, Währung (DIV-77) oder fachlicher
+ * Gruppenbeginn (DIV-133) weichen ab – auch, wenn die gespeicherte Gruppe ein Feld noch gar nicht kennt.
+ */
+function activeGroupChanged(active: Group, loaded: Group): boolean {
+  return active.name !== loaded.name || active.currencyCode !== loaded.currencyCode || active.startDate !== loaded.startDate;
+}

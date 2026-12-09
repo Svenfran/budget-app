@@ -160,9 +160,41 @@ describe('SettlementSheetComponent (DIV-70)', () => {
     expect(el().querySelector('.date-value')?.textContent).toContain('15.06.2025');
   });
 
-  it('Datumsgrenzen wie bisher: Gründungstag der Gruppe bis heute', () => {
+  it('Datumsgrenzen ohne Gruppenbeginn (Gruppe von vor DIV-133): Gründungstag der Gruppe bis heute', () => {
     expect(component.minDate).toBe('2025-01-01');
     expect(component.maxDate).toBe(today);
+  });
+
+  // DIV-133 (E3, AC 4): Untergrenze aus dem fachlichen Gruppenbeginn, als Kalendertag ohne Verschiebung
+  describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
+    /** Zweites Sheet für eine aktive Gruppe mit `startDate` (das Sheet hält die Gruppe beim Erzeugen fest). */
+    const sheetFor = (startDate: string) => {
+      const activeGroup = TestBed.inject(GroupService).activeGroup as WritableSignal<Group>;
+      activeGroup.set({ ...group, dateCreated: new Date('2025-06-15T00:30:00Z'), startDate });
+      const other = TestBed.createComponent(SettlementSheetComponent);
+      other.componentInstance.modalId = MODAL_ID;
+      other.componentInstance.saving = saving;
+      other.componentInstance.dirty = dirty;
+      other.detectChanges();
+      return other.componentInstance;
+    };
+
+    it('minDate = startDate, nicht der Gründungstag', () => {
+      expect(sheetFor('2025-01-01').minDate).toBe('2025-01-01');
+      expect(sheetFor('2019-01-01').minDate).toBe('2019-01-01');
+    });
+
+    it('mit Owner-Historie ab Gruppenbeginn ist der Beginntag wählbar, der Vortag nicht', () => {
+      const sheet = sheetFor('2025-01-01');
+      // so liefert es das Backend: Owner-Mitgliedschaft ab startDate 00:00 UTC (DIV-132)
+      history.set([
+        { startDate: '2025-01-01T00:00:00.000+00:00', endDate: null, userId: me.id, groupId: group.id },
+      ] as unknown as Zeitraum[]);
+
+      expect(sheet.minDate).toBe('2025-01-01');
+      expect(sheet.isDateEnabled('2025-01-01')).toBeTrue();
+      expect(sheet.isDateEnabled('2024-12-31')).toBeFalse();
+    });
   });
 
   it('bietet Owner und Mitglieder ohne mich mit vollem Namen an', () => {

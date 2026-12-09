@@ -112,6 +112,21 @@ describe('GroupService', () => {
       expect(stored).toEqual(jasmine.objectContaining({ id: 2, currencyCode: 'USD' }));
     }));
 
+    // DIV-133: gespeicherte aktive Gruppe von vor dem Update (ohne Gruppenbeginn) bei gleichem Namen und gleicher Währung
+    it('ergänzt den Gruppenbeginn einer gespeicherten aktiven Gruppe ohne startDate und speichert ihn', fakeAsync(() => {
+      storage.setItem('ACTIVE_GROUP', aGroup({ id: 2, name: 'WG', currencyCode: 'EUR' }));
+
+      service.getGroupsForSideNav();
+      http.expectOne(`${api}/sidenav`).flush([aGroup({ id: 2, name: 'WG', currencyCode: 'EUR', startDate: '2019-01-01' })]);
+      flushMicrotasks();
+
+      expect(service.activeGroup().startDate).toBe('2019-01-01');
+      let stored: Group | null = null;
+      storage.getItem<Group>('ACTIVE_GROUP').then(g => stored = g);
+      flushMicrotasks();
+      expect(stored).toEqual(jasmine.objectContaining({ id: 2, startDate: '2019-01-01' }));
+    }));
+
     it('macht die erste Gruppe aktiv, wenn die gespeicherte Gruppe nicht mehr existiert', fakeAsync(() => {
       storage.setItem('ACTIVE_GROUP', aGroup({ id: 99 }));
 
@@ -192,6 +207,26 @@ describe('GroupService', () => {
       expect(service.activeGroup()).toEqual(jasmine.objectContaining({ id: 1, name: 'WG', currencyCode: 'CHF' }));
       expect(service.activeCurrency()).toBe('CHF');
       expect(stored).toHaveBeenCalledWith('ACTIVE_GROUP', jasmine.objectContaining({ currencyCode: 'CHF' }));
+    }));
+
+    // DIV-133 (Codex-Plan-Review 1, F-001): der stille Pfad ruft updateActiveGroup nicht auf
+    it('ergänzt den Gruppenbeginn der aktiven Gruppe bei gleichem Namen und gleicher Währung', fakeAsync(() => {
+      givenActive(aGroup({ id: 1, name: 'WG', currencyCode: 'EUR' }));
+
+      resyncSideNav([aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' })]);
+
+      expect(service.activeGroup()).toEqual(jasmine.objectContaining({ id: 1, name: 'WG', startDate: '2026-12-01' }));
+      expect(stored).toHaveBeenCalledWith('ACTIVE_GROUP', jasmine.objectContaining({ startDate: '2026-12-01' }));
+    }));
+
+    it('lässt eine aktive Gruppe mit unverändertem Gruppenbeginn unverändert (kein Storage-Write)', fakeAsync(() => {
+      const wg = aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' });
+      givenActive(wg);
+
+      resyncSideNav([aGroup({ id: 1, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' })]);
+
+      expect(service.activeGroup()).toBe(wg);
+      expect(stored).not.toHaveBeenCalled();
     }));
 
     it('macht die erste Gruppe aktiv, wenn die aktive Gruppe nicht mehr existiert', fakeAsync(() => {
@@ -438,6 +473,18 @@ describe('GroupService', () => {
       expect(alerts.showToast).not.toHaveBeenCalled();
     });
 
+    // DIV-133: Gruppenbeginn aus der Antwort in Seitenleiste, Übersicht, aktive Gruppe und ACTIVE_GROUP
+    it('übernimmt den Gruppenbeginn der Antwort in beide Listen und die aktive Gruppe', async () => {
+      const result = service.addGroup(aGroup({ id: undefined, name: 'WG' }));
+      http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', currencyCode: 'EUR', startDate: '2026-12-01' }));
+
+      expect(await result).toBe('ok');
+      expect(service.groupsSideNav()[0].startDate).toBe('2026-12-01');
+      expect(service.groupOverviewList()[0].startDate).toBe('2026-12-01');
+      expect(service.activeGroup().startDate).toBe('2026-12-01');
+      expect(await storage.getItem<Group>('ACTIVE_GROUP')).toEqual(jasmine.objectContaining({ startDate: '2026-12-01' }));
+    });
+
     it('sendet genau einen POST mit Name und gewählter Währung (DIV-114)', async () => {
       const result = service.addGroup(aGroup({ id: undefined, name: 'Reisekasse', currencyCode: 'CHF' }));
       const req = http.expectOne(`${api}/add`);
@@ -517,6 +564,21 @@ describe('GroupService', () => {
       const real = { ...provisional, memberCount: 2, hasBookings: true };
       http.expectOne(overviewUrl).flush([...overview, real]);
       expect(service.groupOverviewList()).toEqual([...overview, real]);
+    });
+
+    it('übernimmt den Gruppenbeginn in Seitenleiste, vorläufige Übersicht und aktive Gruppe (DIV-133)', () => {
+      service.addJoinedGroup(joined({ startDate: '2019-01-01' }));
+      http.expectOne(overviewUrl).flush([]);
+
+      expect(service.groupsSideNav()[0].startDate).toBe('2019-01-01');
+      expect(service.activeGroup().startDate).toBe('2019-01-01');
+    });
+
+    it('übernimmt den Gruppenbeginn in den vorläufigen Übersichtseintrag (DIV-133)', () => {
+      service.addJoinedGroup(joined({ startDate: '2019-01-01' }));
+
+      expect(service.groupOverviewList()[0].startDate).toBe('2019-01-01');
+      http.expectOne(overviewUrl).flush([]);
     });
 
     it('ohne Währung in der Antwort gilt EUR', () => {

@@ -13,7 +13,7 @@ import { PluginListenerHandle } from '@capacitor/core';
 import { ChangeGroupOwnerDto } from './groupmembers/model/change-group-owner-dto';
 import {
   applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChange,
-  applyOwnerChangeToOverview, GroupMembersEvent, applyGroupUpdate, GroupUpdateEvent,
+  applyOwnerChangeToOverview, GroupMembersEvent, applyGroupUpdate, GroupUpdateEvent, startDateField,
 } from './service/group-events';
 import { CategoryDto } from './model/category-dto';
 import { CategoryService } from './service/category.service';
@@ -427,6 +427,7 @@ export class AppComponent implements OnDestroy {
         console.log(parsedData);
         const group: Group = {
           id: parsedData.id, name: parsedData.name, dateCreated: parsedData.dateCreated, currencyCode: parsedData.currencyCode,
+          ...startDateField(parsedData.startDate),
         };
         // Übersicht (inkl. ownerId) und offene Mitgliederliste (DIV-80) über pure Funktionen (group-events.ts)
         this.groupOverviewList.update(groups => applyMemberAddedToOverview(groups, parsedData, this.user?.id));

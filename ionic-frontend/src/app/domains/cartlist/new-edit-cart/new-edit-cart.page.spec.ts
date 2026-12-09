@@ -12,7 +12,9 @@ import { GroupService } from 'src/app/service/group.service';
 import { LanguageService } from 'src/app/service/language.service';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { Group } from 'src/app/model/group';
 import { Cart } from '../model/cart';
+import { Zeitraum } from './model/gmh-zeitraum';
 import { CartService } from '../service/cart.service';
 import moment from 'moment';
 import { NewEditCartPage } from './new-edit-cart.page';
@@ -44,7 +46,8 @@ describe('NewEditCartPage', () => {
   let pendingLoadings: ((el: unknown) => void)[];
   let navigate: jasmine.Spy;
 
-  function createPage(route: { id?: string; duplicateOf?: string } = {}, carts: Cart[] = [vorlage, fremde]) {
+  function createPage(route: { id?: string; duplicateOf?: string } = {}, carts: Cart[] = [vorlage, fremde],
+                      context: { group?: Group; history?: Zeitraum[] } = {}) {
     categoryCallbacks = [];
     pendingLoadings = [];
     sharedCategories = signal<CategoryDto[]>([]);
@@ -71,9 +74,9 @@ describe('NewEditCartPage', () => {
             categoryCallbacks.push(onComplete),
         } },
         { provide: GroupService, useValue: {
-          activeGroup: signal(aGroup({ id: GROUP_ID, dateCreated: new Date('2024-01-01T00:00:00Z') })),
+          activeGroup: signal(context.group ?? aGroup({ id: GROUP_ID, dateCreated: new Date('2024-01-01T00:00:00Z') })),
           activeCurrency: signal('EUR'),
-          groupMembershipHistory: signal([]),
+          groupMembershipHistory: signal<Zeitraum[]>(context.history ?? []),
           getGroupMembershipHistoryForGroupAndUser: jasmine.createSpy('getGroupMembershipHistoryForGroupAndUser'),
         } },
         { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
@@ -565,5 +568,43 @@ describe('NewEditCartPage', () => {
         expect(formatiert(page.nextExecutionDate)).toBe(erwartet);
       });
     }
+  });
+
+  // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
+  describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
+    /** Owner-Historie, wie sie das Backend liefert: Beginn = startDate 00:00 UTC, offen (DIV-132). */
+    const ownerHistory = (startDate: string): Zeitraum[] => [
+      { startDate: `${startDate}T00:00:00.000+00:00`, endDate: null, userId: anna.id, groupId: GROUP_ID },
+    ] as unknown as Zeitraum[];
+    // dateCreated (Erstellungstag) liegt nach dem Beginn und darf die Untergrenze nicht mehr bestimmen
+    const rueckwirkend = (startDate: string) =>
+      aGroup({ id: GROUP_ID, dateCreated: new Date('2026-12-20T10:00:00Z'), startDate });
+
+    beforeEach(() => jasmine.clock().mockDate(new Date(2026, 11, 20, 12, 0)));
+
+    it('Beginn 01.12.2026: minDate ist der 01.12., der 01.12. und 10.12. sind wählbar', () => {
+      createPage({}, [], { group: rueckwirkend('2026-12-01'), history: ownerHistory('2026-12-01') });
+
+      expect(page.minDate).toBe('2026-12-01T00:00:00');
+      expect(page.isDateSelectable('2026-12-01')).toBeTrue();
+      expect(page.isDateSelectable('2026-12-10')).toBeTrue();
+      // der 30.11. liegt unter minDate (Picker-Sperre) und außerhalb der Mitgliedschaft
+      expect('2026-11-30T00:00:00' < page.minDate).toBeTrue();
+      expect(page.isDateSelectable('2026-11-30')).toBeFalse();
+    });
+
+    it('Beginn mehrere Jahre zurück (01.01.2019): minDate und Wählbarkeit ab diesem Tag', () => {
+      createPage({}, [], { group: rueckwirkend('2019-01-01'), history: ownerHistory('2019-01-01') });
+
+      expect(page.minDate).toBe('2019-01-01T00:00:00');
+      expect(page.isDateSelectable('2019-01-01')).toBeTrue();
+      expect(page.isDateSelectable('2018-12-31')).toBeFalse();
+    });
+
+    it('ohne startDate (gespeicherte Gruppe von vor dem Update): minDate wie bisher aus dateCreated', () => {
+      createPage({}, [], { group: aGroup({ id: GROUP_ID, dateCreated: new Date(2026, 11, 20, 10, 0) }) });
+
+      expect(page.minDate).toBe('2026-12-20T00:00:00');
+    });
   });
 });
