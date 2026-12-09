@@ -219,7 +219,16 @@
                 "update_group": "No se pudo guardar el grupo.",
                 "delete_group": "No se pudo eliminar el grupo.",
                 "remove_member": "No se pudo eliminar al miembro.",
-                "change_owner": "No se pudo cambiar el administrador del grupo."
+                "change_owner": "No se pudo cambiar el administrador del grupo.",
+                "start_date_invalid": "La fecha de inicio del grupo no puede estar en el futuro. Comprueba la fecha y la hora de tu dispositivo."
+            },
+            "start_date_not_saved": {
+                "header": "Fecha de inicio no guardada",
+                "message": "El grupo se ha creado, pero no se pudo guardar la fecha de inicio elegida. El grupo empieza hoy."
+            },
+            "start_date_differs": {
+                "header": "Otra fecha de inicio",
+                "message": "El grupo se ha creado, pero empieza el {{date}}."
             }
         },
         "category": {

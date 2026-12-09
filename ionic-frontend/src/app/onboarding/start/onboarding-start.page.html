@@ -65,7 +65,7 @@
         </div>
 
         <ion-button expand="block" shape="round" class="btn-create" (click)="onSubmit()"
-                    [disabled]="saving() || form.invalid">
+                    [disabled]="saving() || name.invalid">
           <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
           {{ 'onboarding.start.submit' | translate }}
         </ion-button>

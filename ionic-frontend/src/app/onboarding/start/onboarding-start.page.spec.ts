@@ -137,7 +137,8 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     expect(page.selected()).toBe('household');
     expect(el().querySelector('.use-case-card.selected .use-case-title')!.textContent!.trim())
       .toBe('onboarding.start.use_cases.household.title');
-    expect(page.form.getRawValue()).toEqual({ name: suggestion('household'), currencyCode: 'EUR' });
+    expect(page.form.getRawValue())
+      .toEqual({ name: suggestion('household'), currencyCode: 'EUR', startMode: 'today', startDate: null });
   });
 
   it('Auswahl einer anderen Karte setzt deren Vorschlag als Namen', () => {
@@ -181,6 +182,34 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
 
     expect(groupService.addGroup).not.toHaveBeenCalled();
     expect(el().querySelector('.error-name')!.textContent!.trim()).toBe('groups.form_sheet.name_required');
+  });
+
+  // DIV-133 (Codex-Review 3, F-001): Datumsfehler sperren den Button nicht – nur so erreicht ein Tipp die Revalidierung
+  it('Gruppenbeginn: Zukunftsdatum blockiert beim Tippen; nach UTC-Mitternacht legt derselbe Button ohne Eingabe an', async () => {
+    await ionicReady(el());
+    jasmine.clock().install();
+    try {
+      jasmine.clock().mockDate(new Date('2026-12-20T23:00:00Z'));
+      page.form.patchValue({ startMode: 'custom', startDate: '2026-12-21' });
+      fixture.detectChanges();
+
+      createButton().click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(page.form.errors).toEqual({ startDateFuture: true });
+      expect(page.submitted()).toBeTrue();
+      expect(groupService.addGroup).not.toHaveBeenCalled();
+      expect(createButton().disabled).toBeFalse();
+
+      jasmine.clock().mockDate(new Date('2026-12-21T00:30:00Z'));
+      createButton().click();
+      await fixture.whenStable();
+
+      expect(groupService.addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ startDate: '2026-12-21' }));
+    } finally {
+      jasmine.clock().uninstall();
+    }
   });
 
   it('zu langer Name (> 200 Zeichen): Button deaktiviert, kein Request', async () => {
@@ -270,7 +299,7 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
     await page.onSubmit();
 
     expect(groupService.leaveNoGroupsState).not.toHaveBeenCalled();
-    expect(page.form.getRawValue()).toEqual({ name: 'Unsere Reise', currencyCode: 'USD' });
+    expect(page.form.getRawValue()).toEqual({ name: 'Unsere Reise', currencyCode: 'USD', startMode: 'today', startDate: null });
     expect(page.form.enabled).toBeTrue();
     expect(page.saving()).toBeFalse();
     expect(groupService.getGroupsForSideNav).toHaveBeenCalledOnceWith(jasmine.objectContaining({ silent: true }));

@@ -87,7 +87,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     it('zeigt Titel „Gruppe hinzufügen“, leeres Feld und „Erstellen“', () => {
       expect(el().querySelector('h2')!.textContent!.trim()).toBe('groups.form_sheet.title_create');
       expect(el().querySelector('.sheet-subtitle')).toBeNull();
-      expect(component.form.getRawValue()).toEqual({ name: '', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: '', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(button('btn-save').textContent!.trim()).toBe('groups.form_sheet.btn_create');
     });
 
@@ -147,7 +147,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
       await component.save();
 
       expect(modalCtrl.dismiss).not.toHaveBeenCalled();
-      expect(component.form.getRawValue()).toEqual({ name: 'Verein', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: 'Verein', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(component.form.enabled).toBeTrue();
       expect(saving()).toBeFalse();
     });
@@ -182,7 +182,7 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
     it('zeigt Titel, aktuellen Namen als Untertitel, vorbelegtes Feld und „Speichern“', () => {
       expect(el().querySelector('h2')!.textContent!.trim()).toBe('groups.form_sheet.title_edit');
       expect(el().querySelector('.sheet-subtitle')!.textContent!.trim()).toBe('WG');
-      expect(component.form.getRawValue()).toEqual({ name: 'WG', currencyCode: 'EUR' });
+      expect(component.form.getRawValue()).toEqual({ name: 'WG', currencyCode: 'EUR', startMode: 'today', startDate: null });
       expect(button('btn-save').textContent!.trim()).toBe('groups.form_sheet.btn_save');
     });
 
@@ -515,6 +515,44 @@ describe('GroupFormSheetComponent (DIV-80)', () => {
           if (frame) frame.style.height = frameHeight;
         }
       });
+    });
+  });
+
+  // DIV-133: Gruppenbeginn – Logik (Revalidierung beim Speichern, Moduswechsel); das Datumsfeld folgt in Phase 3
+  describe('Gruppenbeginn (DIV-133)', () => {
+    beforeEach(() => {
+      jasmine.clock().install();
+      create('create');
+      component.form.patchValue({ name: 'WG' });
+    });
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('UTC-Mitternacht: Speichern ohne neue Eingabe prüft gegen den aktuellen UTC-Tag', async () => {
+      jasmine.clock().mockDate(new Date('2026-12-20T23:00:00Z'));
+      component.form.patchValue({ startMode: 'custom', startDate: '2026-12-21' });
+
+      await component.save();
+      expect(component.form.errors).toEqual({ startDateFuture: true });
+      expect(component.submitted()).toBeTrue();
+      expect(addGroup).not.toHaveBeenCalled();
+
+      jasmine.clock().mockDate(new Date('2026-12-21T00:30:00Z'));
+      await component.save();
+
+      expect(addGroup).toHaveBeenCalledOnceWith(jasmine.objectContaining({ name: 'WG', startDate: '2026-12-21' }));
+    });
+
+    it('Moduswechsel auf „Ab heute“ nach ungültigem Datum: speichert ohne startDate', async () => {
+      jasmine.clock().mockDate(new Date('2026-12-20T12:00:00Z'));
+      component.form.patchValue({ startMode: 'custom', startDate: '2026-12-25' });
+      await component.save();
+      expect(addGroup).not.toHaveBeenCalled();
+
+      component.form.controls.startMode.setValue('today');
+      await component.save();
+
+      expect(addGroup).toHaveBeenCalledTimes(1);
+      expect('startDate' in addGroup.calls.mostRecent().args[0]).toBeFalse();
     });
   });
 });

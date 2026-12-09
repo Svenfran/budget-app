@@ -2,6 +2,7 @@ import { HttpTestingController, TestRequest } from '@angular/common/http/testing
 import { effect } from '@angular/core';
 import { fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from 'src/app/auth/auth.service';
 import { User } from 'src/app/auth/user';
@@ -514,6 +515,103 @@ describe('GroupService', () => {
       http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
 
       expect(await result).toBe('error');
+    });
+
+    // DIV-133: Gruppenbeginn beim Anlegen
+    describe('Gruppenbeginn (DIV-133)', () => {
+      const requested = { ...aGroup({ id: undefined, name: 'WG' }), startDate: '2026-12-01' };
+      const startAlert = (kind: string) =>
+        [`alerts.group.${kind}.header`, `alerts.group.${kind}.message`] as const;
+
+      it('ohne Auswahl: Request-Body ohne startDate; mit Auswahl: mit startDate', async () => {
+        const ohne = service.addGroup(aGroup({ id: undefined, name: 'WG' }));
+        const req1 = http.expectOne(`${api}/add`);
+        expect('startDate' in req1.request.body).toBeFalse();
+        req1.flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-20' }));
+        expect(await ohne).toBe('ok');
+
+        const mit = service.addGroup(requested);
+        const req2 = http.expectOne(`${api}/add`);
+        expect(req2.request.body.startDate).toBe('2026-12-01');
+        req2.flush(aGroup({ id: 5, name: 'WG', startDate: '2026-12-01' }));
+        expect(await mit).toBe('ok');
+
+        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      });
+
+      it('400 GROUP_START_DATE_INVALID: eigener Hinweis, State unverändert, error (AC5)', async () => {
+        const { wg, sideNav, overview } = givenGroups();
+        service.activeGroup.set(wg);
+
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(
+          { code: 'GROUP_START_DATE_INVALID', message: 'Group start date must not be in the future' },
+          { status: 400, statusText: 'Bad Request' });
+
+        expect(await result).toBe('error');
+        expect(service.groupsSideNav()).toEqual(sideNav);
+        expect(service.groupOverviewList()).toEqual(overview);
+        expect(service.activeGroup()).toBe(wg);
+        expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.start_date_invalid');
+      });
+
+      [
+        { fall: '400 ohne Code', body: { message: 'egal' }, status: 400 },
+        { fall: '400 mit Text-Body (älteres Backend)', body: 'Group start date must not be in the future', status: 400 },
+        { fall: '400 mit null', body: null, status: 400 },
+      ].forEach(({ fall, body, status }) => {
+        it(`${fall}: generischer Hinweis`, async () => {
+          const result = service.addGroup(requested);
+          http.expectOne(`${api}/add`).flush(body, { status, statusText: 'Bad Request' });
+
+          expect(await result).toBe('error');
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.add_group');
+        });
+      });
+
+      it('Netzwerkfehler (ProgressEvent): generischer Hinweis', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).error(new ProgressEvent('error'));
+
+        expect(await result).toBe('error');
+        expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.add_group');
+      });
+
+      it('Beginn fehlt in der Antwort: Gruppe bleibt (ok), Alert „nicht gespeichert“, genau ein Request (AC6)', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', currencyCode: 'EUR' }));
+
+        expect(await result).toBe('ok');
+        expect(service.groupsSideNav().map(g => g.id)).toEqual([4]);
+        expect(service.groupOverviewList().map(g => g.id)).toEqual([4]);
+        expect(service.activeGroup().id).toBe(4);
+        expect('startDate' in service.activeGroup()).toBeFalse();
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(...startAlert('start_date_not_saved'));
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        // afterEach http.verify(): kein zweiter Request, kein DELETE
+      });
+
+      it('Beginn weicht ab: Gruppe mit dem gespeicherten Beginn übernommen, Alert mit Datum', async () => {
+        const instant = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-20' }));
+
+        expect(await result).toBe('ok');
+        expect(service.activeGroup().startDate).toBe('2026-12-20');
+        expect(service.groupOverviewList()[0].startDate).toBe('2026-12-20');
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(...startAlert('start_date_differs'));
+        expect(instant).toHaveBeenCalledWith('alerts.group.start_date_differs.message', { date: '20.12.2026' });
+        expect(instant).not.toHaveBeenCalledWith('alerts.group.start_date_not_saved.message');
+      });
+
+      it('Beginn wie gewünscht: kein Alert', async () => {
+        const result = service.addGroup(requested);
+        http.expectOne(`${api}/add`).flush(aGroup({ id: 4, name: 'WG', startDate: '2026-12-01' }));
+
+        expect(await result).toBe('ok');
+        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      });
     });
   });
 

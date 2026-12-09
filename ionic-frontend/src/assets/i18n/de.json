@@ -219,7 +219,16 @@
                 "update_group": "Die Gruppe konnte nicht gespeichert werden.",
                 "delete_group": "Die Gruppe konnte nicht gelöscht werden.",
                 "remove_member": "Das Mitglied konnte nicht entfernt werden.",
-                "change_owner": "Der Gruppenadmin konnte nicht geändert werden."
+                "change_owner": "Der Gruppenadmin konnte nicht geändert werden.",
+                "start_date_invalid": "Der Gruppenbeginn darf nicht in der Zukunft liegen. Bitte prüfe Datum und Uhrzeit deines Geräts."
+            },
+            "start_date_not_saved": {
+                "header": "Gruppenbeginn nicht gespeichert",
+                "message": "Die Gruppe wurde angelegt, der gewählte Beginn konnte jedoch nicht gespeichert werden. Die Gruppe beginnt heute."
+            },
+            "start_date_differs": {
+                "header": "Anderer Gruppenbeginn",
+                "message": "Die Gruppe wurde angelegt, beginnt aber am {{date}}."
             }
         },
         "category": {

@@ -102,6 +102,8 @@ export class GroupFormSheetComponent implements OnInit {
 
   async save() {
     if (this.closed || this.saving() || this.busy) return;
+    // Gruppenbeginn gegen den UTC-Tag *jetzt* prüfen (DIV-133): die Uhr allein löst keine Validierung aus
+    this.form.updateValueAndValidity();
     if (this.form.invalid) {
       this.submitted.set(true);
       return;

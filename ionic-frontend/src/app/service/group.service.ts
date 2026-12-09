@@ -21,6 +21,8 @@ import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
 import { groupIcon } from '../components/group-select-sheet/group-select-items';
+import { startDateEcho } from '../groupoverview/group-form-sheet/group-form';
+import { formatDisplayDate } from '../domains/cartlist/iso-day';
 
 @Injectable({
   providedIn: 'root'
@@ -464,6 +466,10 @@ export class GroupService {
    * Promise weist nie zurück (DIV-80): `'ok'`, `'error'` (mit Hinweis) oder `'stale'`, wenn die Antwort erst nach einem
    * Logout bzw. Nutzerwechsel eintrifft – dann ändert sie weder State noch Storage und zeigt keinen Hinweis (DIV-112).
    * Navigiert selbst nicht; das übernimmt der Aufrufer (Bottom Sheet, Ersteinrichtung).
+   *
+   * Gruppenbeginn (DIV-133): ein ungültiges `startDate` (400 `GROUP_START_DATE_INVALID`) meldet einen eigenen Hinweis.
+   * Fehlt der gewünschte Beginn in der Antwort oder weicht er ab, bleibt die angelegte Gruppe bestehen (Ergebnis `'ok'`,
+   * kein zweiter Request); ein Alert sagt, welcher Beginn tatsächlich gilt.
    */
   addGroup(group: Group): Promise<AddGroupResult> {
     const isCurrent = this.sessionGuard();
@@ -500,6 +506,7 @@ export class GroupService {
             hasBookings: false
           }
           this.groupOverviewList.update(groups => [...groups, newGroupOverview]);
+          this.reportStartDateEcho(group.startDate, result);
           resolve('ok');
         },
         error: (err) => {
@@ -508,7 +515,9 @@ export class GroupService {
             return;
           }
           console.error("Error adding group:", err);
-          this.showErrorToast("alerts.group.error.add_group");
+          this.showErrorToast(apiErrorCode(err) === API_ERROR_CODES.GROUP_START_DATE_INVALID
+            ? "alerts.group.error.start_date_invalid"
+            : "alerts.group.error.add_group");
           resolve('error');
         }
       }));
@@ -754,6 +763,20 @@ export class GroupService {
           resolve(false);
         }
       }));
+  }
+
+  /** Hinweis, wenn die Anlage den gewünschten Gruppenbeginn nicht übernommen hat (DIV-133, `startDateEcho`). */
+  private reportStartDateEcho(requested: string | undefined, response: Group): void {
+    const echo = startDateEcho(requested, response);
+    if (echo === 'missing') {
+      this.alertService.showErrorAlert(
+        this.translate.instant("alerts.group.start_date_not_saved.header"),
+        this.translate.instant("alerts.group.start_date_not_saved.message"));
+    } else if (echo === 'differs') {
+      this.alertService.showErrorAlert(
+        this.translate.instant("alerts.group.start_date_differs.header"),
+        this.translate.instant("alerts.group.start_date_differs.message", { date: formatDisplayDate(response.startDate!) }));
+    }
   }
 
   private showErrorToast(key: string): void {
