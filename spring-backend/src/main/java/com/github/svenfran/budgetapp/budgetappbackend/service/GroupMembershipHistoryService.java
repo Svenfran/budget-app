@@ -35,16 +35,21 @@ public class GroupMembershipHistoryService {
         this.clock = clock;
     }
 
-    // Eine neue Gruppe wird erstellt
+    // Gruppenmitglied wird zum Ersteller (Beginn jetzt)
     public void startGroupMembershipForOwner(User user, Group group) {
-        var groupMembership = createGroupMembership(user, group);
+        startGroupMembershipForOwner(user, group, Date.from(clock.instant()));
+    }
+
+    // Eine neue Gruppe wird erstellt: Der Beginn kommt vom Aufrufer, der daraus auch den Gruppenbeginn ableitet (DIV-132)
+    public void startGroupMembershipForOwner(User user, Group group, Date membershipStart) {
+        var groupMembership = createGroupMembership(user, group, membershipStart);
         groupMembership.setType(TypeEnum.OWNER);
         groupMembershipHistoryRepository.save(groupMembership);
     }
 
     // Ein neuer Nutzer wird hinzugefügt
     public void startGroupMembershipForMember(User user, Group group) {
-        var groupMembership = createGroupMembership(user, group);
+        var groupMembership = createGroupMembership(user, group, Date.from(clock.instant()));
         groupMembership.setType(TypeEnum.MEMBER);
         groupMembershipHistoryRepository.save(groupMembership);
     }
@@ -73,16 +78,20 @@ public class GroupMembershipHistoryService {
     public void finishGroupMembership(User user, Group group) {
         var groupMembership = getGroupMembershipByUserIdAndGroupIdAndMembershipEndIsNull(user, group);
         groupMembership.setMembershipEnd(Date.from(clock.instant()));
-        groupMembershipHistoryRepository.save(groupMembership);
+        // Ende der alten Zeile muss vor dem INSERT der neuen offenen Zeile in der DB sein (uq_group_membership_history_open,
+        // IDENTITY-Insert sofort, DIV-131 Prüfung 13): sonst scheitert z. B. der Owner-Wechsel am Unique-Index
+        groupMembershipHistoryRepository.saveAndFlush(groupMembership);
     }
 
     private GroupMembershipHistory getGroupMembershipByUserIdAndGroupIdAndMembershipEndIsNull(User user, Group group) {
         return groupMembershipHistoryRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(user.getId(), group.getId());
     }
 
-    private GroupMembershipHistory createGroupMembership(User user, Group group) {
+    // createdAt ist der technische Zeitpunkt der Zeile (DIV-132) und liest die Uhr deshalb selbst
+    private GroupMembershipHistory createGroupMembership(User user, Group group, Date membershipStart) {
         var groupMembership = new GroupMembershipHistory();
-        groupMembership.setMembershipStart(Date.from(clock.instant()));
+        groupMembership.setMembershipStart(membershipStart);
+        groupMembership.setCreatedAt(Date.from(clock.instant()));
         groupMembership.setMembershipEnd(null);
         groupMembership.setUserId(user.getId());
         groupMembership.setGroupId(group.getId());

@@ -1,12 +1,17 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CartDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CategoryDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SpendingsOverviewUserDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.DatePurchasedNotWithinMembershipPeriodException
 import com.github.svenfran.budgetapp.budgetappbackend.helper.CostShareCalculator
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.CategoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
@@ -32,6 +37,8 @@ import static java.time.LocalDate.of
  * - Summen von Salden werden in Cent verglichen (diffSummeInCent), nicht als Double-Addition.
  * - Bedingungen enthalten nur IDs, keine Entities: Spock rendert bei einem Fehlschlag jeden Teilausdruck, und
  *   IDs statt Entities halten die Fehlermeldung lesbar.
+ * - DIV-132 T30/T31: Pflichtszenario mit Gruppenbeginn über den Produktivpfad (GroupService/CartService); die
+ *   API-Sicht derselben Fälle steht in GroupStartDateScenarioApiSpec.
  */
 class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
 
@@ -44,6 +51,8 @@ class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
     @Autowired UserRepository userRepository
     @Autowired SettlementService settlementService
     @Autowired GroupService groupService
+    @Autowired CartService cartService
+    @Autowired CategoryRepository categoryRepository
 
     def "Austritt und Eintritt über den Jahreswechsel: Jahre 2024 und 2025 sowie Gesamtübersicht"() {
         given: "Anna (Owner) seit 01.01.2024, Ben 01.01.–31.12.2024, Cleo ab 01.01.2025 10 Uhr (Beitritt mit Uhrzeit)"
@@ -714,6 +723,76 @@ class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
 
         then:
         werte(februar) == [(annaId): [0d, 0d], (benId): [0d, 0d]]
+    }
+
+    def "DIV-132 T30/T31 (#fall): Gruppe mit Beginn #start über addGroup, Ausgaben ab Beginn, Vortag abgelehnt, alles beim Owner"() {
+        given: "heute 20.12.2026; Anna legt die Gruppe mit Beginn #start an und erfasst am #tag1 30 und am #tag2 20"
+        def anna = fixtures.user(name: 'Anna')
+        def annaId = anna.id
+        testClock.today = of(2026, 12, 20)
+        loginAs(anna)
+        def groupId = groupService.addGroup(new GroupDto(name: 'WG', startDate: start)).id
+        def kategorieId = categoryRepository.findAllByGroup_IdOrderByName(groupId).find { !it.settlement }.id
+        cartService.addCart(einkauf(groupId, kategorieId, 30d, tag1))
+        def zweiteId = cartService.addCart(einkauf(groupId, kategorieId, 20d, tag2)).id
+        flushAndClear()
+        loginAs(userRepository.findById(annaId).get())
+        LOG.info('Szenario: Gruppe {} (startDate {}), Anna {} (Owner, einziges Mitglied); Einkäufe {} 30, {} 20 (Cart {}); ' +
+                'Vortag {}; heute {}', groupId, start, annaId, tag1, tag2, zweiteId, vortag, testClock.today)
+
+        when: "Anlegen am Vortag"
+        LOG.info('cartService.addCart(datePurchased {}), erwartet DatePurchasedNotWithinMembershipPeriodException', vortag)
+        cartService.addCart(einkauf(groupId, kategorieId, 10d, vortag))
+
+        then:
+        def anlegen = thrown(DatePurchasedNotWithinMembershipPeriodException)
+        anlegen.userId == annaId
+
+        when: "Verschieben der zweiten Ausgabe auf den Vortag"
+        def verschoben = einkauf(groupId, kategorieId, 20d, vortag)
+        verschoben.id = zweiteId
+        LOG.info('cartService.updateCart(Cart {}: datePurchased {}), erwartet DatePurchasedNotWithinMembershipPeriodException',
+                zweiteId, vortag)
+        cartService.updateCart(verschoben)
+
+        then:
+        def verschieben = thrown(DatePurchasedNotWithinMembershipPeriodException)
+        verschieben.userId == annaId
+
+        when: "Übersichten lesen"
+        flushAndClear()
+        def zweiteTag = DateUtils.toLocalDate(cartRepository.findById(zweiteId).get().datePurchased)
+        def gesamt = spendingsOverviewService.getSpendingsForGroupAndAllYears(groupId)
+        def jahr = spendingsOverviewService.getSpendingsForGroupAndYear(start.year, groupId)
+        def monat = jahr.spendingsPerMonth.find { it.month == start.monthValue }
+        LOG.info('Cart {} danach am {}', zweiteId, zweiteTag)
+        logUebersicht('spendingsOverviewService.getSpendingsForGroupAndAllYears', gesamt)
+        logUebersicht("spendingsOverviewService.getSpendingsForGroupAndYear(${start.year})", jahr)
+        LOG.info('Monate {}; Monat {}: Summe {}, [sum, diff] {}', jahr.spendingsPerMonth*.month, start.monthValue,
+                monat?.sumTotalMonth, monat == null ? null : werte(monat.spendingsMonthlyUser))
+
+        then: "die zweite Ausgabe behält ihr Datum"
+        zweiteTag == tag2
+
+        and: "Übersicht, Jahr und Monat: beide Ausgaben, nur Anna, alle Anteile bei ihr, Saldo 0"
+        gesamt.spendingsTotalYear.sumTotalYear == 50d
+        werte(gesamt.spendingsTotalYear.spendingsTotalUser) == [(annaId): [50d, 0d]]
+        jahr.spendingsTotalYear.sumTotalYear == 50d
+        werte(jahr.spendingsTotalYear.spendingsTotalUser) == [(annaId): [50d, 0d]]
+        jahr.spendingsPerMonth*.month == [start.monthValue]
+        monat.sumTotalMonth == 50d
+        werte(monat.spendingsMonthlyUser) == [(annaId): [50d, 0d]]
+
+        where:
+        fall                   | start            | tag1             | tag2              | vortag
+        'Pflichtszenario'      | of(2026, 12, 1)  | of(2026, 12, 1)  | of(2026, 12, 10)  | of(2026, 11, 30)
+        'mehrere Jahre zurück' | of(2019, 1, 1)   | of(2019, 1, 1)   | of(2019, 1, 10)   | of(2018, 12, 31)
+    }
+
+    /** Einkauf, wie ihn die App über CartService anlegt (ohne Wiederholung). */
+    private static CartDto einkauf(Long groupId, Long kategorieId, Double betrag, LocalDate tag) {
+        new CartDto(title: 'Einkauf', amount: betrag, datePurchased: tag, groupId: groupId,
+                categoryDto: new CategoryDto(id: kategorieId))
     }
 
     /** Entfernt ein Mitglied über GroupService wie die App; das Austrittsdatum kommt aus testClock. */

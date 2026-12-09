@@ -58,22 +58,25 @@ class TestData {
     static User user(Map overrides = [:]) {
         long n = nextId()
         new User([name: "user$n", email: "user$n@divvy.test", password: 'secret',
-                  groups: [] as Set, groupList: [] as Set, carts: [] as Set] + overrides)
+                  groups: [] as Set, carts: [] as Set] + overrides)
     }
 
     static Group group(Map overrides = [:]) {
         new Group([name: "Gruppe ${nextId()}", members: [] as Set, carts: [] as Set,
-                   categories: [] as Set, shoppingLists: [] as Set] + overrides)
+                   categories: [] as Set, shoppingLists: [] as Set,
+                   startDate: REFERENCE_DATE.minusYears(1)] + overrides)
     }
 
     static Category category(Map overrides = [:]) {
         new Category([name: "Kategorie ${nextId()}"] + overrides)
     }
 
+    /** createdAt (DIV-132, technischer Zeitpunkt) ist ohne Angabe der Beginn, wie beim Backfill der Bestandszeilen. */
     static GroupMembershipHistory membership(Map overrides = [:]) {
-        new GroupMembershipHistory([type: TypeEnum.MEMBER,
-                                    membershipStart: DateUtils.toDate(REFERENCE_DATE.minusYears(1)),
-                                    membershipEnd: null] + overrides)
+        def start = overrides.containsKey('membershipStart') ? overrides.membershipStart
+                : DateUtils.toDate(REFERENCE_DATE.minusYears(1))
+        new GroupMembershipHistory([type: TypeEnum.MEMBER, membershipStart: start, membershipEnd: null,
+                                    createdAt: start ?: DateUtils.toDate(REFERENCE_DATE.minusYears(1))] + overrides)
     }
 
     static Cart cart(Map overrides = [:]) {

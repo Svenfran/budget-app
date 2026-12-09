@@ -42,7 +42,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 41
+        gemappt.size() == 42
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -80,6 +80,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         SettlementCategoryNotAllowedException            || SETTLEMENT_CATEGORY_NOT_ALLOWED
         UnsupportedCurrencyException                     || UNSUPPORTED_CURRENCY
         InvalidAmountException                           || INVALID_AMOUNT
+        InvalidGroupStartDateException                   || GROUP_START_DATE_INVALID
         InvalidPasswordException                         || INVALID_PASSWORD
         InvalidPasswordResetCodeException                || PASSWORD_RESET_CODE_INVALID
         NotOwnerOfGroupException                         || NOT_GROUP_OWNER

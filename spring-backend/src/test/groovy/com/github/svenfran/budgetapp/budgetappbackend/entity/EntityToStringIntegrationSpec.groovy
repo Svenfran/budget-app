@@ -63,9 +63,7 @@ class EntityToStringIntegrationSpec extends IntegrationSpec {
              'Group.shoppingLists': Hibernate.isInitialized(loadedGroup.shoppingLists),
              'Group.categories'  : Hibernate.isInitialized(loadedGroup.categories),
              'Group.members'     : Hibernate.isInitialized(loadedGroup.members),
-             'Group.memberList'  : Hibernate.isInitialized(loadedGroup.memberList),
              'User.groups'       : Hibernate.isInitialized(loadedUser.groups),
-             'User.groupList'    : Hibernate.isInitialized(loadedUser.groupList),
              'User.carts'        : Hibernate.isInitialized(loadedUser.carts)]
         }
         def before = lazyState()

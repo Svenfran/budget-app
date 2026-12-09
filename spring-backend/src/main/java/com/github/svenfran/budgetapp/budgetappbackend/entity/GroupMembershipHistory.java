@@ -32,6 +32,11 @@ public class GroupMembershipHistory implements Serializable {
     @Column(name = "group_id", nullable = false)
     private Long groupId;
 
+    // Technischer Erstellzeitpunkt der Zeile (DIV-132), unabhängig vom fachlichen membershipStart; nie geändert.
+    // Bestandszeilen per Backfill aus membership_start (nur Näherung).
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Date createdAt;
+
     public GroupMembershipHistory(Long id, Date membershipStart, Date membershipEnd, TypeEnum type, Long userId, Long groupId) {
         this.id = id;
         this.membershipStart = membershipStart;
@@ -90,5 +95,13 @@ public class GroupMembershipHistory implements Serializable {
 
     public void setGroupId(Long groupId) {
         this.groupId = groupId;
+    }
+
+    public Date getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(Date createdAt) {
+        this.createdAt = createdAt;
     }
 }

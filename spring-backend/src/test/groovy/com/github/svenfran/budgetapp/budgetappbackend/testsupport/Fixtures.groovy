@@ -36,24 +36,28 @@ class Fixtures {
 
     /**
      * Gruppe mit Owner, Mitgliedern, Mitgliedschaftshistorie und einer Kategorie. Named args: owner, members,
-     * memberSince (LocalDate), memberUntil (LocalDate, Ende aller Mitgliedschaften; ohne Angabe offen).
+     * memberSince (LocalDate), memberUntil (LocalDate, Ende aller Mitgliedschaften; ohne Angabe offen), startDate
+     * (LocalDate, Gruppenbeginn DIV-132; ohne Angabe memberSince, damit kein Mitgliedschaftsbeginn davor liegt).
+     * Der Owner darf zugleich in members stehen (Altdaten); er bekommt dann nur die OWNER-Historienzeile.
      */
     GroupScenario group(Map args = [:]) {
         User owner = args.owner ?: user()
         List<User> members = args.members ?: []
         LocalDate since = args.memberSince ?: TestData.REFERENCE_DATE.minusYears(1)
         Date until = args.memberUntil ? DateUtils.toDate(args.memberUntil as LocalDate) : null
+        LocalDate startDate = args.startDate ?: since
 
-        def group = groupRepository.save(TestData.group(owner: owner))
-        // Erst die Mitglieder verknüpfen und speichern, danach die Historie schreiben: User.groupList ist eine
-        // besitzende @ManyToMany auf group_membership_history; ein späteres Speichern der Nutzer mit leerer
-        // groupList könnte die Historienzeilen sonst wieder löschen.
+        def group = groupRepository.save(TestData.group(owner: owner, startDate: startDate))
+        // Erst die Mitglieder verknüpfen und speichern, danach die Historie schreiben. Die Reihenfolge stammt aus der
+        // Zeit, als User die Historie zusätzlich als @ManyToMany abbildete (mit DIV-132 entfernt); sie darf bleiben.
         members.each { group.addMember(it) }
         userRepository.saveAll(members)
 
         membershipRepository.save(TestData.membership(userId: owner.id, groupId: group.id, type: TypeEnum.OWNER,
                 membershipStart: DateUtils.toDate(since), membershipEnd: until))
-        members.each { member ->
+        // Steht der Owner zugleich in members (Altdaten), hat er nur seine OWNER-Zeile: höchstens eine offene Zeile je
+        // (Gruppe, Nutzer), uq_group_membership_history_open (DIV-132)
+        members.findAll { it.id != owner.id }.each { member ->
             membershipRepository.save(TestData.membership(userId: member.id, groupId: group.id,
                     membershipStart: DateUtils.toDate(since), membershipEnd: until))
         }
@@ -63,8 +67,7 @@ class Fixtures {
 
     /**
      * Zusätzliche Mitgliedschaft eines Nutzers (nur Historie; group.members bleibt unverändert). Named args: Felder von
-     * GroupMembershipHistory, z. B. membershipStart/membershipEnd als Date (DateUtils.toDate). Den Nutzer danach nicht
-     * erneut speichern: User.groupList bildet dieselbe Tabelle ab (siehe group()).
+     * GroupMembershipHistory, z. B. membershipStart/membershipEnd als Date (DateUtils.toDate).
      */
     GroupMembershipHistory membership(Map overrides = [:], GroupScenario scenario, User user) {
         membershipRepository.save(TestData.membership([userId: user.id, groupId: scenario.group.id] + overrides))

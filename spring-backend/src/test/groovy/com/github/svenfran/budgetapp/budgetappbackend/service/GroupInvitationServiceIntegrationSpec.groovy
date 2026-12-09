@@ -365,32 +365,38 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
 
     // ----- Beitritt (Phase 5) -----
 
-    def "Beitritt: Mitglied mit offener MEMBER-Historie ab heute, add-group-member an die Gruppe, Antwort ist die Gruppe"() {
+    def "Beitritt: Mitglied mit offener MEMBER-Historie ab heute (created_at = jetzt), add-group-member an die Gruppe, Antwort ist die Gruppe mit startDate"() {
         given:
         def ben = fixtures.user()
         def cleo = fixtures.user()
-        def wg = fixtures.group(members: [ben])
+        def wg = fixtures.group(members: [ben], startDate: TestData.REFERENCE_DATE.minusYears(2))
         def groupId = wg.group.id
         def code = einladung(wg)
         testClock.today = TestData.REFERENCE_DATE.plusDays(2)
+        testClock.advance(Duration.ofHours(9))
+        def jetzt = testClock.instant().toEpochMilli()
         loginAs(cleo)
-        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; Cleo {} tritt am {} bei', groupId, wg.owner.id, ben.id, cleo.id, testClock.today)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied {}; Cleo {} tritt am {} bei (Uhr {})', groupId, wg.owner.id, ben.id,
+                cleo.id, testClock.today, testClock.instant())
 
         when:
         def gruppe = groupInvitationService.join(code, cleo.id)
         flushAndClear()
         def mitglieder = groupRepository.findById(groupId).get().members*.id.sort()
         def historie = membershipRepository.findByGroupIdAndUserId(groupId, cleo.id).collect {
-            [it.type.name(), DateUtils.toLocalDate(it.membershipStart), it.membershipEnd] }
-        LOG.info('join -> Gruppe {} ({}), Mitglieder {}, Cleos Historie {}', gruppe.id, gruppe.name, mitglieder, historie)
+            [it.type.name(), DateUtils.toLocalDate(it.membershipStart), it.membershipEnd, it.createdAt.time] }
+        LOG.info('join -> Gruppe {} ({}, startDate {}), Mitglieder {}, Cleos Historie {}', gruppe.id, gruppe.name,
+                gruppe.startDate, mitglieder, historie)
 
         then:
         gruppe.id == groupId
         gruppe.userDto.id == wg.owner.id
         gruppe.currencyCode == 'EUR'
+        gruppe.startDate == TestData.REFERENCE_DATE.minusYears(2)
         mitglieder == [ben.id, cleo.id].sort()
-        historie == [['MEMBER', TestData.REFERENCE_DATE.plusDays(2), null]]
-        1 * notificationService.sendGroupMemberAddedNotification(groupId, { it.updatedMember.id == cleo.id })
+        historie == [['MEMBER', TestData.REFERENCE_DATE.plusDays(2), null, jetzt]]
+        1 * notificationService.sendGroupMemberAddedNotification(groupId, {
+            it.updatedMember.id == cleo.id && it.startDate == TestData.REFERENCE_DATE.minusYears(2) })
     }
 
     def "Wiedereintritt per Code: neue MEMBER-Historie, die alte bleibt beendet, die Einkäufe sind wieder sichtbar, fremde gelöschte bleiben gelöscht"() {

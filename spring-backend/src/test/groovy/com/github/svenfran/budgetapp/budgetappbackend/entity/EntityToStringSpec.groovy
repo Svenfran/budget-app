@@ -17,9 +17,8 @@ class EntityToStringSpec extends Specification {
     def "toString eines Nutzers mit Gruppe, in der er Owner und Mitglied ist, wirft keinen Fehler"() {
         given:
         def anna = TestData.user(id: 1L, name: 'Anna')
-        def group = TestData.group(id: 10L, name: 'WG', owner: anna, memberList: [anna] as Set)
+        def group = TestData.group(id: 10L, name: 'WG', owner: anna)
         group.addMember(anna)
-        anna.groupList.add(group)
 
         when:
         def text = anna.toString()
@@ -32,7 +31,7 @@ class EntityToStringSpec extends Specification {
         given:
         def anna = TestData.user(id: 1L, name: 'Anna')
         def ben = TestData.user(id: 2L, name: 'Ben')
-        def group = TestData.group(id: 10L, name: 'WG', owner: anna, memberList: [anna, ben] as Set)
+        def group = TestData.group(id: 10L, name: 'WG', owner: anna)
         group.addMember(anna)
         group.addMember(ben)
         def cart = TestData.cart(id: 100L, group: group, user: ben)
@@ -43,7 +42,7 @@ class EntityToStringSpec extends Specification {
         def text = group.toString()
 
         then:
-        text == "Group{id=10, name='WG', dateCreated=null, lastUpdate=null, lastUpdateShoppingList=null, listOrderRevision=0, currencyCode=EUR, ownerId=1}"
+        text == "Group{id=10, name='WG', dateCreated=null, lastUpdate=null, lastUpdateShoppingList=null, listOrderRevision=0, currencyCode=EUR, startDate=2024-06-15, ownerId=1}"
     }
 
     def "toString eines Einkaufs, der in den Einkäufen seiner Gruppe steht, wirft keinen Fehler"() {

@@ -7,6 +7,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import javax.persistence.*;
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.util.Date;
 import java.util.Set;
 
@@ -45,6 +46,11 @@ public class Group implements Serializable {
     @Column(name = "currency_code", nullable = false, updatable = false, length = 3)
     private SupportedCurrency currencyCode = SupportedCurrency.DEFAULT;
 
+    // Fachlicher Gruppenbeginn als UTC-Kalendertag (DIV-132): wird nur beim Anlegen gesetzt und danach nie geändert
+    // (updatable = false), damit kein save/merge-Pfad ihn zurück- oder umschreibt. Bestandsgruppen per Backfill.
+    @Column(name = "start_date", nullable = false, updatable = false)
+    private LocalDate startDate;
+
     @OneToMany(mappedBy = "group")
     @JsonBackReference
     private Set<Cart> carts;
@@ -65,11 +71,7 @@ public class Group implements Serializable {
     @JsonBackReference
     private Set<User> members;
 
-    @ManyToMany(mappedBy = "groups", fetch = FetchType.LAZY)
-    @JsonBackReference
-    private Set<User> memberList;
-
-    public Group(Long id, String name, Date dateCreated, Date lastUpdate, Date lastUpdateShoppingList, Set<Cart> carts, Set<ShoppingList> shoppingLists, Set<Category> categories, User owner, Set<User> members, Set<User> memberList) {
+    public Group(Long id, String name, Date dateCreated, Date lastUpdate, Date lastUpdateShoppingList, Set<Cart> carts, Set<ShoppingList> shoppingLists, Set<Category> categories, User owner, Set<User> members) {
         this.id = id;
         this.name = name;
         this.dateCreated = dateCreated;
@@ -80,7 +82,6 @@ public class Group implements Serializable {
         this.categories = categories;
         this.owner = owner;
         this.members = members;
-        this.memberList = memberList;
     }
 
     public Group() {
@@ -142,14 +143,6 @@ public class Group implements Serializable {
         this.shoppingLists = shoppingLists;
     }
 
-    public Set<User> getMemberList() {
-        return memberList;
-    }
-
-    public void setMemberList(Set<User> memberList) {
-        this.memberList = memberList;
-    }
-
     public void addMember(User member) {
         this.members.add(member);
         member.getGroups().add(this);
@@ -209,6 +202,14 @@ public class Group implements Serializable {
         this.currencyCode = currencyCode;
     }
 
+    public LocalDate getStartDate() {
+        return startDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+        this.startDate = startDate;
+    }
+
     @Override
     public String toString() {
         return "Group{" +
@@ -219,6 +220,7 @@ public class Group implements Serializable {
                 ", lastUpdateShoppingList=" + lastUpdateShoppingList +
                 ", listOrderRevision=" + listOrderRevision +
                 ", currencyCode=" + currencyCode +
+                ", startDate=" + startDate +
                 ", ownerId=" + (owner == null ? null : owner.getId()) +
                 '}';
     }

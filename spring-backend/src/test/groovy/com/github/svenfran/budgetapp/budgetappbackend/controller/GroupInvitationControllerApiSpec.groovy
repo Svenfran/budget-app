@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 
 import java.time.Duration
+import java.time.LocalDate
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -326,13 +327,14 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
     // ----- Beitritt POST /api/invitations/accept (Phase 5) -----
 
-    def "Beitritt: 200 mit der Gruppe wie in der Seitenleiste, Owner ohne E-Mail"() {
+    def "Beitritt: 200 mit der Gruppe wie in der Seitenleiste (inkl. startDate, DIV-132), Owner ohne E-Mail"() {
         given:
         def anna = fixtures.user(name: 'Montse')
         def cleo = fixtures.user()
-        def wg = fixtures.group(owner: anna)
+        def wg = fixtures.group(owner: anna, startDate: LocalDate.of(2024, 3, 1))
         def code = json(erstellen(wg.group.id, anna)).code as String
-        LOG.info('Szenario: Gruppe {}, Owner {} "Montse"; Cleo {} tritt mit dem Code in Kleinschreibung bei', wg.group.id, anna.id, cleo.id)
+        LOG.info('Szenario: Gruppe {} (Beginn 2024-03-01), Owner {} "Montse"; Cleo {} tritt mit dem Code in Kleinschreibung bei',
+                wg.group.id, anna.id, cleo.id)
 
         when:
         def response = beitreten(cleo, code.toLowerCase())
@@ -341,10 +343,11 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
         then:
         response.status == 200
-        body.keySet() == ['id', 'name', 'dateCreated', 'userDto', 'currencyCode'] as Set
+        body.keySet() == ['id', 'name', 'dateCreated', 'userDto', 'currencyCode', 'startDate'] as Set
         body.id == wg.group.id
         body.name == wg.group.name
         body.currencyCode == 'EUR'
+        body.startDate == '2024-03-01'
         body.userDto.id == anna.id
         body.userDto.userName == 'Montse'
         body.userDto.userEmail == null
