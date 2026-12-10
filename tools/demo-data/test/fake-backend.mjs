@@ -23,6 +23,19 @@ function routeOf(method, pathname) {
 
 const DEFAULT_ORDER = ['go_out', 'settlement', 'gifts', 'grocery', 'restaurant', 'home', 'misc'];
 
+/** Nächster Monatstermin zum Ankertag strikt nach today (wie RecurrenceCalculator.firstOccurrenceAfter, MONTHLY). */
+export function nextMonthly(date, today) {
+    const [y, m, d] = date.split('-').map(Number);
+    for (let k = 1; ; k++) {
+        const month = m - 1 + k;
+        const year = y + Math.floor(month / 12);
+        const mm = month % 12;
+        const last = new Date(Date.UTC(year, mm + 1, 0)).getUTCDate();
+        const candidate = `${year}-${String(mm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+        if (candidate > today) return candidate;
+    }
+}
+
 export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '2026-12-10' } = {}) {
     let nextId = 1000;
     const id = () => nextId++;
@@ -179,6 +192,56 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
                 if (group.ownerId !== user.id) return error(403, 'NOT_GROUP_OWNER');
                 state.invitations.filter(i => i.groupId === groupId).forEach(i => { i.active = false; });
                 return new Response(null, { status: 204 });
+            case 'cartAdd': {
+                // Zahler = angemeldeter Nutzer; Datum innerhalb einer Mitgliedschaft; Kategorie der Gruppe, kein Settlement
+                const cat = state.categories.find(c => c.id === body.categoryDto?.id && c.groupId === groupId);
+                if (!cat || cat.settlement) return error(400, 'CART_CATEGORY_NOT_FOUND');
+                const within = state.history.some(h => h.groupId === groupId && h.userId === user.id
+                    && h.start <= body.datePurchased && (h.end === null || body.datePurchased <= h.end));
+                if (!within) return error(403, 'DATE_NOT_WITHIN_MEMBERSHIP');
+                if (Math.round(body.amount * 100) !== Number((body.amount * 100).toFixed(6))) return error(400, 'AMOUNT_TOO_MANY_DECIMALS');
+                const cart = {
+                    id: id(), groupId, userId: user.id, title: body.title, amountCents: Math.round(body.amount * 100),
+                    date: body.datePurchased, categoryId: cat.id, recurrenceType: body.recurrenceType ?? 'NONE',
+                    hasActiveTemplate: false, templateId: null, nextExecutionDate: null
+                };
+                if (cart.recurrenceType !== 'NONE') {
+                    cart.templateId = id();
+                    cart.hasActiveTemplate = true;
+                    cart.nextExecutionDate = nextMonthly(cart.date, state.today);
+                }
+                state.carts.push(cart);
+                return json(201, cartDto(cart));
+            }
+            case 'shoppingListAdd': {
+                const list = { id: id(), groupId, name: body.name, items: [] };
+                state.lists.push(list);
+                return json(201, { id: list.id, name: list.name, groupId });
+            }
+            case 'shoppingItemsAdd': {
+                const list = state.lists.find(l => l.id === body.shoppingListId && l.groupId === groupId);
+                if (!list) return error(404, 'SHOPPING_LIST_NOT_FOUND');
+                // wie ShoppingItemService.addShoppingItems: bereits offene Namen und Duplikate werden übersprungen
+                const taken = new Set(list.items.filter(i => !i.completed).map(i => i.name.trim().toLowerCase()));
+                const added = [];
+                for (const name of body.names ?? []) {
+                    const k = name.trim().toLowerCase();
+                    if (!k || taken.has(k)) continue;
+                    taken.add(k);
+                    const item = { id: id(), name: name.trim(), completed: false };
+                    list.items.push(item);
+                    added.push({ ...item, shoppingListId: list.id, groupId });
+                }
+                return json(201, added);
+            }
+            case 'shoppingItemUpdate': {
+                const list = state.lists.find(l => l.id === body.shoppingListId && l.groupId === groupId);
+                const item = list?.items.find(i => i.id === body.id);
+                if (!item) return error(404, 'SHOPPING_ITEM_NOT_FOUND');
+                item.name = body.name;
+                item.completed = body.completed;
+                return json(201, { ...item, shoppingListId: list.id, groupId });
+            }
             case 'categoryAdd': {
                 const cat = { id: id(), name: body.name, groupId, settlement: false };
                 state.categories.push(cat);
@@ -310,6 +373,17 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
         user: key => state.users.find(u => u.key === key),
         /** Alle bisher ausgegebenen Access Tokens gelten als abgelaufen. */
         expireAccessTokens() { for (const s of state.sessions.values()) state.expiredTokens.add(s.token); },
+        /** Scheduler: erzeugt für jedes aktive Template, dessen Termin ≤ until liegt, eine Folge-Ausgabe. */
+        runScheduler(until) {
+            const generated = [];
+            for (const cart of [...state.carts].filter(c => c.hasActiveTemplate && c.nextExecutionDate <= until)) {
+                const copy = { ...cart, id: id(), date: cart.nextExecutionDate, nextExecutionDate: nextMonthly(cart.nextExecutionDate, until) };
+                cart.hasActiveTemplate = false;
+                state.carts.push(copy);
+                generated.push(copy);
+            }
+            return generated;
+        },
         nextId: id
     };
 }

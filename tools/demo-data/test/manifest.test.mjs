@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Manifest, manifestPath, journaled, ManifestError } from '../src/manifest.mjs';
+import { Manifest, manifestPath, journaled, ManifestError, RENAME_ATTEMPTS } from '../src/manifest.mjs';
 
 const tempFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'demo-data-manifest-')), 'localhost_9090.json');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -57,6 +57,25 @@ describe('Manifest und Journal', () => {
         assert.throws(() => broken.save(), /rename kaputt/);
         assert.equal(fs.readFileSync(file, 'utf8'), before);
         assert.deepEqual(fs.readdirSync(path.dirname(file)), ['localhost_9090.json']);
+    });
+
+    test('kurze Windows-Sperre beim Umbenennen (EPERM) wird mit Wiederholung überbrückt; dauerhafte nicht', () => {
+        const file = tempFile();
+        const lockedFs = failures => ({
+            ...fs,
+            renameSync(from, to) {
+                if (failures-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+                return fs.renameSync(from, to);
+            }
+        });
+        const m = Manifest.load(file, { fsImpl: lockedFs(2) });
+        m.begin({ key: 'k', op: 'create' });
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).journal.length, 1);
+
+        const stuck = Manifest.load(file, { fsImpl: lockedFs(RENAME_ATTEMPTS) });
+        assert.throws(() => stuck.begin({ key: 'k2', op: 'create' }), /EPERM/);
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).journal.length, 1);
+        assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
     });
 
     test('discard verwirft nur offene Einträge des Schlüssels', () => {

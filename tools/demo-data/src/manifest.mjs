@@ -24,6 +24,21 @@ function emptyState() {
     return { version: MANIFEST_VERSION, language: null, users: {}, objects: {}, journal: [] };
 }
 
+/** Windows: Virenscanner/Indexer sperren die Zieldatei kurz (EPERM/EACCES/EBUSY) – kurz warten und erneut versuchen. */
+const TRANSIENT_RENAME = new Set(['EPERM', 'EACCES', 'EBUSY']);
+export const RENAME_ATTEMPTS = 10;
+function renameWithRetry(fsImpl, from, to) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            fsImpl.renameSync(from, to);
+            return;
+        } catch (e) {
+            if (!TRANSIENT_RENAME.has(e.code) || attempt >= RENAME_ATTEMPTS) throw e;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * attempt);
+        }
+    }
+}
+
 export class Manifest {
     #file;
     #fs;
@@ -56,7 +71,7 @@ export class Manifest {
         const tmp = `${this.#file}.${process.pid}.tmp`;
         this.#fs.writeFileSync(tmp, `${JSON.stringify(this.state, null, 2)}\n`);
         try {
-            this.#fs.renameSync(tmp, this.#file);
+            renameWithRetry(this.#fs, tmp, this.#file);
         } catch (e) {
             try { this.#fs.rmSync(tmp, { force: true }); } catch { /* Aufräumen ist best effort */ }
             throw e;
@@ -80,13 +95,17 @@ export class Manifest {
         return entry;
     }
 
-    /** Setzt den Eintrag auf done und übernimmt das Ergebnis (z. B. Server-Id) ins Objekt-Verzeichnis. */
-    complete(seq, { object } = {}) {
+    /**
+     * Setzt den Eintrag auf done und übernimmt das Ergebnis (z. B. Server-Id) ins Objekt-Verzeichnis; objects nimmt
+     * weitere Objekte derselben Operation auf (z. B. Template-Id einer Ausgabe, Artikel-Ids eines add-items).
+     */
+    complete(seq, { object, objects = {} } = {}) {
         const entry = this.state.journal.find(e => e.seq === seq);
         if (!entry || entry.status !== 'pending') throw new ManifestError(`Journal-Eintrag ${seq} ist nicht offen`);
         entry.status = 'done';
         entry.doneAt = this.#now().toISOString();
         if (object) this.state.objects[entry.key] = { ...this.state.objects[entry.key], ...object };
+        for (const [key, value] of Object.entries(objects)) this.state.objects[key] = { ...this.state.objects[key], ...value };
         this.save();
         return entry;
     }

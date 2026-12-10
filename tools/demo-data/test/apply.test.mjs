@@ -27,13 +27,13 @@ function assertFinalState(world) {
     }
 }
 
-describe('apply Phase 3 (Gruppen, Mitgliedschaften, Kategorien)', () => {
+describe('apply: Gruppen, Mitgliedschaften, Kategorien; Wiederaufnahme über alle Schreibzugriffe', () => {
     test('Erstlauf legt an und prüft; private Gruppe bleibt unverändert; kein GET …/invitation', async () => {
         const world = newWorld();
         const before = JSON.stringify({ g: world.privateGroup, c: world.fake.state.categories });
         const { code, out } = await world.apply();
         assert.equal(code, EXIT.OK, out);
-        assert.match(out, /Prüfung ok/);
+        assert.match(out, /verify ok \(de\)/);
         assertFinalState(world);
         assert.equal(JSON.stringify({ g: world.privateGroup, c: world.fake.state.categories.filter(c => c.groupId === world.privateGroup.id) }),
             JSON.stringify({ g: JSON.parse(before).g, c: JSON.parse(before).c }));

@@ -28,7 +28,7 @@ export class Writer {
      * Schreiboperation: offenen Eintrag desselben Schlüssels weiterverwenden, sonst pending schreiben; dann request(),
      * check(Antwort) (wirft bei Abweichung, der Eintrag bleibt pending) und done mit toObject(Antwort).
      */
-    async run({ key, op, group = null, target = {}, describe }, request, toObject = () => undefined) {
+    async run({ key, op, group = null, target = {}, describe }, request, toObject = () => undefined, toObjects = () => ({})) {
         if (this.dryRun) {
             this.planned.push(describe);
             this.log.info(`[dry-run] ${describe}`);
@@ -38,12 +38,12 @@ export class Writer {
         this.log.info(describe);
         this.writes++;
         const response = await request();
-        this.manifest.complete(entry.seq, { object: toObject(response) });
+        this.manifest.complete(entry.seq, { object: toObject(response), objects: toObjects(response) });
         return response;
     }
 
     /** Zielzustand ist bereits erreicht: offenen Eintrag ohne Request auf done setzen bzw. Objekt übernehmen. */
-    settle({ key, op, group = null, target = {}, describe }, object) {
+    settle({ key, op, group = null, target = {}, describe }, object, objects = {}) {
         if (this.dryRun) {
             this.planned.push(describe);
             this.log.info(`[dry-run] ${describe}`);
@@ -51,6 +51,6 @@ export class Writer {
         }
         const entry = this.pendingFor(key) ?? this.manifest.begin({ key, op, group, target });
         this.log.info(describe);
-        this.manifest.complete(entry.seq, { object });
+        this.manifest.complete(entry.seq, { object, objects });
     }
 }
