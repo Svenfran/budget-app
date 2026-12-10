@@ -1,0 +1,3 @@
+# Manifest/Journal je Ziel (Server-Ids, keine Secrets) und lokale Zugangsdaten
+.state/
+.env.local

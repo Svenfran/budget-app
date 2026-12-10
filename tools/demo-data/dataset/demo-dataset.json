@@ -1,0 +1,816 @@
+{
+  "version": 1,
+  "referenceDate": "2026-12-10",
+  "users": {
+    "ben": {
+      "displayName": "Ben"
+    },
+    "anna": {
+      "displayName": "Anna"
+    },
+    "clara": {
+      "displayName": "Clara"
+    }
+  },
+  "defaultCategories": {
+    "_comment": "Standardkategorien, die das Backend beim Anlegen einer Gruppe in der Request-Sprache erzeugt (GroupService.createDefaultCategories, messages*.properties categories.default.*). Ein Test gleicht die Texte mit den properties ab.",
+    "go_out": {
+      "de": "Ausgehen",
+      "en": "Going out",
+      "es": "Salir"
+    },
+    "settlement": {
+      "de": "Ausgleichszahlung",
+      "en": "Repayment",
+      "es": "Repago"
+    },
+    "gifts": {
+      "de": "Geschenke",
+      "en": "Gifts",
+      "es": "Regalos"
+    },
+    "grocery": {
+      "de": "Lebensmittel",
+      "en": "Groceries",
+      "es": "Alimentos"
+    },
+    "restaurant": {
+      "de": "Restaurant",
+      "en": "Restaurant",
+      "es": "Restaurante"
+    },
+    "home": {
+      "de": "Wohnung",
+      "en": "Home",
+      "es": "Casa"
+    },
+    "misc": {
+      "de": "Sonstiges",
+      "en": "Miscellaneous",
+      "es": "Varios"
+    }
+  },
+  "groups": [
+    {
+      "key": "household",
+      "owner": "ben",
+      "members": [
+        "anna"
+      ],
+      "currency": "EUR",
+      "startDate": "2026-09-01",
+      "categories": [
+        {
+          "key": "housing",
+          "fromDefault": "home"
+        },
+        {
+          "key": "groceries",
+          "fromDefault": "grocery"
+        },
+        {
+          "key": "restaurant",
+          "fromDefault": "restaurant"
+        },
+        {
+          "key": "gifts",
+          "fromDefault": "gifts"
+        },
+        {
+          "key": "misc",
+          "fromDefault": "misc"
+        },
+        {
+          "key": "leisure",
+          "fromDefault": "go_out"
+        },
+        {
+          "key": "utilities"
+        },
+        {
+          "key": "drugstore"
+        },
+        {
+          "key": "mobility"
+        },
+        {
+          "key": "subscriptions"
+        },
+        {
+          "key": "settlement",
+          "fromDefault": "settlement"
+        }
+      ],
+      "deleteDefaults": [],
+      "carts": [
+        {
+          "key": "household.2026-09-01.rent",
+          "date": "2026-09-01",
+          "title": "rent",
+          "category": "housing",
+          "payer": "ben",
+          "amountCents": 95000,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-03.weekly_groceries",
+          "date": "2026-09-03",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "anna",
+          "amountCents": 8435,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-05.internet",
+          "date": "2026-09-05",
+          "title": "internet",
+          "category": "utilities",
+          "payer": "anna",
+          "amountCents": 3990,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-08.electricity",
+          "date": "2026-09-08",
+          "title": "electricity",
+          "category": "utilities",
+          "payer": "anna",
+          "amountCents": 6800,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-12.italian_restaurant",
+          "date": "2026-09-12",
+          "title": "italian_restaurant",
+          "category": "restaurant",
+          "payer": "ben",
+          "amountCents": 5840,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-15.drugstore",
+          "date": "2026-09-15",
+          "title": "drugstore",
+          "category": "drugstore",
+          "payer": "anna",
+          "amountCents": 3275,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-19.fuel",
+          "date": "2026-09-19",
+          "title": "fuel",
+          "category": "mobility",
+          "payer": "ben",
+          "amountCents": 6280,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-23.weekly_groceries",
+          "date": "2026-09-23",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "anna",
+          "amountCents": 7620,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-09-26.movie_night",
+          "date": "2026-09-26",
+          "title": "movie_night",
+          "category": "leisure",
+          "payer": "anna",
+          "amountCents": 2800,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-01.rent",
+          "date": "2026-10-01",
+          "title": "rent",
+          "category": "housing",
+          "payer": "anna",
+          "amountCents": 95000,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-03.weekly_groceries",
+          "date": "2026-10-03",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "ben",
+          "amountCents": 9245,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-05.internet",
+          "date": "2026-10-05",
+          "title": "internet",
+          "category": "utilities",
+          "payer": "ben",
+          "amountCents": 3990,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-08.electricity",
+          "date": "2026-10-08",
+          "title": "electricity",
+          "category": "utilities",
+          "payer": "ben",
+          "amountCents": 6800,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-11.brunch",
+          "date": "2026-10-11",
+          "title": "brunch",
+          "category": "restaurant",
+          "payer": "anna",
+          "amountCents": 4250,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-14.household_supplies",
+          "date": "2026-10-14",
+          "title": "household_supplies",
+          "category": "drugstore",
+          "payer": "ben",
+          "amountCents": 2480,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-18.train_tickets",
+          "date": "2026-10-18",
+          "title": "train_tickets",
+          "category": "mobility",
+          "payer": "ben",
+          "amountCents": 4800,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-22.weekly_groceries",
+          "date": "2026-10-22",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "ben",
+          "amountCents": 8165,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-25.concert",
+          "date": "2026-10-25",
+          "title": "concert",
+          "category": "leisure",
+          "payer": "anna",
+          "amountCents": 9600,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-10-28.streaming",
+          "date": "2026-10-28",
+          "title": "streaming",
+          "category": "subscriptions",
+          "payer": "ben",
+          "amountCents": 1499,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-01.rent",
+          "date": "2026-11-01",
+          "title": "rent",
+          "category": "housing",
+          "payer": "ben",
+          "amountCents": 95000,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-03.weekly_groceries",
+          "date": "2026-11-03",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "anna",
+          "amountCents": 8860,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-05.internet",
+          "date": "2026-11-05",
+          "title": "internet",
+          "category": "utilities",
+          "payer": "anna",
+          "amountCents": 3990,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-08.electricity",
+          "date": "2026-11-08",
+          "title": "electricity",
+          "category": "utilities",
+          "payer": "anna",
+          "amountCents": 6800,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-12.sushi_night",
+          "date": "2026-11-12",
+          "title": "sushi_night",
+          "category": "restaurant",
+          "payer": "anna",
+          "amountCents": 5480,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-15.drugstore",
+          "date": "2026-11-15",
+          "title": "drugstore",
+          "category": "drugstore",
+          "payer": "ben",
+          "amountCents": 3645,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-18.fuel",
+          "date": "2026-11-18",
+          "title": "fuel",
+          "category": "mobility",
+          "payer": "anna",
+          "amountCents": 6530,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-21.weekly_groceries",
+          "date": "2026-11-21",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "anna",
+          "amountCents": 10235,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-24.christmas_presents",
+          "date": "2026-11-24",
+          "title": "christmas_presents",
+          "category": "gifts",
+          "payer": "anna",
+          "amountCents": 8990,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-11-28.streaming",
+          "date": "2026-11-28",
+          "title": "streaming",
+          "category": "subscriptions",
+          "payer": "ben",
+          "amountCents": 1499,
+          "recurrence": "MONTHLY"
+        },
+        {
+          "key": "household.2026-12-01.rent",
+          "date": "2026-12-01",
+          "title": "rent",
+          "category": "housing",
+          "payer": "anna",
+          "amountCents": 95000,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-02.weekly_groceries",
+          "date": "2026-12-02",
+          "title": "weekly_groceries",
+          "category": "groceries",
+          "payer": "ben",
+          "amountCents": 9640,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-03.christmas_market",
+          "date": "2026-12-03",
+          "title": "christmas_market",
+          "category": "leisure",
+          "payer": "ben",
+          "amountCents": 3450,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-04.drugstore",
+          "date": "2026-12-04",
+          "title": "drugstore",
+          "category": "drugstore",
+          "payer": "anna",
+          "amountCents": 2895,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-05.internet",
+          "date": "2026-12-05",
+          "title": "internet",
+          "category": "utilities",
+          "payer": "ben",
+          "amountCents": 3990,
+          "recurrence": "MONTHLY"
+        },
+        {
+          "key": "household.2026-12-06.cafe_breakfast",
+          "date": "2026-12-06",
+          "title": "cafe_breakfast",
+          "category": "restaurant",
+          "payer": "ben",
+          "amountCents": 3280,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-07.christmas_presents",
+          "date": "2026-12-07",
+          "title": "christmas_presents",
+          "category": "gifts",
+          "payer": "ben",
+          "amountCents": 12490,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-08.electricity",
+          "date": "2026-12-08",
+          "title": "electricity",
+          "category": "utilities",
+          "payer": "ben",
+          "amountCents": 6800,
+          "recurrence": "MONTHLY"
+        },
+        {
+          "key": "household.2026-12-09.supermarket",
+          "date": "2026-12-09",
+          "title": "supermarket",
+          "category": "groceries",
+          "payer": "ben",
+          "amountCents": 4785,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "household.2026-12-10.fuel",
+          "date": "2026-12-10",
+          "title": "fuel",
+          "category": "mobility",
+          "payer": "ben",
+          "amountCents": 5870,
+          "recurrence": "NONE"
+        }
+      ],
+      "shoppingLists": [
+        {
+          "key": "weekly_shop",
+          "items": [
+            {
+              "key": "avocados",
+              "completed": false
+            },
+            {
+              "key": "cherry_tomatoes",
+              "completed": false
+            },
+            {
+              "key": "oat_milk",
+              "completed": false
+            },
+            {
+              "key": "pasta",
+              "completed": false
+            },
+            {
+              "key": "parmesan",
+              "completed": false
+            },
+            {
+              "key": "fresh_bread",
+              "completed": true
+            },
+            {
+              "key": "eggs",
+              "completed": true
+            },
+            {
+              "key": "bananas",
+              "completed": true
+            }
+          ]
+        },
+        {
+          "key": "drugstore",
+          "items": [
+            {
+              "key": "shampoo",
+              "completed": false
+            },
+            {
+              "key": "toothpaste",
+              "completed": false
+            },
+            {
+              "key": "detergent",
+              "completed": false
+            },
+            {
+              "key": "hand_soap",
+              "completed": false
+            }
+          ]
+        },
+        {
+          "key": "farmers_market",
+          "items": [
+            {
+              "key": "carrots",
+              "completed": false
+            },
+            {
+              "key": "apples",
+              "completed": false
+            },
+            {
+              "key": "zucchini",
+              "completed": false
+            },
+            {
+              "key": "fresh_herbs",
+              "completed": false
+            }
+          ]
+        },
+        {
+          "key": "household",
+          "items": [
+            {
+              "key": "paper_towels",
+              "completed": false
+            },
+            {
+              "key": "trash_bags",
+              "completed": false
+            },
+            {
+              "key": "dishwasher_tabs",
+              "completed": false
+            }
+          ]
+        },
+        {
+          "key": "christmas",
+          "items": [
+            {
+              "key": "wrapping_paper",
+              "completed": false
+            },
+            {
+              "key": "candles",
+              "completed": false
+            },
+            {
+              "key": "cookies",
+              "completed": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "spain",
+      "owner": "ben",
+      "members": [
+        "anna",
+        "clara"
+      ],
+      "currency": "EUR",
+      "startDate": "2026-08-01",
+      "categories": [
+        {
+          "key": "accommodation"
+        },
+        {
+          "key": "transport"
+        },
+        {
+          "key": "activities"
+        },
+        {
+          "key": "shopping"
+        },
+        {
+          "key": "groceries",
+          "fromDefault": "grocery"
+        },
+        {
+          "key": "restaurant",
+          "fromDefault": "restaurant"
+        },
+        {
+          "key": "misc",
+          "fromDefault": "misc"
+        },
+        {
+          "key": "settlement",
+          "fromDefault": "settlement"
+        }
+      ],
+      "deleteDefaults": [
+        "home",
+        "gifts",
+        "go_out"
+      ],
+      "carts": [
+        {
+          "key": "spain.2026-08-10.holiday_apartment",
+          "date": "2026-08-10",
+          "title": "holiday_apartment",
+          "category": "accommodation",
+          "payer": "ben",
+          "amountCents": 48000,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-10.rental_car",
+          "date": "2026-08-10",
+          "title": "rental_car",
+          "category": "transport",
+          "payer": "anna",
+          "amountCents": 21500,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-11.supermarket",
+          "date": "2026-08-11",
+          "title": "supermarket",
+          "category": "groceries",
+          "payer": "clara",
+          "amountCents": 6840,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-11.tapas_night",
+          "date": "2026-08-11",
+          "title": "tapas_night",
+          "category": "restaurant",
+          "payer": "ben",
+          "amountCents": 8650,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-12.breakfast",
+          "date": "2026-08-12",
+          "title": "breakfast",
+          "category": "restaurant",
+          "payer": "anna",
+          "amountCents": 3280,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-12.boat_trip",
+          "date": "2026-08-12",
+          "title": "boat_trip",
+          "category": "activities",
+          "payer": "clara",
+          "amountCents": 13500,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-13.sun_loungers",
+          "date": "2026-08-13",
+          "title": "sun_loungers",
+          "category": "activities",
+          "payer": "ben",
+          "amountCents": 3600,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-13.supermarket",
+          "date": "2026-08-13",
+          "title": "supermarket",
+          "category": "groceries",
+          "payer": "anna",
+          "amountCents": 5420,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-14.paella",
+          "date": "2026-08-14",
+          "title": "paella",
+          "category": "restaurant",
+          "payer": "clara",
+          "amountCents": 7860,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-14.souvenirs",
+          "date": "2026-08-14",
+          "title": "souvenirs",
+          "category": "shopping",
+          "payer": "clara",
+          "amountCents": 4290,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-15.fuel",
+          "date": "2026-08-15",
+          "title": "fuel",
+          "category": "transport",
+          "payer": "anna",
+          "amountCents": 4850,
+          "recurrence": "NONE"
+        },
+        {
+          "key": "spain.2026-08-15.farewell_dinner",
+          "date": "2026-08-15",
+          "title": "farewell_dinner",
+          "category": "restaurant",
+          "payer": "clara",
+          "amountCents": 9450,
+          "recurrence": "NONE"
+        }
+      ],
+      "shoppingLists": []
+    },
+    {
+      "key": "london",
+      "owner": "ben",
+      "members": [
+        "anna",
+        "clara"
+      ],
+      "currency": "GBP",
+      "startDate": "2026-11-20",
+      "categories": [
+        {
+          "key": "going_out",
+          "fromDefault": "go_out"
+        },
+        {
+          "key": "gifts",
+          "fromDefault": "gifts"
+        },
+        {
+          "key": "groceries",
+          "fromDefault": "grocery"
+        },
+        {
+          "key": "restaurant",
+          "fromDefault": "restaurant"
+        },
+        {
+          "key": "housing",
+          "fromDefault": "home"
+        },
+        {
+          "key": "misc",
+          "fromDefault": "misc"
+        },
+        {
+          "key": "settlement",
+          "fromDefault": "settlement"
+        }
+      ],
+      "deleteDefaults": [],
+      "carts": [],
+      "shoppingLists": []
+    },
+    {
+      "key": "friends",
+      "owner": "ben",
+      "members": [
+        "clara"
+      ],
+      "currency": "EUR",
+      "startDate": "2026-10-01",
+      "categories": [
+        {
+          "key": "going_out",
+          "fromDefault": "go_out"
+        },
+        {
+          "key": "gifts",
+          "fromDefault": "gifts"
+        },
+        {
+          "key": "groceries",
+          "fromDefault": "grocery"
+        },
+        {
+          "key": "restaurant",
+          "fromDefault": "restaurant"
+        },
+        {
+          "key": "housing",
+          "fromDefault": "home"
+        },
+        {
+          "key": "misc",
+          "fromDefault": "misc"
+        },
+        {
+          "key": "settlement",
+          "fromDefault": "settlement"
+        }
+      ],
+      "deleteDefaults": [],
+      "carts": [],
+      "shoppingLists": []
+    }
+  ]
+}

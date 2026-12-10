@@ -1,0 +1,15 @@
+{
+  "name": "divvy-demo-data",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reproducible multilingual demo data for Divvy product screenshots (DIV-147). Local dev backend only.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "apply": "node src/cli.mjs apply",
+    "verify": "node src/cli.mjs verify",
+    "test": "node --test \"test/**/*.test.mjs\""
+  }
+}
