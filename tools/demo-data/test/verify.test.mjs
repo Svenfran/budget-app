@@ -63,7 +63,7 @@ describe('verify gegen Fake', () => {
         const { result } = await run({
             seed: false,
             mutate: fake => fake.state.groups.push({ id: 5, name: 'Urlaub in Spanien ☀️', currencyCode: 'EUR', startDate: '2026-08-01',
-                dateCreated: '2026-12-01T00:00:00Z', ownerId: fake.user('ben').id, memberIds: new Set([fake.user('ben').id]) })
+                dateCreated: '2026-12-01T00:00:00Z', ownerId: fake.user('ben').id, memberIds: new Set() })
         });
         expectFailure(result, /Kein Manifest, aber 1 Gruppe/);
     });
@@ -141,6 +141,16 @@ describe('verify gegen Fake', () => {
             }
         });
         assert.equal(result.schedulerCarts.length, 1);
+    });
+
+    test('Owner steht nicht in members[] (wie Group.members im Backend); taucht er dort auf, ist das eine Abweichung', async () => {
+        const { result } = await run({
+            mutate: (fake, m) => {
+                const g = fake.state.groups.find(x => x.id === m.objectId('group.household'));
+                g.memberIds.add(fake.user('ben').id);
+            }
+        });
+        expectFailure(result, /Gruppe household: Mitglieder .* statt /);
     });
 
     test('Mitgliedschaft beginnt nicht am Gruppenbeginn', async () => {

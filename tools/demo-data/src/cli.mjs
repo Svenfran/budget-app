@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // CLI für die Demo-Daten (DIV-147): Argumente, Preflight ohne Netzwerkzugriff (Ziel, Datensatz, Referenzdatum,
-// Zugangsdaten), dann der Befehl. Phase 2: verify und verify --contract-only (nur lesend); apply folgt in Phase 3–5.
+// Zugangsdaten), dann der Befehl. verify/verify --contract-only nur lesend; apply ab Phase 3 (Gruppen, Mitgliedschaften,
+// Kategorien), Ausgaben/Listen folgen in Phase 4.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ import { PHASE2_READ_ENDPOINTS } from './contract.mjs';
 import { Manifest, manifestPath, STATE_DIR } from './manifest.mjs';
 import { checkDbLink, dockerPsqlExecutor } from './db-link-check.mjs';
 import { verifyDemo } from './verify.mjs';
+import { runApply } from './apply.mjs';
 
 const TOOL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_TARGET = 'http://localhost:9090';
@@ -23,7 +25,7 @@ export const COMMANDS = ['apply', 'verify'];
 /** Unterstützte Gruppenwährungen, Gegenstück zu SupportedCurrency.java (ein Test hält beide synchron). */
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AUD', 'MXN', 'BRL', 'PLN', 'CZK', 'NOK', 'SEK'];
 
-export const EXIT = { OK: 0, FAILED: 1, USAGE: 2, NOT_IMPLEMENTED: 3 };
+export const EXIT = { OK: 0, FAILED: 1, USAGE: 2 };
 
 const HELP = `Divvy demo data (DIV-147) – nur lokales Dev-Backend
 
@@ -122,11 +124,10 @@ export async function main(argv, deps = {}) {
         log.error(e.message);
         return EXIT.FAILED;
     }
-    if (options.command === 'apply') {
-        log.warn('Befehl "apply" ist noch nicht implementiert (folgt in Phase 3–5).');
-        return EXIT.NOT_IMPLEMENTED;
-    }
     try {
+        if (options.command === 'apply') {
+            return (await runApply(options, context, { ...deps, log })) === 0 ? EXIT.OK : EXIT.FAILED;
+        }
         return options.contractOnly
             ? await runContractOnly(context, { ...deps, log })
             : await runVerify(options, context, { ...deps, log });
@@ -144,8 +145,8 @@ function createClients(context, keys, { lang, fetchImpl, log, evidence }) {
 }
 
 /** verify --lang: nur lesend (Login/Logout ausgenommen), inkl. DB-Zuordnungsprüfung. */
-export async function runVerify(options, context, { log, fetchImpl, executor, stateDir = STATE_DIR }) {
-    const manifest = Manifest.load(manifestPath(context.target, stateDir));
+export async function runVerify(options, context, { log, fetchImpl, executor, stateDir = STATE_DIR, fsImpl }) {
+    const manifest = Manifest.load(manifestPath(context.target, stateDir), fsImpl ? { fsImpl } : {});
     const clients = createClients(context, ['ben', 'anna', 'clara'], { lang: options.lang, fetchImpl, log });
     const result = await withSessions(Object.values(clients), async () => {
         await checkDbLink({
@@ -175,8 +176,8 @@ export async function runVerify(options, context, { log, fetchImpl, executor, st
  * verify --contract-only: prüft die Antwortformen der Lesepfade (Plan 6.1, Zeile Phase 2) an einer bestehenden Gruppe
  * von Ben außerhalb des Manifests, löst einmal gezielt einen Refresh aus und gibt den Nachweis je Pfad aus.
  */
-export async function runContractOnly(context, { log, fetchImpl, stateDir = STATE_DIR, now = new Date() }) {
-    const manifest = Manifest.load(manifestPath(context.target, stateDir));
+export async function runContractOnly(context, { log, fetchImpl, stateDir = STATE_DIR, now = new Date(), fsImpl }) {
+    const manifest = Manifest.load(manifestPath(context.target, stateDir), fsImpl ? { fsImpl } : {});
     const evidence = new Evidence();
     const { ben } = createClients(context, ['ben'], { lang: 'de', fetchImpl, log, evidence });
     const demoIds = new Set(manifest.objectKeys('group.').map(k => manifest.objectId(k)));

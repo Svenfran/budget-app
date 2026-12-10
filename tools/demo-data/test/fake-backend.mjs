@@ -1,9 +1,11 @@
-// In-Memory-Fake der genutzten Endpunkte (DIV-147). Phase 2: Login/Refresh/Logout und Lesepfade; Routen und
-// Antwortformen kommen aus src/contract.mjs, damit Fake und Client denselben Vertrag nutzen.
+// In-Memory-Fake der genutzten Endpunkte (DIV-147). Login/Refresh/Logout, Lesepfade, ab Phase 3 Gruppenanlage,
+// Einladung/Beitritt/Widerruf und Kategorien mit den Fachregeln des Backends (Standardkategorien in Accept-Language,
+// Beitritt startet heute, Löschen nur ungenutzt). Routen und Antwortformen kommen aus src/contract.mjs.
+// Dazu eine Fake-Datenbank für die psql-Skripte (Zuordnungsprüfung, Mitgliedschaftsbeginn) und gezielte Ausfälle.
 
 import { ENDPOINTS } from '../src/contract.mjs';
 import { commonDenominator, roundBalances } from '../src/expected.mjs';
-import { text, textKey } from '../src/dataset.mjs';
+import { text, textKey, loadDataset } from '../src/dataset.mjs';
 import { manifestKey } from '../src/verify.mjs';
 
 const b64 = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
@@ -19,12 +21,17 @@ function routeOf(method, pathname) {
     return null;
 }
 
-export function createFakeBackend({ baseUrl = 'http://localhost:9090' } = {}) {
+const DEFAULT_ORDER = ['go_out', 'settlement', 'gifts', 'grocery', 'restaurant', 'home', 'misc'];
+
+export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '2026-12-10' } = {}) {
     let nextId = 1000;
     const id = () => nextId++;
+    const { dataset } = loadDataset();
     const state = {
-        users: [], sessions: new Map(), groups: [], history: [], categories: [], carts: [], lists: [],
-        requests: [], expiredTokens: new Set(), tamper: {}, intercept: null
+        users: [], sessions: new Map(), groups: [], history: [], categories: [], carts: [], lists: [], invitations: [],
+        requests: [], expiredTokens: new Set(), tamper: {}, intercept: null, today,
+        // fail: { at: n, mode: 'before'|'after' } → n-ter Schreib-Request geht verloren (vor bzw. nach der Verarbeitung)
+        fail: null, writeCount: 0, sqlCalls: [], sqlFail: null
     };
 
     function issue(session) {
@@ -45,7 +52,9 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090' } = {}) {
         return state.users.find(u => u.id === session.userId);
     }
 
-    const isMember = (user, groupId) => state.groups.some(g => g.id === groupId && g.memberIds.has(user.id));
+    // wie Group.members im Backend: memberIds enthält den Owner nicht
+    const inGroup = (g, userId) => g.ownerId === userId || g.memberIds.has(userId);
+    const isMember = (user, groupId) => state.groups.some(g => g.id === groupId && inGroup(g, user.id));
 
     function spendings(groupId) {
         const carts = state.carts.filter(c => c.groupId === groupId);
@@ -139,14 +148,58 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090' } = {}) {
         }
         const user = authenticated(headers);
         if (!user) return error(401, 'UNAUTHENTICATED');
-        const groupId = params.groupId ?? Number(url.searchParams.get('groupId'));
-        if (groupId && !isMember(user, groupId)) return error(403, 'NOT_OWNER_OR_MEMBER');
+        if (key === 'invitationAccept') return accept(user, body);
+        const groupId = params.groupId ?? (Number(url.searchParams.get('groupId')) || body?.groupId);
+        if (groupId && !isMember(user, groupId)) return error(403, 'NOT_GROUP_OWNER_OR_MEMBER');
+        const group = state.groups.find(g => g.id === groupId);
         switch (key) {
+            case 'groupAdd': {
+                if (body.startDate > state.today) return error(400, 'GROUP_START_DATE_IN_FUTURE');
+                const lang = headers['accept-language'] ?? 'de';
+                const g = {
+                    id: id(), name: body.name, currencyCode: body.currencyCode ?? 'EUR', startDate: body.startDate ?? state.today,
+                    dateCreated: `${state.today}T12:00:00.000+00:00`, ownerId: user.id, memberIds: new Set()
+                };
+                state.groups.push(g);
+                state.history.push({ groupId: g.id, userId: user.id, type: 'OWNER', start: g.startDate, end: null });
+                for (const d of DEFAULT_ORDER) {
+                    state.categories.push({ id: id(), name: dataset.defaultCategories[d][lang], groupId: g.id, settlement: d === 'settlement' });
+                }
+                return json(201, sideNavDto(g));
+            }
+            case 'invitationCreate': {
+                if (group.ownerId !== user.id) return error(403, 'NOT_GROUP_OWNER');
+                const active = state.invitations.find(i => i.groupId === groupId && i.active);
+                if (active) return json(200, { code: active.code, createdAt: '2026-12-10T12:00:00Z', expiresAt: '2026-12-17T12:00:00Z' });
+                const inv = { groupId, code: `C${id()}-X`, active: true, expired: false };
+                state.invitations.push(inv);
+                return json(201, { code: inv.code, createdAt: '2026-12-10T12:00:00Z', expiresAt: '2026-12-17T12:00:00Z' });
+            }
+            case 'invitationRevoke':
+                if (group.ownerId !== user.id) return error(403, 'NOT_GROUP_OWNER');
+                state.invitations.filter(i => i.groupId === groupId).forEach(i => { i.active = false; });
+                return new Response(null, { status: 204 });
+            case 'categoryAdd': {
+                const cat = { id: id(), name: body.name, groupId, settlement: false };
+                state.categories.push(cat);
+                return json(201, cat);
+            }
+            case 'categoryUpdate': {
+                const cat = state.categories.find(c => c.id === body.id);
+                if (!cat) return error(404, 'CATEGORY_NOT_FOUND');
+                if (cat.groupId !== groupId) return error(403, 'CATEGORY_NOT_IN_GROUP');
+                cat.name = body.name;
+                return json(200, cat);
+            }
+            case 'categoryDelete': {
+                const cat = state.categories.find(c => c.id === body.id);
+                if (!cat) return error(404, 'CATEGORY_NOT_FOUND');
+                if (state.carts.some(c => c.categoryId === cat.id)) return error(403, 'CATEGORY_IN_USE');
+                state.categories = state.categories.filter(c => c !== cat);
+                return new Response(null, { status: 200 });
+            }
             case 'sidenav':
-                return json(200, state.groups.filter(g => g.memberIds.has(user.id)).map(g => ({
-                    id: g.id, name: g.name, dateCreated: g.dateCreated, currencyCode: g.currencyCode, startDate: g.startDate,
-                    userDto: { id: g.ownerId, userName: state.users.find(u => u.id === g.ownerId).name }
-                })));
+                return json(200, state.groups.filter(g => inGroup(g, user.id)).map(sideNavDto));
             case 'members': {
                 const g = state.groups.find(x => x.id === groupId);
                 return json(200, {
@@ -177,19 +230,77 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090' } = {}) {
         }
     }
 
+    function sideNavDto(g) {
+        return {
+            id: g.id, name: g.name, dateCreated: g.dateCreated, currencyCode: g.currencyCode, startDate: g.startDate,
+            userDto: { id: g.ownerId, userName: state.users.find(u => u.id === g.ownerId).name }
+        };
+    }
+
+    function accept(user, body) {
+        const inv = state.invitations.find(i => i.code === body?.code && i.active);
+        if (!inv) return error(404, 'INVITATION_INVALID');
+        if (inv.expired) return error(410, 'INVITATION_EXPIRED');
+        const g = state.groups.find(x => x.id === inv.groupId);
+        if (inGroup(g, user.id)) return error(403, 'MEMBER_ALREADY_EXISTS');
+        g.memberIds.add(user.id);
+        state.history.push({ groupId: g.id, userId: user.id, type: 'MEMBER', start: state.today, end: null });
+        return json(200, sideNavDto(g));
+    }
+
     async function fakeFetch(input, init = {}) {
         const url = new URL(input);
+        const method = init.method ?? 'GET';
         const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
         const body = init.body ? JSON.parse(init.body) : undefined;
-        state.requests.push({ method: init.method ?? 'GET', path: url.pathname, url: url.href, headers, body, redirect: init.redirect });
+        state.requests.push({ method, path: url.pathname, url: url.href, headers, body, redirect: init.redirect });
         if (!url.href.startsWith(`${baseUrl}/`)) throw new Error(`Fake: Request an fremde Adresse ${url.origin}`);
-        const intercepted = state.intercept?.({ method: init.method, path: url.pathname });
+        const intercepted = state.intercept?.({ method, path: url.pathname, body });
         if (intercepted) return intercepted;
-        return handle(init.method ?? 'GET', url, headers, body);
+        const isWrite = method !== 'GET' && !url.pathname.startsWith('/api/auth/');
+        if (isWrite) state.writeCount++;
+        if (isWrite && state.fail?.at === state.writeCount && state.fail.mode === 'before') throw new TypeError('fetch failed (Fake: vor Verarbeitung)');
+        const response = handle(method, url, headers, body);
+        if (isWrite && state.fail?.at === state.writeCount && state.fail.mode === 'after') throw new TypeError('fetch failed (Fake: Antwort verloren)');
+        return response;
+    }
+
+    /** Fake-Datenbank für die psql-Skripte der Zuordnungsprüfung und des Mitgliedschaftsbeginns. */
+    async function sql(script, vars = {}) {
+        if (script.includes('auth_session')) {
+            state.sqlCalls.push({ kind: 'link' });
+            return state.users.filter(u => script.includes(`SELECT ${u.id} AS user_id`)).map(u => {
+                const ok = [...state.sessions.values()].some(s => s.userId === u.id && !s.revoked
+                    && script.includes(`s.id = ${s.id} AND s.user_id = ${u.id} AND s.device_id = '${s.deviceId}'`));
+                return `${u.id}|${ok ? 1 : 0}|${u.name}`;
+            }).join('\n');
+        }
+        const m = script.match(/FROM group_details WHERE id = (\d+) AND owner_id = (\d+) AND start_date = '([\d-]+)' AND name = :'name' FOR UPDATE/);
+        const u = script.match(/WHERE group_id = (\d+) AND user_id = (\d+) AND type = 'MEMBER'/);
+        if (!m || !u) throw new Error('Fake-DB: unbekanntes Skript');
+        state.sqlCalls.push({ kind: 'backdate', script, vars });
+        if (state.sqlFail?.mode === 'before') { state.sqlFail = null; throw new Error('docker: Verbindung verloren (vor Ausführung)'); }
+        const [groupId, ownerId, startDate] = [Number(m[1]), Number(m[2]), m[3]];
+        const userId = Number(u[2]);
+        const g = state.groups.find(x => x.id === groupId);
+        let result;
+        if (!g || g.ownerId !== ownerId || g.startDate !== startDate || g.name !== vars.name) {
+            result = 'RESULT group-mismatch';
+        } else {
+            const rows = state.history.filter(h => h.groupId === groupId && h.userId === userId);
+            const row = rows[0];
+            const ok = rows.length === 1 && row.type === 'MEMBER' && row.end === null && row.start > startDate
+                && !state.carts.some(c => c.groupId === groupId && c.userId === userId);
+            if (ok) row.start = startDate;
+            result = ok ? 'RESULT updated' : 'RESULT rowcount';
+        }
+        if (state.sqlFail?.mode === 'after') { state.sqlFail = null; throw new Error('docker: Verbindung verloren (nach Ausführung)'); }
+        return `${result}\n`;
     }
 
     return {
         fetch: fakeFetch,
+        sql,
         state,
         addUser({ key, name, email = `${key}@example.test`, password = `pw-${key}`, userId = id() }) {
             const user = { id: userId, key, name, email, password };
@@ -223,19 +334,21 @@ export function seedDemoState(fake, manifest, { dataset, i18n, lang, createdOn =
     const uid = key => fake.user(key).id;
     manifest.state.users = Object.fromEntries(['ben', 'anna', 'clara'].map(k => [k, uid(k)]));
     const priv = { id: fake.nextId(), name: 'Privat', currencyCode: 'EUR', startDate: '2026-01-01',
-        dateCreated: '2026-01-01T10:00:00.000+00:00', ownerId: uid('ben'), memberIds: new Set([uid('ben')]) };
+        dateCreated: '2026-01-01T10:00:00.000+00:00', ownerId: uid('ben'), memberIds: new Set() };
     fake.state.groups.push(priv);
-    fake.state.history.push({ groupId: priv.id, userId: uid('ben'), start: '2026-01-01', end: null });
+    fake.state.history.push({ groupId: priv.id, userId: uid('ben'), type: 'OWNER', start: '2026-01-01', end: null });
     for (const group of dataset.groups) {
         const people = [group.owner, ...group.members];
         const g = {
             id: fake.nextId(), name: text(i18n, lang, textKey.group(group)), currencyCode: group.currency,
             startDate: group.startDate, dateCreated: `${createdOn}T09:00:00.000+00:00`, ownerId: uid(group.owner),
-            memberIds: new Set(people.map(uid))
+            memberIds: new Set(group.members.map(uid))
         };
         fake.state.groups.push(g);
         manifest.state.objects[manifestKey.group(group)] = { id: g.id };
-        for (const p of people) fake.state.history.push({ groupId: g.id, userId: uid(p), start: group.startDate, end: null });
+        for (const p of people) {
+            fake.state.history.push({ groupId: g.id, userId: uid(p), type: p === group.owner ? 'OWNER' : 'MEMBER', start: group.startDate, end: null });
+        }
         const catIds = {};
         for (const c of group.categories) {
             const cat = { id: fake.nextId(), name: text(i18n, lang, textKey.category(c)), groupId: g.id, settlement: c.key === 'settlement' };

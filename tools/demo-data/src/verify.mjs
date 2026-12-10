@@ -25,13 +25,16 @@ export function textProblem(i18n, lang, key, actual) {
 
 const dayOf = instant => new Date(instant).toISOString().slice(0, 10);
 
+/** Prüfbereiche; apply prüft nach Phase 3 nur Gruppen, Mitgliedschaften und Kategorien. */
+export const VERIFY_PARTS = ['groups', 'members', 'categories', 'carts', 'lists', 'figures'];
+
 /**
  * @param {{ clients: Record<string, import('./api-client.mjs').ApiClient>, manifest: import('./manifest.mjs').Manifest,
- *   dataset: object, i18n: object, lang: string, referenceDate: string, log: object }} ctx
+ *   dataset: object, i18n: object, lang: string, referenceDate: string, log: object, parts?: string[] }} ctx
  * @returns {Promise<{ status: 'ok'|'missing'|'failed', problems: string[], schedulerCarts: object[] }>}
  */
 export async function verifyDemo(ctx) {
-    const { clients, manifest, dataset, i18n, lang } = ctx;
+    const { clients, manifest, dataset, i18n, lang, parts = VERIFY_PARTS } = ctx;
     const problems = [];
     const schedulerCarts = [];
     const ben = clients.ben;
@@ -78,11 +81,12 @@ export async function verifyDemo(ctx) {
         if (g.startDate !== group.startDate) problems.push(`${where}: Gruppenbeginn ${g.startDate} statt ${group.startDate}`);
         if (g.userDto.id !== ben.userId) problems.push(`${where}: Owner ist nicht Ben`);
 
-        await verifyMembers(ctx, group, groupId, userIds, problems);
-        const catIds = await verifyCategories(ctx, group, groupId, problems);
-        await verifyCarts(ctx, group, groupId, userIds, catIds, problems, schedulerCarts);
-        await verifyShoppingLists(ctx, group, groupId, problems);
-        await verifyFigures(ctx, group, groupId, userIds, problems);
+        if (parts.includes('members')) await verifyMembers(ctx, group, groupId, userIds, problems);
+        const catIds = parts.includes('categories') || parts.includes('carts')
+            ? await verifyCategories(ctx, group, groupId, problems) : {};
+        if (parts.includes('carts')) await verifyCarts(ctx, group, groupId, userIds, catIds, problems, schedulerCarts);
+        if (parts.includes('lists')) await verifyShoppingLists(ctx, group, groupId, problems);
+        if (parts.includes('figures')) await verifyFigures(ctx, group, groupId, userIds, problems);
     }
     if (schedulerCarts.length > 0) {
         problems.push(`${schedulerCarts.length} vom Scheduler erzeugte Ausgabe(n) – vor den Screenshots in der App als Ben `
@@ -94,7 +98,8 @@ export async function verifyDemo(ctx) {
 async function verifyMembers({ clients }, group, groupId, userIds, problems) {
     const where = `Gruppe ${group.key}`;
     const members = await clients.ben.call('members', { params: { groupId } });
-    const expected = [group.owner, ...group.members].map(k => userIds[k]).sort((a, b) => a - b);
+    // GroupMembersDto.members enthält den Owner nicht (Group.members); der Owner steht in ownerId
+    const expected = group.members.map(k => userIds[k]).sort((a, b) => a - b);
     const actual = members.members.map(m => m.id).sort((a, b) => a - b);
     if (members.ownerId !== userIds[group.owner]) problems.push(`${where}: Owner-Id ${members.ownerId} ist nicht Ben`);
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {

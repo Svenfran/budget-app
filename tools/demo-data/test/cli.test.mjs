@@ -48,9 +48,12 @@ describe('CLI-Preflight ohne Netzwerkzugriff', () => {
         assert.match(out, /Zukunft/);
     });
 
-    test('gültiger Preflight meldet Erfolg; Befehl selbst folgt in späteren Phasen', async () => {
-        const { code, out } = await run(['apply', '--lang', 'es']);
-        assert.equal(code, EXIT.NOT_IMPLEMENTED);
+    test('gültiger Preflight meldet Erfolg, danach erst der erste Request', async () => {
+        const offline = async () => { throw new Error('kein Netz im Test'); };
+        const stateDir = (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'demo-data-pre-'));
+        const { code, out } = await run(['apply', '--lang', 'es'], { fetchImpl: offline, stateDir });
+        assert.equal(code, EXIT.FAILED);
+        assert.match(out, /kein Netz im Test/);
         assert.match(out, /Preflight ok: Ziel http:\/\/localhost:9090/);
         for (const secret of Object.values(ENV)) assert.ok(!out.includes(secret), secret);
     });

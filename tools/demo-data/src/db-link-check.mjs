@@ -13,16 +13,27 @@ export class DbLinkError extends Error {
 
 const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
+const VAR_NAME = /^[a-z][a-z_]*$/;
+
 /**
  * Standard-Executor: psql im lokalen Container, SQL über stdin, Credentials bleiben im Container.
- * Argumente als Array (keine Host-Shell); `-q` unterdrückt Befehlsmeldungen wie "SET".
- * @returns {(sql: string) => Promise<string>}
+ * Argumente als Array (keine Host-Shell); `-q` unterdrückt Befehlsmeldungen wie "SET". psql-Variablen (z. B. ein
+ * Gruppenname) gelangen nur als Umgebungsvariable in den Container und von dort per `-v name="$DEMO_VAR_name"` zu
+ * psql; im SQL stehen sie als `:'name'` (von psql als Literal gequotet), nie als interpolierter Text.
+ * @returns {(sql: string, vars?: Record<string, string>) => Promise<string>}
  */
 export function dockerPsqlExecutor(container) {
     if (!CONTAINER_NAME.test(container)) throw new DbLinkError('ungültiger Containername');
-    return sql => new Promise((resolve, reject) => {
-        const child = spawn('docker', ['exec', '-i', container, 'sh', '-c',
-            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -At'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    return (sql, vars = {}) => new Promise((resolve, reject) => {
+        const envArgs = [];
+        let varArgs = '';
+        for (const [name, value] of Object.entries(vars)) {
+            if (!VAR_NAME.test(name)) throw new DbLinkError(`ungültiger Variablenname ${name}`);
+            envArgs.push('-e', `DEMO_VAR_${name}=${value}`);
+            varArgs += ` -v ${name}="$DEMO_VAR_${name}"`;
+        }
+        const child = spawn('docker', ['exec', '-i', ...envArgs, container, 'sh', '-c',
+            `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -At${varArgs}`], { stdio: ['pipe', 'pipe', 'pipe'] });
         let out = '';
         let err = '';
         child.stdout.on('data', d => { out += d; });
