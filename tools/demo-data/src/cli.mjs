@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// CLI für die Demo-Daten (DIV-147). Phase 1: Argumente und Preflight (Ziel, Datensatz, Referenzdatum, Zugangsdaten)
-// ohne Netzwerkzugriff; die Befehle selbst folgen in den nächsten Phasen.
+// CLI für die Demo-Daten (DIV-147): Argumente, Preflight ohne Netzwerkzugriff (Ziel, Datensatz, Referenzdatum,
+// Zugangsdaten), dann der Befehl. Phase 2: verify und verify --contract-only (nur lesend); apply folgt in Phase 3–5.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,12 @@ import { parseTarget } from './target-guard.mjs';
 import { loadDataset, assertValidDataset, checkReferenceDate, LANGUAGES } from './dataset.mjs';
 import { loadCredentials } from './credentials.mjs';
 import { createLogger } from './log.mjs';
+import { ApiClient, withSessions } from './api-client.mjs';
+import { Evidence } from './shape-check.mjs';
+import { PHASE2_READ_ENDPOINTS } from './contract.mjs';
+import { Manifest, manifestPath, STATE_DIR } from './manifest.mjs';
+import { checkDbLink, dockerPsqlExecutor } from './db-link-check.mjs';
+import { verifyDemo } from './verify.mjs';
 
 const TOOL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_TARGET = 'http://localhost:9090';
@@ -107,16 +113,93 @@ export async function main(argv, deps = {}) {
         log.info(HELP);
         return EXIT.OK;
     }
+    let context;
     try {
-        const context = preflight(options, deps);
+        context = preflight(options, deps);
         log.info(`Preflight ok: Ziel ${context.target.baseUrl}, Referenzdatum ${context.referenceDate}, ` +
             `${context.dataset.groups.length} Gruppen, Zugangsdaten für ${Object.keys(context.credentials).join(', ')} vorhanden`);
     } catch (e) {
         log.error(e.message);
         return EXIT.FAILED;
     }
-    log.warn(`Befehl "${options.command}" ist noch nicht implementiert (folgt in Phase 2–5).`);
-    return EXIT.NOT_IMPLEMENTED;
+    if (options.command === 'apply') {
+        log.warn('Befehl "apply" ist noch nicht implementiert (folgt in Phase 3–5).');
+        return EXIT.NOT_IMPLEMENTED;
+    }
+    try {
+        return options.contractOnly
+            ? await runContractOnly(context, { ...deps, log })
+            : await runVerify(options, context, { ...deps, log });
+    } catch (e) {
+        log.error(e.message);
+        return EXIT.FAILED;
+    }
+}
+
+function createClients(context, keys, { lang, fetchImpl, log, evidence }) {
+    return Object.fromEntries(keys.map(userKey => [userKey, new ApiClient({
+        baseUrl: context.target.baseUrl, userKey, credential: context.credentials[userKey],
+        expectedName: context.dataset.users[userKey].displayName, lang, fetchImpl, log, evidence, allowWrites: false
+    })]));
+}
+
+/** verify --lang: nur lesend (Login/Logout ausgenommen), inkl. DB-Zuordnungsprüfung. */
+export async function runVerify(options, context, { log, fetchImpl, executor, stateDir = STATE_DIR }) {
+    const manifest = Manifest.load(manifestPath(context.target, stateDir));
+    const clients = createClients(context, ['ben', 'anna', 'clara'], { lang: options.lang, fetchImpl, log });
+    const result = await withSessions(Object.values(clients), async () => {
+        await checkDbLink({
+            sessions: Object.values(clients).map(c => ({
+                userKey: c.userKey, userId: c.userId, sessionId: c.sessionId, expectedName: c.expectedName
+            })),
+            executor: executor ?? dockerPsqlExecutor(options.dbContainer), log
+        });
+        return verifyDemo({
+            clients, manifest, dataset: context.dataset, i18n: context.i18n, lang: options.lang,
+            referenceDate: context.referenceDate, log
+        });
+    });
+    for (const s of result.schedulerCarts) {
+        log.warn(`Scheduler-Ausgabe: Gruppe ${s.group}, "${s.title}" vom ${s.datePurchased} (Id ${s.id}, Vorlage ${s.templateId})`);
+    }
+    if (result.status === 'ok') {
+        log.info(`verify ok (${options.lang}): alle Demo-Gruppen, Ausgaben, Listen und berechneten Werte stimmen`);
+        return EXIT.OK;
+    }
+    for (const p of result.problems) log.error(p);
+    log.error(result.status === 'missing' ? 'verify: Demo-Daten fehlen' : `verify fehlgeschlagen: ${result.problems.length} Abweichung(en)`);
+    return EXIT.FAILED;
+}
+
+/**
+ * verify --contract-only: prüft die Antwortformen der Lesepfade (Plan 6.1, Zeile Phase 2) an einer bestehenden Gruppe
+ * von Ben außerhalb des Manifests, löst einmal gezielt einen Refresh aus und gibt den Nachweis je Pfad aus.
+ */
+export async function runContractOnly(context, { log, fetchImpl, stateDir = STATE_DIR, now = new Date() }) {
+    const manifest = Manifest.load(manifestPath(context.target, stateDir));
+    const evidence = new Evidence();
+    const { ben } = createClients(context, ['ben'], { lang: 'de', fetchImpl, log, evidence });
+    const demoIds = new Set(manifest.objectKeys('group.').map(k => manifest.objectId(k)));
+    await withSessions([ben], async () => {
+        const groups = await ben.call('sidenav');
+        const group = groups.find(g => !demoIds.has(g.id));
+        if (!group) throw new Error('Ben hat keine Gruppe außerhalb der Demo-Daten für den Vertragslauf');
+        log.info(`Vertragslauf an Bens Gruppe Id ${group.id} (nur lesend)`);
+        const params = { groupId: group.id };
+        for (const key of ['members', 'history', 'categories', 'carts', 'shoppingLists', 'spendings']) {
+            await ben.call(key, { params });
+        }
+        await ben.call('statistics', { query: { groupId: group.id, period: 'YEAR', year: now.getUTCFullYear() } });
+        await ben.call('statistics', { query: { groupId: group.id, period: 'ALL' } });
+        await ben.refresh();
+        await ben.call('sidenav');
+    });
+    log.info('Vertragsnachweis (Plan 6.1, Phase 2):');
+    for (const row of evidence.report(PHASE2_READ_ENDPOINTS)) {
+        const open = row.unobserved.length > 0 ? ` – offen: ${row.unobserved.join(', ')}` : '';
+        log.info(`  ${row.endpointKey.padEnd(14)} ${String(row.status).padEnd(4)} ${row.level}${open}`);
+    }
+    return EXIT.OK;
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
