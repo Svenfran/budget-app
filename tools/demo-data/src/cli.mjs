@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CLI für die Demo-Daten (DIV-147): Argumente, Preflight ohne Netzwerkzugriff (Ziel, Datensatz, Referenzdatum,
-// Zugangsdaten), dann der Befehl. verify/verify --contract-only nur lesend; apply ab Phase 3 (Gruppen, Mitgliedschaften,
-// Kategorien), Ausgaben/Listen folgen in Phase 4.
+// Zugangsdaten), dann der Befehl. verify/verify --contract-only nur lesend; apply legt fehlende Demo-Daten an und
+// benennt beim Sprachwechsel um (danach automatisch verify).
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

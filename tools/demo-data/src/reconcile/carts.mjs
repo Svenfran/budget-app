@@ -1,6 +1,8 @@
 // Ausgaben (DIV-147, Plan 3.4/3.6): jede Ausgabe als ihr Zahler anlegen (Zahler = angemeldeter Nutzer); wiederkehrend
 // nur die drei Serienenden (MONTHLY, alle Ben), deren Template-Id ins Manifest geht. Kein Nachholen im Backend, daher
 // keine Duplikate. Wiederaufnahme nach Plan 3.6 über sprachneutrale Felder plus Text in einer der drei Sprachen.
+// Sprachwechsel: Titel per Update als jeweiliger Zahler; bei den Serien mit templateUpdateSelected, damit künftige
+// Termine die neue Sprache tragen (neue Vorlage, die alte bleibt als inaktiv im Manifest für verify).
 
 import { text, allTexts, textKey } from '../dataset.mjs';
 import { toCents, formatCents } from '../expected.mjs';
@@ -29,7 +31,7 @@ export async function reconcileCarts(ctx, groups) {
             const cw = `${where}, Ausgabe ${c.key}`;
             const knownId = manifest.objectId(key);
             if (knownId !== null) {
-                if (!carts.some(x => x.id === knownId)) throw new ReconcileError(`${cw}: Id ${knownId} aus dem Manifest fehlt in der Gruppe`);
+                await renameCart(ctx, { group, c, groupId, cw, catId: catId(c.category), actual: carts.find(x => x.id === knownId), knownId });
                 continue;
             }
             const payer = clients[c.payer];
@@ -76,4 +78,59 @@ export async function reconcileCarts(ctx, groups) {
         }
         if (created > 0 && writer.dryRun) writer.log.info(`[dry-run] ${where}: ${created} Ausgabe(n) geplant`);
     }
+}
+
+async function renameCart(ctx, { group, c, groupId, cw, catId, actual, knownId }) {
+    const { clients, manifest, writer, i18n, lang } = ctx;
+    if (!actual) throw new ReconcileError(`${cw}: Id ${knownId} aus dem Manifest fehlt in der Gruppe`);
+    const payer = clients[c.payer];
+    const key = manifestKey.cart(c);
+    const recurring = c.recurrence !== 'NONE';
+    const tKey = manifestKey.template(c);
+    const template = manifest.object(tKey);
+    if (actual.userDto.id !== payer.userId || actual.datePurchased !== c.date || toCents(actual.amount) !== c.amountCents
+        || actual.categoryDto.id !== catId || actual.recurrenceType !== c.recurrence || actual.settlementId !== null) {
+        throw new ReconcileError(`${cw}: Zahler, Datum, Betrag, Kategorie oder Wiederholung wurden außerhalb des Werkzeugs geändert`);
+    }
+    if (actual.hasActiveTemplate !== recurring) {
+        throw new ReconcileError(`${cw}: Vorlage ist ${actual.hasActiveTemplate ? 'unerwartet aktiv' : 'nicht mehr aktiv'} – außerhalb des Werkzeugs geändert`);
+    }
+    const title = text(i18n, lang, textKey.cart(c));
+    const newTemplate = id => ({ [tKey]: { id, inactive: [...(template.inactive ?? []), template.id] } });
+    if (actual.title === title) {
+        if (recurring && actual.templateId !== template?.id) {
+            // Umbenennung mit Vorlagenwechsel ist angekommen, die Antwort aber nicht (Plan 3.6)
+            if (!writer.pendingFor(key)) throw new ReconcileError(`${cw}: Vorlage ${actual.templateId} statt ${template?.id} – außerhalb des Werkzeugs geändert`);
+            writer.settle({ key, op: 'rename', describe: `${cw}: Umbenennung war angekommen, neue Vorlage ${actual.templateId} übernommen` },
+                undefined, newTemplate(actual.templateId));
+        } else if (writer.pendingFor(key)) {
+            writer.settle({ key, op: 'rename', describe: `${cw}: heißt bereits "${title}"` });
+        }
+        return;
+    }
+    if (!allTexts(i18n, textKey.cart(c)).includes(actual.title)) {
+        throw new ReconcileError(`${cw}: Titel "${actual.title}" wurde außerhalb des Werkzeugs geändert`);
+    }
+    if (recurring && actual.templateId !== template?.id) {
+        throw new ReconcileError(`${cw}: Vorlage ${actual.templateId} statt ${template?.id} – außerhalb des Werkzeugs geändert`);
+    }
+    await writer.run({
+        key, op: 'rename', group: group.key, target: { title, lang },
+        describe: `${cw}: "${actual.title}" → "${title}" als ${c.payer}${recurring ? ' (mit neuer Vorlage)' : ''}`
+    }, async () => {
+        const r = await payer.call('cartUpdate', {
+            body: {
+                id: knownId, title, description: '', amount: euro(c.amountCents), datePurchased: c.date, groupId,
+                categoryDto: { id: catId, groupId }, recurrenceType: c.recurrence, templateUpdateSelected: recurring
+            }
+        });
+        const templateOk = recurring
+            ? r.hasActiveTemplate && r.templateId !== null && r.templateId !== template.id && r.nextExecutionDate > ctx.today
+            : !r.hasActiveTemplate;
+        if (r.id !== knownId || r.title !== title || toCents(r.amount) !== c.amountCents || r.datePurchased !== c.date
+            || r.userDto.id !== payer.userId || r.categoryDto.id !== catId || r.recurrenceType !== c.recurrence || !templateOk) {
+            throw new ReconcileError(`${cw}: Antwort der Umbenennung weicht ab`);
+        }
+        return r;
+    }, () => undefined, r => (recurring ? newTemplate(r.templateId) : {}));
 }

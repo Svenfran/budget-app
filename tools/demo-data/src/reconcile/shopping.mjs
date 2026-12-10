@@ -1,5 +1,5 @@
 // Einkaufslisten (DIV-147, Plan 3.5/3.6): Listen in Datensatz-Reihenfolge anlegen, Artikel per add-items, erledigte
-// Artikel per update-item mit completed = true. Alles als Ben.
+// Artikel per update-item mit completed = true; Sprachwechsel benennt Listen und Artikel um (Status bleibt). Alles als Ben.
 
 import { text, allTexts, textKey } from '../dataset.mjs';
 import { manifestKey } from '../verify.mjs';
@@ -25,11 +25,20 @@ export async function reconcileShopping(ctx, groups) {
         for (const l of group.shoppingLists) {
             const key = manifestKey.list(group, l);
             const knownId = manifest.objectId(key);
+            const name = text(i18n, lang, textKey.list(l));
             if (knownId !== null) {
-                if (!lists.some(x => x.id === knownId)) throw new ReconcileError(`${where}: Liste ${l.key} (Id ${knownId}) fehlt`);
+                const actual = lists.find(x => x.id === knownId);
+                if (!actual) throw new ReconcileError(`${where}: Liste ${l.key} (Id ${knownId}) fehlt`);
+                await rename(writer, {
+                    key, group, what: `${where}: Liste ${l.key}`, current: actual.name, target: name, known: allTexts(i18n, textKey.list(l)),
+                    lang, request: async () => {
+                        const r = await ben.call('shoppingListUpdate', { body: { id: knownId, name, groupId } });
+                        if (r.id !== knownId || r.name !== name) throw new ReconcileError(`${where}: Antwort der Umbenennung von Liste ${l.key} weicht ab`);
+                        return r;
+                    }
+                });
                 continue;
             }
-            const name = text(i18n, lang, textKey.list(l));
             const names = new Set(allTexts(i18n, textKey.list(l)));
             const candidates = lists.filter(x => !ownedListIds.has(x.id) && names.has(x.name));
             if (writer.pendingFor(key)) {
@@ -112,6 +121,27 @@ async function reconcileItems(ctx, group, l, groupId, list) {
         }
     }
 
+    // Sprachwechsel: Artikelnamen umbenennen, Status unverändert mitsenden
+    for (const i of l.items) {
+        const id = manifest.objectId(manifestKey.item(group, l, i));
+        const current = items.find(x => x.id === id);
+        if (!current) continue;
+        const name = text(i18n, lang, textKey.item(i));
+        const renamed = await rename(writer, {
+            key: manifestKey.item(group, l, i), group, what: `${where}, Artikel ${i.key}`, current: current.name, target: name,
+            known: allTexts(i18n, textKey.item(i)), lang, request: async () => {
+                const r = await ben.call('shoppingItemUpdate', {
+                    body: { id, name, completed: current.completed, shoppingListId: list.id, groupId }
+                });
+                if (r.id !== id || r.name !== name || r.completed !== current.completed) {
+                    throw new ReconcileError(`${where}: Antwort der Umbenennung von Artikel ${i.key} weicht ab`);
+                }
+                return r;
+            }
+        });
+        if (renamed) items = items.map(x => (x.id === id ? { ...x, name } : x));
+    }
+
     for (const i of l.items) {
         const id = manifest.objectId(manifestKey.item(group, l, i));
         const key = statusKey(group, l, i);
@@ -138,4 +168,19 @@ async function reconcileItems(ctx, group, l, groupId, list) {
             return r;
         }, () => ({ completed: i.completed }));
     }
+}
+
+/**
+ * Umbenennung eines bekannten Objekts (Plan 3.6): Zieltext erreicht → offenen Eintrag schließen; eine der drei
+ * Übersetzungen → Request (auch als Wiederholung eines offenen Eintrags); sonst Abbruch.
+ * @returns {Promise<boolean>} true, wenn umbenannt wurde
+ */
+async function rename(writer, { key, group, what, current, target, known, lang, request }) {
+    if (current === target) {
+        if (writer.pendingFor(key)) writer.settle({ key, op: 'rename', describe: `${what} heißt bereits "${target}"` });
+        return false;
+    }
+    if (!known.includes(current)) throw new ReconcileError(`${what}: Name "${current}" wurde außerhalb des Werkzeugs geändert`);
+    const res = await writer.run({ key, op: 'rename', group: group.key, target: { name: target, lang }, describe: `${what}: "${current}" → "${target}"` }, request);
+    return res !== null;
 }

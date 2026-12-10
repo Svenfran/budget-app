@@ -3,7 +3,7 @@
 import { LANGUAGES, text, textKey } from './dataset.mjs';
 import { expectedFigures, toCents, formatCents } from './expected.mjs';
 
-// Manifest-Schlüssel der eigenen Objekte (geschrieben von apply in Phase 3/4)
+// Manifest-Schlüssel der eigenen Objekte (geschrieben von apply)
 export const manifestKey = {
     group: g => `group.${g.key}`,
     category: (g, c) => `cat.${g.key}.${c.key}`,
@@ -25,7 +25,7 @@ export function textProblem(i18n, lang, key, actual) {
 
 const dayOf = instant => new Date(instant).toISOString().slice(0, 10);
 
-/** Prüfbereiche; apply prüft nach Phase 3 nur Gruppen, Mitgliedschaften und Kategorien. */
+/** Prüfbereiche; apply und verify prüfen alle, Tests auch einzelne. */
 export const VERIFY_PARTS = ['groups', 'members', 'categories', 'carts', 'lists', 'figures'];
 
 /**

@@ -42,6 +42,8 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
     const { dataset } = loadDataset();
     const state = {
         users: [], sessions: new Map(), groups: [], history: [], categories: [], carts: [], lists: [], invitations: [],
+        // Vorlagen wie CartTemplate: von der Ausgabe und ihren Scheduler-Folgeausgaben gemeinsam genutzt
+        templates: new Map(),
         requests: [], expiredTokens: new Set(), tamper: {}, intercept: null, today,
         // fail: { at: n, mode: 'before'|'after' } → n-ter Schreib-Request geht verloren (vor bzw. nach der Verarbeitung)
         fail: null, writeCount: 0, sqlCalls: [], sqlFail: null
@@ -128,12 +130,14 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
         };
     }
 
+    const templateOf = c => state.templates.get(c.templateId);
     const cartDto = c => ({
         id: c.id, title: c.title, description: '', amount: euro(c.amountCents), datePurchased: c.date, groupId: c.groupId,
         userDto: { id: c.userId, userName: state.users.find(u => u.id === c.userId).name },
         categoryDto: { id: c.categoryId, name: state.categories.find(x => x.id === c.categoryId)?.name, groupId: c.groupId, settlement: false },
-        deleted: false, recurrenceType: c.recurrenceType, hasActiveTemplate: c.hasActiveTemplate,
-        nextExecutionDate: c.nextExecutionDate ?? null, templateUpdateSelected: false, templateId: c.templateId ?? null,
+        deleted: false, recurrenceType: c.recurrenceType, hasActiveTemplate: templateOf(c)?.active ?? c.hasActiveTemplate,
+        nextExecutionDate: templateOf(c)?.next ?? c.nextExecutionDate ?? null, templateUpdateSelected: false,
+        templateId: c.templateId ?? null,
         hasTemplateChanged: false, settlementId: null
     });
 
@@ -207,11 +211,50 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
                 };
                 if (cart.recurrenceType !== 'NONE') {
                     cart.templateId = id();
-                    cart.hasActiveTemplate = true;
-                    cart.nextExecutionDate = nextMonthly(cart.date, state.today);
+                    state.templates.set(cart.templateId, { id: cart.templateId, active: true, next: nextMonthly(cart.date, state.today) });
                 }
                 state.carts.push(cart);
                 return json(201, cartDto(cart));
+            }
+            case 'cartUpdate': {
+                // wie CartService.updateCart: nur der Zahler; Datum in der Mitgliedschaft; templateUpdateSelected bei
+                // geändertem Titel → alte Vorlage inaktiv, neue mit Termin ab heute
+                const cart = state.carts.find(c => c.id === body.id && c.groupId === groupId);
+                if (!cart) return error(404, 'CART_NOT_FOUND');
+                if (cart.userId !== user.id) return error(403, 'NOT_OWNER_OF_CART');
+                const cat = state.categories.find(c => c.id === body.categoryDto?.id && c.groupId === groupId);
+                if (!cat || cat.settlement) return error(400, 'CART_CATEGORY_NOT_FOUND');
+                const within = state.history.some(h => h.groupId === groupId && h.userId === user.id
+                    && h.start <= body.datePurchased && (h.end === null || body.datePurchased <= h.end));
+                if (!within) return error(403, 'DATE_NOT_WITHIN_MEMBERSHIP');
+                const template = templateOf(cart);
+                const titleChanged = body.title !== cart.title;
+                Object.assign(cart, { title: body.title, amountCents: Math.round(body.amount * 100), date: body.datePurchased, categoryId: cat.id });
+                const type = body.recurrenceType ?? 'NONE';
+                if (type !== cart.recurrenceType) {
+                    if (template) template.active = false;
+                    cart.recurrenceType = type;
+                } else if (body.templateUpdateSelected && titleChanged && type !== 'NONE') {
+                    if (template) template.active = false;
+                    cart.templateId = id();
+                    state.templates.set(cart.templateId, { id: cart.templateId, active: true, next: nextMonthly(cart.date, state.today) });
+                }
+                return json(201, cartDto(cart));
+            }
+            case 'groupUpdate': {
+                // GroupDto trägt die Gruppen-Id als id (nicht groupId)
+                const group = state.groups.find(g => g.id === body.id);
+                if (!group) return error(404, 'GROUP_NOT_FOUND');
+                if (group.ownerId !== user.id) return error(403, 'NOT_GROUP_OWNER');
+                if (body.currencyCode !== group.currencyCode) return error(409, 'CURRENCY_CHANGE_CONFIRMATION_REQUIRED');
+                group.name = body.name;
+                return json(200, { id: group.id, name: group.name, currencyCode: group.currencyCode });
+            }
+            case 'shoppingListUpdate': {
+                const list = state.lists.find(l => l.id === body.id && l.groupId === groupId);
+                if (!list) return error(404, 'SHOPPING_LIST_NOT_FOUND');
+                list.name = body.name;
+                return json(201, { id: list.id, name: list.name, groupId });
             }
             case 'shoppingListAdd': {
                 const list = { id: id(), groupId, name: body.name, items: [] };
@@ -376,11 +419,14 @@ export function createFakeBackend({ baseUrl = 'http://localhost:9090', today = '
         /** Scheduler: erzeugt für jedes aktive Template, dessen Termin ≤ until liegt, eine Folge-Ausgabe. */
         runScheduler(until) {
             const generated = [];
-            for (const cart of [...state.carts].filter(c => c.hasActiveTemplate && c.nextExecutionDate <= until)) {
-                const copy = { ...cart, id: id(), date: cart.nextExecutionDate, nextExecutionDate: nextMonthly(cart.nextExecutionDate, until) };
-                cart.hasActiveTemplate = false;
-                state.carts.push(copy);
-                generated.push(copy);
+            for (const t of state.templates.values()) {
+                const origin = state.carts.find(c => c.templateId === t.id);
+                while (t.active && t.next <= until) {
+                    const copy = { ...origin, id: id(), date: t.next };
+                    state.carts.push(copy);
+                    generated.push(copy);
+                    t.next = nextMonthly(t.next, t.next);
+                }
             }
             return generated;
         },

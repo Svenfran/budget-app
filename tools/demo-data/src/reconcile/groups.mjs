@@ -1,4 +1,5 @@
-// Abgleich der Demo-Gruppen (DIV-147, Plan 3.3/3.6): Anlage als Ben mit Gruppenbeginn und Währung über das Journal.
+// Abgleich der Demo-Gruppen (DIV-147, Plan 3.3/3.6): Anlage als Ben mit Gruppenbeginn und Währung über das Journal,
+// Sprachwechsel per Umbenennung.
 // Gruppen ohne done-Eintrag werden nie übernommen oder verändert.
 
 import { LANGUAGES, text, allTexts, textKey } from '../dataset.mjs';
@@ -66,13 +67,26 @@ export async function reconcileGroups(ctx) {
             throw new ReconcileError(`Gruppe ${group.key}: Währung/Gruppenbeginn ${actual.currencyCode}/${actual.startDate} `
                 + `statt ${group.currency}/${group.startDate}`);
         }
-        if (actual.name !== name) {
-            const other = LANGUAGES.find(l => text(i18n, l, textKey.group(group)) === actual.name);
-            throw new ReconcileError(other
-                ? `Gruppe ${group.key} ist auf ${other}; der Sprachwechsel folgt in Phase 5 (noch nicht implementiert)`
-                : `Gruppe ${group.key}: Name "${actual.name}" wurde außerhalb des Werkzeugs geändert`);
+        if (actual.name === name) {
+            if (writer.pendingFor(key)) writer.settle({ key, op: 'rename', describe: `Gruppe ${group.key} heißt bereits "${name}"` });
+            result[group.key] = { id, name };
+            continue;
         }
-        result[group.key] = { id, name: actual.name };
+        // Sprachwechsel: nur von einer der drei Übersetzungen aus, Währung unverändert mitsenden
+        if (!LANGUAGES.some(l => text(i18n, l, textKey.group(group)) === actual.name)) {
+            throw new ReconcileError(`Gruppe ${group.key}: Name "${actual.name}" wurde außerhalb des Werkzeugs geändert`);
+        }
+        const renamed = await writer.run({
+            key, op: 'rename', group: group.key, target: { name, lang },
+            describe: `Gruppe ${group.key}: "${actual.name}" → "${name}"`
+        }, async () => {
+            const res = await ben.call('groupUpdate', { body: { id, name, currencyCode: actual.currencyCode } });
+            if (res.id !== id || res.name !== name || res.currencyCode !== group.currency) {
+                throw new ReconcileError(`Gruppe ${group.key}: Antwort der Umbenennung weicht ab`);
+            }
+            return res;
+        });
+        result[group.key] = { id, name: renamed ? name : actual.name };
     }
     return result;
 }

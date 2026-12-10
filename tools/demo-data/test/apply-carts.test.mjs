@@ -74,12 +74,11 @@ describe('apply: Ausgaben', () => {
             world.fake.state.today = today;
             const { code, out } = await world.apply([], { now: new Date(`${today}T12:00:00Z`) });
             assert.equal(code, EXIT.OK, out);
-            const templates = world.fake.state.carts.filter(c => c.templateId !== null);
-            assert.equal(templates.length, 3);
+            assert.equal(world.fake.state.templates.size, 3);
             const m = world.manifest();
             for (const c of group('household').carts.filter(x => x.recurrence === 'MONTHLY')) {
                 const cart = world.fake.state.carts.find(x => x.id === m.objectId(manifestKey.cart(c)));
-                assert.equal(cart.nextExecutionDate, expected[c.title], c.key);
+                assert.equal(world.fake.state.templates.get(cart.templateId).next, expected[c.title], c.key);
                 assert.equal(m.object(manifestKey.template(c)).id, cart.templateId);
                 assert.equal(m.object(manifestKey.cart(c)).createdOn, today);
             }
