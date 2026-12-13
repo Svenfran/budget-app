@@ -3,6 +3,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.entity;
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason;
 
 import javax.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -47,6 +48,10 @@ public class GroupInvitation {
     @Enumerated(EnumType.STRING)
     @Column(name = "revoke_reason", length = 20)
     private InvitationRevokeReason revokeReason;
+
+    /** Beteiligungsbeginn (DIV-134): {@code null} = ab Beitritt, sonst fester UTC-Tag; während der Gültigkeit unveränderlich. */
+    @Column(name = "cost_share_start", updatable = false)
+    private LocalDate costShareStart;
 
     public GroupInvitation() {
     }
@@ -146,6 +151,14 @@ public class GroupInvitation {
         this.revokeReason = revokeReason;
     }
 
+    public LocalDate getCostShareStart() {
+        return costShareStart;
+    }
+
+    public void setCostShareStart(LocalDate costShareStart) {
+        this.costShareStart = costShareStart;
+    }
+
     /** Ohne {@code codeHash} und {@code codeEncrypted}: Code-Ableitungen gehören nicht ins Log. */
     @Override
     public String toString() {
@@ -157,6 +170,7 @@ public class GroupInvitation {
                 ", expiresAt=" + expiresAt +
                 ", revokedAt=" + revokedAt +
                 ", revokeReason=" + revokeReason +
+                ", costShareStart=" + costShareStart +
                 '}';
     }
 }

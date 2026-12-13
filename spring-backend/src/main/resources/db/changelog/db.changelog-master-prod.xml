@@ -81,4 +81,6 @@
 
     <include context="prod" file="db/changelog/release-1.x/20261208120000-3_groupDateCreatedNotNull.xml" relativeToChangelogFile="false"/>
 
+    <include context="prod" file="db/changelog/release-1.x/20261213120000-1_addInvitationCostShareStart.xml" relativeToChangelogFile="false"/>
+
 </databaseChangeLog>

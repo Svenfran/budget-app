@@ -1,6 +1,8 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service;
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.CostShareMode;
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupSideNavDto;
@@ -10,6 +12,8 @@ import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitation
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidInvitationCostShareStartException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationSettingsConflictException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
@@ -24,9 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -98,21 +104,59 @@ public class GroupInvitationService {
         }
     }
 
-    /** Gibt die aktive Einladung zurück oder erstellt eine neue (7 Tage gültig). */
+    /**
+     * Legacy-Aufruf ohne Body (ältere Apps): wie {@link #createInvitation(Long, CreateGroupInvitationDto)} mit
+     * {@code null}. Eigene {@code @Transactional}, weil der interne Aufruf am Proxy vorbeigeht.
+     */
     @Transactional(rollbackFor = Exception.class)
     public CreatedInvitation createInvitation(Long groupId)
             throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
+        try {
+            return createInvitation(groupId, null);
+        } catch (InvalidInvitationCostShareStartException | InvitationSettingsConflictException e) {
+            // ohne Body nicht erreichbar
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Gibt die aktive Einladung zurück oder erstellt eine neue (7 Tage gültig). Beteiligungsbeginn (DIV-134, R2 Kap. 7.3),
+     * Reihenfolge: Gruppensperre → Owner → Body prüfen und auflösen → aktiven Code bewerten.
+     * <ul>
+     *   <li>Ohne Body (ältere Apps): ein aktiver Code wird immer unverändert zurückgegeben, sonst ein neuer „ab Beitritt“.</li>
+     *   <li>Mit Body und aktivem Code: gleiche Einstellung → zurückgeben; abweichend ohne {@code replaceExisting} → 409,
+     *       nichts ändern; mit {@code replaceExisting} → beenden ({@code REPLACED}) und neu erstellen, in dieser
+     *       Transaktion unter der Gruppensperre (K3).</li>
+     *   <li>Abgelaufener oder nicht entschlüsselbarer Code: wie bisher ersetzen.</li>
+     * </ul>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public CreatedInvitation createInvitation(Long groupId, CreateGroupInvitationDto body)
+            throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException,
+            InvalidInvitationCostShareStartException, InvitationSettingsConflictException {
         var user = dataLoaderService.getAuthenticatedUser();
         var group = dataLoaderService.loadGroupForUpdate(groupId);
         verificationService.verifyIsGroupOwner(user, group);
         var now = now();
+        var requestedStart = body == null ? null : requestedCostShareStart(body, group, now.toLocalDate());
+        var replaceExisting = body != null && Boolean.TRUE.equals(body.getReplaceExisting());
 
         var open = invitationRepository.findFirstByGroupIdAndRevokedAtIsNull(group.getId());
         if (open.isPresent()) {
             var invitation = open.get();
             if (invitation.isActiveAt(now)) {
                 try {
-                    return new CreatedInvitation(toDto(invitation), false);
+                    var active = toDto(invitation);
+                    if (body == null || (!replaceExisting
+                            && Objects.equals(invitation.getCostShareStart(), requestedStart))) {
+                        return new CreatedInvitation(active, false);
+                    }
+                    if (!replaceExisting) {
+                        throw new InvitationSettingsConflictException(invitation.getCostShareStart());
+                    }
+                    invitationRepository.revokeOpenByGroupId(group.getId(), now, InvitationRevokeReason.REPLACED);
+                    LOG.info("event=group_invitation_replaced invitationId={} groupId={} reason=replace_requested",
+                            invitation.getId(), group.getId());
                 } catch (GroupInvitationDecryptionException e) {
                     endUnreadable(invitation, now);
                 }
@@ -132,9 +176,10 @@ public class GroupInvitationService {
         invitation.setCreatedByUserId(user.getId());
         invitation.setCreatedAt(now);
         invitation.setExpiresAt(now.plus(validity));
+        invitation.setCostShareStart(requestedStart);
         invitationRepository.save(invitation);
-        LOG.info("event=group_invitation_created invitationId={} groupId={} userId={} expiresAt={}",
-                invitation.getId(), group.getId(), user.getId(), invitation.getExpiresAt());
+        LOG.info("event=group_invitation_created invitationId={} groupId={} userId={} expiresAt={} costShareStart={}",
+                invitation.getId(), group.getId(), user.getId(), invitation.getExpiresAt(), requestedStart);
         return new CreatedInvitation(toDto(invitation, code), true);
     }
 
@@ -227,6 +272,29 @@ public class GroupInvitationService {
         return new GroupSideNavDto(group);
     }
 
+    /**
+     * Gewünschter Beteiligungsbeginn aus dem Body (DIV-134, P-2 streng): {@code null} = ab Beitritt. Fehlender Modus,
+     * {@code CUSTOM} ohne Datum bzw. außerhalb {@code [group.startDate, today]} oder ein Datum zu einem anderen Modus → 400.
+     */
+    private static LocalDate requestedCostShareStart(CreateGroupInvitationDto body, Group group, LocalDate today)
+            throws InvalidInvitationCostShareStartException {
+        var mode = body.getCostShareMode();
+        var date = body.getCostShareStart();
+        if (mode == null || (mode != CostShareMode.CUSTOM && date != null)) {
+            throw new InvalidInvitationCostShareStartException();
+        }
+        return switch (mode) {
+            case JOIN_DATE -> null;
+            case GROUP_START -> group.getStartDate();
+            case CUSTOM -> {
+                if (date == null || date.isBefore(group.getStartDate()) || date.isAfter(today)) {
+                    throw new InvalidInvitationCostShareStartException();
+                }
+                yield date;
+            }
+        };
+    }
+
     private Group loadOwnedGroupForUpdate(Long groupId)
             throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
@@ -258,7 +326,8 @@ public class GroupInvitationService {
 
     private static GroupInvitationDto toDto(GroupInvitation invitation, String code) {
         return new GroupInvitationDto(GroupInvitationCodes.format(code),
-                invitation.getCreatedAt().toInstant(ZoneOffset.UTC), invitation.getExpiresAt().toInstant(ZoneOffset.UTC));
+                invitation.getCreatedAt().toInstant(ZoneOffset.UTC), invitation.getExpiresAt().toInstant(ZoneOffset.UTC),
+                invitation.getCostShareStart());
     }
 
     private LocalDateTime now() {

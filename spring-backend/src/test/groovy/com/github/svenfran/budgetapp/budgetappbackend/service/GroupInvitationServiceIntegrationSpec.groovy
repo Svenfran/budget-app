@@ -1,11 +1,15 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.CostShareMode
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidInvitationCostShareStartException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationSettingsConflictException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException
@@ -24,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 
 import java.time.Duration
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
@@ -93,6 +98,64 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         zweite.invitation().code == erste.invitation().code
         zweite.invitation().expiresAt == erste.invitation().expiresAt
         status.get().code == erste.invitation().code
+    }
+
+    def "DIV-134: Ab Gruppenbeginn speichert den Gruppenbeginn als festes Datum, ab Beitritt NULL"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def groupId = wg.group.id
+        loginAs(wg.owner)
+        LOG.info('Szenario: Gruppe {} (Beginn 2025-01-01), Owner {}, keine Einladung', groupId, wg.owner.id)
+
+        when:
+        def ersteDto = groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.GROUP_START, null, null)).invitation()
+        flushAndClear()
+        def erste = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        def zweiteDto = groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, true)).invitation()
+        flushAndClear()
+        def zweite = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        def alt = groupInvitationRepository.findById(erste.id).get()
+        LOG.info('createInvitation GROUP_START -> {} (gespeichert {}); JOIN_DATE mit replaceExisting -> {} (gespeichert {}); '
+                + 'alte Einladung {} beendet {}', ersteDto.costShareStart, erste.costShareStart, zweiteDto.costShareStart,
+                zweite.costShareStart, alt.id, alt.revokeReason)
+
+        then:
+        ersteDto.costShareStart == LocalDate.of(2025, 1, 1)
+        erste.costShareStart == LocalDate.of(2025, 1, 1)
+        zweiteDto.costShareStart == null
+        zweite.costShareStart == null
+        zweite.id != erste.id
+        alt.revokeReason == InvitationRevokeReason.REPLACED
+    }
+
+    def "DIV-134: Konflikt und ungültiger Body werfen, ohne die aktive Einladung zu ändern"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def groupId = wg.group.id
+        loginAs(wg.owner)
+        groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.CUSTOM, LocalDate.of(2025, 3, 10), null))
+        flushAndClear()
+        def aktivId = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get().id
+        LOG.info('Szenario: Gruppe {} mit aktiver Einladung {} ab 2025-03-10; Owner sendet {}', groupId, aktivId, body)
+
+        when:
+        LOG.info('createInvitation(Gruppe {}, {}), erwartet {}', groupId, body, erwartet.simpleName)
+        groupInvitationService.createInvitation(groupId, body)
+
+        then:
+        thrown(erwartet)
+        def offen = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        offen.id == aktivId
+        offen.costShareStart == LocalDate.of(2025, 3, 10)
+
+        where:
+        body                                                                                  || erwartet
+        new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, null)                     || InvitationSettingsConflictException
+        new CreateGroupInvitationDto(CostShareMode.CUSTOM, LocalDate.of(2025, 6, 16), true)   || InvalidInvitationCostShareStartException
+        new CreateGroupInvitationDto(null, null, true)                                        || InvalidInvitationCostShareStartException
     }
 
     def "Status ohne Einladung ist leer"() {

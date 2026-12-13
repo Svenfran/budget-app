@@ -1,5 +1,7 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.CostShareMode
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException
@@ -230,6 +232,64 @@ class GroupInvitationConcurrencyIntegrationSpec extends IntegrationSpec {
         mitglieder == [cleo.id]
         offen == 0
         gesamt == 1
+    }
+
+    // ----- replaceExisting gegen Beitritt (DIV-134, T18) -----
+
+    def "replaceExisting zuerst, dann Beitritt mit dem alten Code: 410, kein Beitritt, ein neuer offener Code"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def groupId = wg.group.id
+        def code = erstellen(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {} mit Einladung; T1 ersetzt per replaceExisting und hält offen, T2 Cleo {} tritt mit altem Code bei',
+                groupId, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(wg.owner, { ersetzen(groupId) }, cleo, { groupInvitationService.join(code, cleo.id).id })
+        def mitglieder = mitglieder(groupId)
+        def (offen, gesamt) = einladungen(groupId)
+        LOG.info('T1 -> {}, T2 -> {}; Mitglieder {}, offene Einladungen {} von {}', r1, name(r2), mitglieder, offen, gesamt)
+
+        then:
+        r1 == 'ok'
+        r2 instanceof GroupInvitationExpiredException
+        mitglieder == []
+        offen == 1
+        gesamt == 2
+    }
+
+    def "Beitritt zuerst, dann replaceExisting: Mitglied, alter Code REPLACED, ein neuer offener Code"() {
+        given:
+        def wg = fixtures.group()
+        def cleo = fixtures.user()
+        def groupId = wg.group.id
+        def code = erstellen(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {} mit Einladung; T1 Cleo {} tritt bei und hält offen, T2 ersetzt per replaceExisting',
+                groupId, cleo.id)
+
+        when:
+        def (r1, r2) = ueberlappend(cleo, { groupInvitationService.join(code, cleo.id).id }, wg.owner, { ersetzen(groupId) })
+        def mitglieder = mitglieder(groupId)
+        def (offen, gesamt) = einladungen(groupId)
+        def ersetzt = jdbcTemplate.queryForObject(
+                "select count(*) from group_invitation where group_id = ? and revoke_reason = 'REPLACED'", Integer, groupId)
+        LOG.info('T1 -> {}, T2 -> {}; Mitglieder {}, offene Einladungen {} von {}, REPLACED {}', r1, r2, mitglieder,
+                offen, gesamt, ersetzt)
+
+        then:
+        r1 == groupId
+        r2 == 'ok'
+        mitglieder == [cleo.id]
+        offen == 1
+        gesamt == 2
+        ersetzt == 1
+    }
+
+    /** Ersetzt die aktive Einladung ausdrücklich (replaceExisting, ab Beitritt); Ergebnis 'ok' für den Vergleich. */
+    private String ersetzen(Long groupId) {
+        groupInvitationService.createInvitation(groupId, new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, true))
+        'ok'
     }
 
     /** Erstellt als Owner eine Einladung (eigene Transaktion) und liefert den normalisierten Code. */

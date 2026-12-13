@@ -1,6 +1,7 @@
 package com.github.svenfran.budgetapp.budgetappbackend.controller;
 
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIpResolver;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
@@ -70,11 +71,17 @@ public class GroupInvitationController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
-    /** 201 mit einer neuen Einladung, 200 mit der bereits aktiven (idempotent). */
+    /**
+     * 201 mit einer neuen Einladung, 200 mit der bereits aktiven (idempotent). Optionaler Body (DIV-134) mit dem
+     * Beteiligungsbeginn; ohne Body unverändertes Verhalten. 400 {@code INVITATION_COST_SHARE_START_INVALID},
+     * 409 {@code INVITATION_SETTINGS_CONFLICT}.
+     */
     @PostMapping("/groups/{groupId}/invitation")
-    public ResponseEntity<GroupInvitationDto> createInvitation(@PathVariable("groupId") Long groupId)
-            throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
-        var result = groupInvitationService.createInvitation(groupId);
+    public ResponseEntity<GroupInvitationDto> createInvitation(@PathVariable("groupId") Long groupId,
+                                                               @RequestBody(required = false) CreateGroupInvitationDto body)
+            throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException,
+            InvalidInvitationCostShareStartException, InvitationSettingsConflictException {
+        var result = groupInvitationService.createInvitation(groupId, body);
         return new ResponseEntity<>(result.invitation(), result.created() ? HttpStatus.CREATED : HttpStatus.OK);
     }
 

@@ -40,6 +40,8 @@ public enum ApiErrorCode {
     INVALID_AMOUNT,
     /** Gruppenbeginn beim Anlegen nach dem heutigen UTC-Tag (DIV-132). */
     GROUP_START_DATE_INVALID,
+    /** Body beim Erstellen eines Einladungscodes ungültig, z. B. Datum außerhalb [Gruppenbeginn, heute] (DIV-134). */
+    INVITATION_COST_SHARE_START_INVALID,
     /** Neues Passwort verletzt die Passwortregel (DIV-121). */
     INVALID_PASSWORD,
     /** Reset-Code falsch, abgelaufen, verwendet oder ersetzt bzw. unbekannte Adresse (DIV-121); Grund nur im Log. */
@@ -63,6 +65,8 @@ public enum ApiErrorCode {
     // 409
     SETTLEMENT_CART_NOT_EDITABLE,
     CURRENCY_CHANGE_CONFIRMATION_REQUIRED,
+    /** Aktiver Einladungscode mit anderem Beteiligungsbeginn, ohne replaceExisting (DIV-134); details.costShareStart. */
+    INVITATION_SETTINGS_CONFLICT,
 
     // 410
     /** Einladung abgelaufen oder widerrufen (DIV-125). */
