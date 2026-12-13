@@ -2,27 +2,38 @@ package com.github.svenfran.budgetapp.budgetappbackend.dto;
 
 import com.github.svenfran.budgetapp.budgetappbackend.entity.Group;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
+/**
+ * Mitgliederliste einer Gruppe ({@code GET /api/groups/members/{groupId}}, Payloads {@code add-group-member} und
+ * {@code remove-group-member}). DIV-134: je Mitglied und für den Owner der Beginn des aktuellen Zeitraums
+ * ({@code members[].membershipStart}, {@code ownerMembershipStart}) aus den offenen Historienzeilen; ohne offene Zeile
+ * {@code null}. Steht der Owner zugleich in {@code members} (Altdaten), tragen beide den Beginn seiner OWNER-Zeile.
+ */
 public class GroupMembersDto extends GroupSideNavDto{
 
     private String ownerName;
     private Long ownerId;
-    private List<UserDto> members;
+    private LocalDate ownerMembershipStart;
+    private List<GroupMemberDto> members;
     private UserDto updatedMember;
 
-    public GroupMembersDto(Group group) {
-        super(group);
-        this.ownerName = group.getOwner().getName();
-        this.ownerId = group.getOwner().getId();
-        this.members = group.getMembers().stream().map(UserDto::new).toList();
+    /** @param membershipStarts Beginn (UTC-Tag) der offenen Historienzeile je User-ID */
+    public GroupMembersDto(Group group, Map<Long, LocalDate> membershipStarts) {
+        this(group, null, membershipStarts);
     }
 
-    public GroupMembersDto(Group group, UserDto updatedMember) {
+    /** @param membershipStarts Beginn (UTC-Tag) der offenen Historienzeile je User-ID */
+    public GroupMembersDto(Group group, UserDto updatedMember, Map<Long, LocalDate> membershipStarts) {
         super(group);
         this.ownerName = group.getOwner().getName();
         this.ownerId = group.getOwner().getId();
-        this.members = group.getMembers().stream().map(UserDto::new).toList();
+        this.ownerMembershipStart = membershipStarts.get(ownerId);
+        this.members = group.getMembers().stream()
+                .map(member -> new GroupMemberDto(member, membershipStarts.get(member.getId())))
+                .toList();
         this.updatedMember = updatedMember;
     }
 
@@ -38,12 +49,20 @@ public class GroupMembersDto extends GroupSideNavDto{
         this.ownerName = ownerName;
     }
 
-    public List<UserDto> getMembers() {
+    public List<GroupMemberDto> getMembers() {
         return members;
     }
 
-    public void setMembers(List<UserDto> members) {
+    public void setMembers(List<GroupMemberDto> members) {
         this.members = members;
+    }
+
+    public LocalDate getOwnerMembershipStart() {
+        return ownerMembershipStart;
+    }
+
+    public void setOwnerMembershipStart(LocalDate ownerMembershipStart) {
+        this.ownerMembershipStart = ownerMembershipStart;
     }
 
     public Long getOwnerId() {

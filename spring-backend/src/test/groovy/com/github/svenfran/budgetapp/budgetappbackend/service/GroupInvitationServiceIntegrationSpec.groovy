@@ -880,6 +880,29 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         einkaeufeNachher == einkaeufeVorher
     }
 
+    def "T23 (AK9): add-group-member-Payload trägt den Mitgliedschaftsbeginn des Neuen (rückwirkend) und den des Owners"() {
+        given:
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = gruppe2026(members: [ben])
+        def code = einladungAb(wg, tag('01.10.'))
+        def (groupId, cleoId, benId) = [wg.group.id, cleo.id, ben.id]
+        def payload = null // vor when: deklariert, weil Spock die Interaktion aus then: vorzieht
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} (Owner und Ben {} ab 01.01.), Code ab 01.10.; Cleo {} tritt am {} bei', groupId, benId,
+                cleoId, testClock.today)
+
+        when:
+        groupInvitationService.join(code, cleoId, tag('01.10.'))
+        LOG.info('join -> add-group-member gesendet (Inhalt siehe Interaktion)')
+
+        then:
+        1 * notificationService.sendGroupMemberAddedNotification(groupId, _) >> { args -> payload = args[1] }
+        payload.ownerMembershipStart == tag('01.01.')
+        payload.members.collectEntries { [(it.id): it.membershipStart] } == [(benId): tag('01.01.'), (cleoId): tag('01.10.')]
+        payload.updatedMember.id == cleoId
+    }
+
     /** Gruppe mit Owner ab 01.01.2026 (= Gruppenbeginn); Uhr auf 07.12.2026 10:00 UTC. */
     private def gruppe2026(Map args = [:]) {
         def wg = fixtures.group([memberSince: tag('01.01.')] + args)

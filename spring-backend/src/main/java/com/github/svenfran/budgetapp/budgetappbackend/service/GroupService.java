@@ -17,8 +17,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -129,7 +131,14 @@ public class GroupService {
         var user = dataLoaderService.getAuthenticatedUser();
         var group = dataLoaderService.loadGroup(groupId);
         verificationService.verifyIsPartOfGroup(user, group);
-        return new GroupMembersDto(group);
+        return new GroupMembersDto(group, membershipStarts(gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId())));
+    }
+
+    /** Beginn (UTC-Tag) der offenen Historienzeilen je User-ID für {@link GroupMembersDto} (DIV-134). */
+    private static Map<Long, LocalDate> membershipStarts(List<GroupMembershipHistory> openRows) {
+        var starts = new HashMap<Long, LocalDate>();
+        openRows.forEach(row -> starts.put(row.getUserId(), DateUtils.toLocalDate(row.getMembershipStart())));
+        return starts;
     }
 
     /**
@@ -215,7 +224,10 @@ public class GroupService {
         group.addMember(newMember);
         groupMembershipHistoryService.startGroupMembershipForMember(newMember, group, membershipStart);
         setIsDeletedForCart(group, newMember, false);
-        return new GroupMembersDto(groupRepository.save(group), new UserDto(newMember));
+        var saved = groupRepository.save(group);
+        // die Abfrage flusht die neue Historienzeile vorher (FlushMode AUTO), der Beginn des Neuen ist also enthalten
+        return new GroupMembersDto(saved, new UserDto(newMember),
+                membershipStarts(gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId())));
     }
 
     @Transactional
@@ -232,7 +244,9 @@ public class GroupService {
 
         deactivateCartTemplatesForUserAndGroup(removeGroupMemberDto.getMember().getId(), group.getId());
 
-        var groupMemberDto = new GroupMembersDto(groupRepository.save(group), new UserDto(removedMember));
+        // history: offene Zeilen vor dem Entfernen; die der Verbleibenden sind unverändert, der Entfernte steht nicht mehr in members
+        var groupMemberDto = new GroupMembersDto(groupRepository.save(group), new UserDto(removedMember),
+                membershipStarts(history));
         notificationService.sendGroupMemberRemovedNotification(
                 history,
                 groupMemberDto
