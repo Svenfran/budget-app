@@ -2,6 +2,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.service
 
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIp
 import com.github.svenfran.budgetapp.budgetappbackend.constants.LoginAttemptScope
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationAcceptDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
@@ -158,8 +159,8 @@ class GroupJoinServiceCommitIntegrationSpec extends IntegrationSpec {
         LOG.info('Szenario: Gruppe {} mit Einladung; Cleo {} tritt über die Fassade bei, danach ein zweites Mal', wg.group.id, cleo.id)
 
         when:
-        def gruppe = groupJoinService.join(new GroupInvitationCodeDto(code), IP)
-        def zweiter = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def gruppe = groupJoinService.join(new GroupInvitationAcceptDto(code, null), IP)
+        def zweiter = versuchBeitritt { groupJoinService.join(new GroupInvitationAcceptDto(code, null), IP) }
         def mitglieder = mitglieder(wg.group.id)
         def historie = offeneHistorie(wg.group.id, cleo.id)
         def stand = zaehler(cleo.id)
@@ -185,7 +186,7 @@ class GroupJoinServiceCommitIntegrationSpec extends IntegrationSpec {
         LOG.info('Szenario: Cleo {} hat 20 Vorschauen für Gruppe {} abgerufen', cleo.id, wg.group.id)
 
         when:
-        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationAcceptDto(code, null), IP) }
         def mitglieder = mitglieder(wg.group.id)
         LOG.info('Beitritt -> {}, Mitglieder {}', ergebnis, mitglieder)
 
@@ -208,7 +209,7 @@ class GroupJoinServiceCommitIntegrationSpec extends IntegrationSpec {
                 wg.group.id, ben.id, einkaufId, historieVorher)
 
         when:
-        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationCodeDto(code), IP) }
+        def ergebnis = versuchBeitritt { groupJoinService.join(new GroupInvitationAcceptDto(code, null), IP) }
         def mitglieder = mitglieder(wg.group.id)
         def historieNachher = historieGesamt(wg.group.id, ben.id)
         def geloescht = jdbcTemplate.queryForObject('select is_deleted from cart where id = ?', Boolean, einkaufId)

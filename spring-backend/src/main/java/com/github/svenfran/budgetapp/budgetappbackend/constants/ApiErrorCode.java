@@ -67,6 +67,10 @@ public enum ApiErrorCode {
     CURRENCY_CHANGE_CONFIRMATION_REQUIRED,
     /** Aktiver Einladungscode mit anderem Beteiligungsbeginn, ohne replaceExisting (DIV-134); details.costShareStart. */
     INVITATION_SETTINGS_CONFLICT,
+    /** Beteiligungsbeginn für diesen Nutzer nicht ermittelbar: Datum außerhalb des Bereichs, Historie inkonsistent (DIV-134). */
+    INVITATION_START_INVALID,
+    /** Beitritt mit festem Beginn ohne passende Bestätigung (DIV-134); details.costShareStart, details.startResult. */
+    INVITATION_START_CONFIRMATION_REQUIRED,
 
     // 410
     /** Einladung abgelaufen oder widerrufen (DIV-125). */

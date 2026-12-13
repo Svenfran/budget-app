@@ -2,6 +2,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.controller;
 
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIpResolver;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationAcceptDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
@@ -46,19 +47,23 @@ public class GroupInvitationController {
     public ResponseEntity<GroupInvitationPreviewDto> preview(@RequestBody(required = false) GroupInvitationCodeDto dto,
                                                              HttpServletRequest httpRequest)
             throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
-            GroupInvitationExpiredException {
+            GroupInvitationExpiredException, InvitationStartInvalidException {
         return ResponseEntity.ok(groupJoinService.preview(dto, clientIpResolver.resolve(httpRequest)));
     }
 
     /**
      * Beitritt per Code (jeder angemeldete Nutzer): 200 mit der Gruppe wie in der Seitenleiste. Zusätzlich zu den
-     * Fehlern der Vorschau 403 {@code MEMBER_ALREADY_EXISTS}, wenn der Nutzer schon Owner oder Mitglied ist.
+     * Fehlern der Vorschau 403 {@code MEMBER_ALREADY_EXISTS}, wenn der Nutzer schon Owner oder Mitglied ist, und
+     * (DIV-134) 409 {@code INVITATION_START_CONFIRMATION_REQUIRED}, wenn bei festem Beteiligungsbeginn die Bestätigung
+     * {@code confirmedCostShareStart} fehlt oder abweicht. Vorschau und Beitritt: 409 {@code INVITATION_START_INVALID},
+     * wenn der Beginn nicht ermittelbar ist.
      */
     @PostMapping("/invitations/accept")
-    public ResponseEntity<GroupSideNavDto> accept(@RequestBody(required = false) GroupInvitationCodeDto dto,
+    public ResponseEntity<GroupSideNavDto> accept(@RequestBody(required = false) GroupInvitationAcceptDto dto,
                                                   HttpServletRequest httpRequest)
             throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
-            GroupInvitationExpiredException, MemberAlreadyExistsException {
+            GroupInvitationExpiredException, MemberAlreadyExistsException, InvitationStartInvalidException,
+            InvitationStartConfirmationRequiredException {
         return ResponseEntity.ok(groupJoinService.join(dto, clientIpResolver.resolve(httpRequest)));
     }
 

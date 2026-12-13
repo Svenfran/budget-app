@@ -206,13 +206,14 @@ public class GroupService {
 
     /**
      * Nimmt einen Nutzer als Mitglied auf, ohne Prüfungen und ohne Notification (DIV-125): Mitgliedschaft, neue
-     * MEMBER-Historie ab heute, Einkäufe eines ehemaligen Mitglieds wieder sichtbar. Einziger Aufrufer ist der Beitritt
+     * MEMBER-Historie ab {@code membershipStart} (DIV-134: vom Aufrufer ermittelt, ggf. rückwirkend), Einkäufe eines
+     * ehemaligen Mitglieds wieder sichtbar. Einziger Aufrufer ist der Beitritt
      * per Einladungscode (seit DIV-129 gibt es kein Hinzufügen per E-Mail mehr); Rechte, Sperren und Notification
      * verantwortet der Aufrufer in seiner Transaktion.
      */
-    public GroupMembersDto addMemberInternal(Group group, User newMember) {
+    public GroupMembersDto addMemberInternal(Group group, User newMember, Date membershipStart) {
         group.addMember(newMember);
-        groupMembershipHistoryService.startGroupMembershipForMember(newMember, group);
+        groupMembershipHistoryService.startGroupMembershipForMember(newMember, group, membershipStart);
         setIsDeletedForCart(group, newMember, false);
         return new GroupMembersDto(groupRepository.save(group), new UserDto(newMember));
     }

@@ -87,6 +87,8 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(SettlementCartNotEditableException.class, ApiErrorCode.SETTLEMENT_CART_NOT_EDITABLE),
             entry(CurrencyChangeConfirmationRequiredException.class, ApiErrorCode.CURRENCY_CHANGE_CONFIRMATION_REQUIRED),
             entry(InvitationSettingsConflictException.class, ApiErrorCode.INVITATION_SETTINGS_CONFLICT),
+            entry(InvitationStartInvalidException.class, ApiErrorCode.INVITATION_START_INVALID),
+            entry(InvitationStartConfirmationRequiredException.class, ApiErrorCode.INVITATION_START_CONFIRMATION_REQUIRED),
             entry(GroupInvitationExpiredException.class, ApiErrorCode.INVITATION_EXPIRED)
     );
 
@@ -209,7 +211,9 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     @ExceptionHandler(value = {
             SettlementCartNotEditableException.class,
             CurrencyChangeConfirmationRequiredException.class,
-            InvitationSettingsConflictException.class
+            InvitationSettingsConflictException.class,
+            InvitationStartInvalidException.class,
+            InvitationStartConfirmationRequiredException.class
     })
     protected ResponseEntity<Object> handleConflict(Exception ex, WebRequest request) {
         return buildResponse(ex, HttpStatus.CONFLICT, request);

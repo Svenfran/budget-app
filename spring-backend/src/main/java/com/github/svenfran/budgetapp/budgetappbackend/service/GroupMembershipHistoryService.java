@@ -49,7 +49,12 @@ public class GroupMembershipHistoryService {
 
     // Ein neuer Nutzer wird hinzugefügt
     public void startGroupMembershipForMember(User user, Group group) {
-        var groupMembership = createGroupMembership(user, group, Date.from(clock.instant()));
+        startGroupMembershipForMember(user, group, Date.from(clock.instant()));
+    }
+
+    // Beitritt per Code mit ermitteltem Beginn (DIV-134), ggf. rückwirkend; created_at bleibt „jetzt“
+    public void startGroupMembershipForMember(User user, Group group, Date membershipStart) {
+        var groupMembership = createGroupMembership(user, group, membershipStart);
         groupMembership.setType(TypeEnum.MEMBER);
         groupMembershipHistoryRepository.save(groupMembership);
     }

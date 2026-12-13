@@ -1,11 +1,14 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service;
 
 import com.github.svenfran.budgetapp.budgetappbackend.config.ClientIp;
+import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationAcceptDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationCodeDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupInvitationPreviewDto;
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupSideNavDto;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationStartConfirmationRequiredException;
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationStartInvalidException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.TooManyGroupInvitationAttemptsException;
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException;
@@ -36,7 +39,7 @@ public class GroupJoinService {
     /** Vorschau der Gruppe zum Code; zählt für das Rate-Limit, auch wenn der Code ungültig ist. */
     public GroupInvitationPreviewDto preview(GroupInvitationCodeDto dto, ClientIp client)
             throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
-            GroupInvitationExpiredException {
+            GroupInvitationExpiredException, InvitationStartInvalidException {
         var userId = dataLoaderService.getAuthenticatedUser().getId();
         rateLimiter.acquire(userId, client);
         return groupInvitationService.preview(normalize(dto), userId);
@@ -44,14 +47,16 @@ public class GroupJoinService {
 
     /**
      * Beitritt zur Gruppe des Codes; zählt für dasselbe Rate-Limit wie die Vorschau. Die Fachtransaktion prüft die
-     * Einladung erneut unter der Gruppensperre und lädt den Nutzer selbst.
+     * Einladung erneut unter der Gruppensperre und lädt den Nutzer selbst; DIV-134: mit der optionalen Bestätigung des
+     * Beteiligungsbeginns.
      */
-    public GroupSideNavDto join(GroupInvitationCodeDto dto, ClientIp client)
+    public GroupSideNavDto join(GroupInvitationAcceptDto dto, ClientIp client)
             throws UserNotFoundException, TooManyGroupInvitationAttemptsException, InvalidGroupInvitationException,
-            GroupInvitationExpiredException, MemberAlreadyExistsException {
+            GroupInvitationExpiredException, MemberAlreadyExistsException, InvitationStartInvalidException,
+            InvitationStartConfirmationRequiredException {
         var userId = dataLoaderService.getAuthenticatedUser().getId();
         rateLimiter.acquire(userId, client);
-        return groupInvitationService.join(normalize(dto), userId);
+        return groupInvitationService.join(normalize(dto), userId, dto == null ? null : dto.getConfirmedCostShareStart());
     }
 
     private static String normalize(GroupInvitationCodeDto dto) throws InvalidGroupInvitationException {
