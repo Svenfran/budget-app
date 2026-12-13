@@ -1,7 +1,9 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.CostShareMode
 import com.github.svenfran.budgetapp.budgetappbackend.dto.CartDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.CategoryDto
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
@@ -21,6 +23,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
 
 import java.time.Duration
 import java.time.LocalDate
@@ -53,6 +56,8 @@ class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
     @Autowired GroupService groupService
     @Autowired CartService cartService
     @Autowired CategoryRepository categoryRepository
+    @Autowired GroupInvitationService groupInvitationService
+    @Autowired JdbcTemplate jdbcTemplate
 
     def "Austritt und Eintritt über den Jahreswechsel: Jahre 2024 und 2025 sowie Gesamtübersicht"() {
         given: "Anna (Owner) seit 01.01.2024, Ben 01.01.–31.12.2024, Cleo ab 01.01.2025 10 Uhr (Beitritt mit Uhrzeit)"
@@ -787,6 +792,144 @@ class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
         fall                   | start            | tag1             | tag2              | vortag
         'Pflichtszenario'      | of(2026, 12, 1)  | of(2026, 12, 1)  | of(2026, 12, 10)  | of(2026, 11, 30)
         'mehrere Jahre zurück' | of(2019, 1, 1)   | of(2019, 1, 1)   | of(2019, 1, 10)   | of(2018, 12, 31)
+    }
+
+    // ----- DIV-134: rückwirkender Beitritt per Code; Berechnung unverändert (E2, E9), Gruppe ab 01.01.2026 -----
+
+    def "DIV-134 T16 Szenario F (AK4): Clara tritt per Code rückwirkend ab Gruppenbeginn bei: Anna +50, Ben +50, Clara −100, Ausgleichszahlung unverändert"() {
+        given: "Anna (Owner) und Ben seit 01.01.2026; Anna zahlt 300 am 10.03., Ben erstattet ihr 150 am 15.03."
+        def anna = fixtures.user(name: 'Anna')
+        def ben = fixtures.user(name: 'Ben')
+        def clara = fixtures.user(name: 'Clara')
+        def (annaId, benId, claraId) = [anna, ben, clara]*.id
+        def wg = fixtures.group(owner: anna, members: [ben], memberSince: of(2026, 1, 1))
+        fixtures.cart(wg, user: anna, amount: 300d, datePurchased: DateUtils.toDate(of(2026, 3, 10)))
+        flushAndClear()
+        zahlung(benId, annaId, 150d, wg, DateUtils.toDate(of(2026, 3, 15)))
+        def ausgleichVorher = ausgleich(wg.group.id)
+        def vorher = diffs(annaId, wg)
+        testClock.today = of(2026, 12, 7)
+        LOG.info('Szenario: Gruppe {}, Anna {} (Owner), Ben {}; Anna zahlt 300 am 2026-03-10, Ben erstattet 150; Salden vorher {}; ' +
+                'Clara {} tritt am {} per Code ab 2026-01-01 bei', wg.group.id, annaId, benId, vorher, claraId, testClock.today)
+
+        when:
+        beitrittPerCode(wg, claraId, of(2026, 1, 1))
+        def nachher = diffs(annaId, wg)
+        def ausgleichNachher = ausgleich(wg.group.id)
+        LOG.info('groupInvitationService.join(Clara, bestätigt 2026-01-01) -> Salden {}, Ausgleichszahlung {}', nachher,
+                ausgleichNachher)
+
+        then:
+        vorher == [(annaId): 0d, (benId): 0d] // ohne Clara: je 150, Bens Erstattung gleicht aus
+        nachher == [(annaId): 50d, (benId): 50d, (claraId): -100d]
+        diffSummeInCent(spendingsOverviewService.getSpendingsForGroupAndAllYears(wg.group.id).spendingsTotalYear.spendingsTotalUser) == 0L
+        ausgleichVorher*.cart_amount*.doubleValue().sort() == [-150d, 150d]
+        ausgleichNachher == ausgleichVorher
+    }
+
+    def "DIV-134 T16 (#fall): rückwirkendes Mitglied Clara wird wie jedes andere beteiligt, Salden #erwartet, Summe 0"() {
+        given: "Anna (Owner) und Ben seit 01.01.2026, Clara rückwirkend ab 01.01.2026 (Zeile angelegt am 07.12.)"
+        def anna = fixtures.user(name: 'Anna')
+        def ben = fixtures.user(name: 'Ben')
+        def clara = fixtures.user(name: 'Clara')
+        def (annaId, benId, claraId) = [anna, ben, clara]*.id
+        def wg = fixtures.group(owner: anna, members: [ben], memberSince: of(2026, 1, 1))
+        fixtures.membership(wg, clara, membershipStart: DateUtils.toDate(of(2026, 1, 1)), createdAt: at(of(2026, 12, 7), 10))
+        fixtures.cart(wg, user: anna, amount: betrag, datePurchased: DateUtils.toDate(of(2026, 3, 10)))
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Anna {} (Owner), Ben {}, Clara {} (rückwirkend); Anna zahlt {} am 2026-03-10', wg.group.id,
+                annaId, benId, claraId, betrag)
+
+        when:
+        def ergebnis = diffs(annaId, wg)
+        def summe = diffSummeInCent(spendingsOverviewService.getSpendingsForGroupAndAllYears(wg.group.id).spendingsTotalYear.spendingsTotalUser)
+        LOG.info('spendingsOverviewService.getSpendingsForGroupAndAllYears -> Salden {}, Summe {} Cent', ergebnis, summe)
+
+        then:
+        ergebnis == [(annaId): erwartet[0], (benId): erwartet[1], (claraId): erwartet[2]]
+        summe == 0L
+
+        where:
+        fall                                  | betrag || erwartet
+        'Rundung mit Cent-Rest, 100 auf drei' | 100d   || [66.66d, -33.33d, -33.33d]
+        'negativer Cart (R2 Kap. 12.3)'       | -60d   || [-40d, 20d, 20d]
+    }
+
+    def "DIV-134 T16: ehemaliges Mitglied und unterschiedliche Zeiträume neben einem rückwirkenden Beitritt, Summe 0"() {
+        given: "Anna (Owner) und Ben ab 01.01.2026, Dora 01.01.–31.03., Clara rückwirkend ab 01.02.; Einkäufe am 15.01., 10.03. und 10.05."
+        def anna = fixtures.user(name: 'Anna')
+        def ben = fixtures.user(name: 'Ben')
+        def clara = fixtures.user(name: 'Clara')
+        def dora = fixtures.user(name: 'Dora')
+        def (annaId, benId, claraId, doraId) = [anna, ben, clara, dora]*.id
+        def wg = fixtures.group(owner: anna, members: [ben], memberSince: of(2026, 1, 1))
+        fixtures.membership(wg, dora, membershipStart: DateUtils.toDate(of(2026, 1, 1)), membershipEnd: at(of(2026, 3, 31), 14))
+        fixtures.membership(wg, clara, membershipStart: DateUtils.toDate(of(2026, 2, 1)), createdAt: at(of(2026, 12, 7), 10))
+        fixtures.cart(wg, user: anna, amount: 30d, datePurchased: DateUtils.toDate(of(2026, 1, 15)))
+        fixtures.cart(wg, user: anna, amount: 80d, datePurchased: DateUtils.toDate(of(2026, 3, 10)))
+        fixtures.cart(wg, user: anna, amount: 30d, datePurchased: DateUtils.toDate(of(2026, 5, 10)))
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Anna {} (Owner), Ben {} ab 01.01., Dora {} 01.01.–31.03., Clara {} rückwirkend ab 01.02.; ' +
+                'Anna zahlt 30 (15.01.: Anna, Ben, Dora), 80 (10.03.: alle vier), 30 (10.05.: Anna, Ben, Clara)', wg.group.id,
+                annaId, benId, doraId, claraId)
+
+        when:
+        def ergebnis = diffs(annaId, wg)
+        def summe = diffSummeInCent(spendingsOverviewService.getSpendingsForGroupAndAllYears(wg.group.id).spendingsTotalYear.spendingsTotalUser)
+        LOG.info('spendingsOverviewService.getSpendingsForGroupAndAllYears -> Salden {}, Summe {} Cent', ergebnis, summe)
+
+        then: "Anteile: Anna 10+20+10, Ben 10+20+10, Dora 10+20, Clara 20+10"
+        ergebnis == [(annaId): 100d, (benId): -40d, (doraId): -30d, (claraId): -30d]
+        summe == 0L
+    }
+
+    def "DIV-134 T15: David tritt am Austrittstag per Code mit festem Datum wieder ein: am Einkauf dieses Tages genau einmal beteiligt"() {
+        given: "Anna (Owner) seit 01.01.2026, David 01.03.–01.10. (Austritt 14 Uhr); Anna zahlt 30 am 01.10."
+        def anna = fixtures.user(name: 'Anna')
+        def david = fixtures.user(name: 'David')
+        def (annaId, davidId) = [anna, david]*.id
+        def wg = fixtures.group(owner: anna, memberSince: of(2026, 1, 1))
+        fixtures.membership(wg, david, membershipStart: DateUtils.toDate(of(2026, 3, 1)), membershipEnd: at(of(2026, 10, 1), 14))
+        fixtures.cart(wg, user: anna, amount: 30d, datePurchased: DateUtils.toDate(of(2026, 10, 1)))
+        flushAndClear()
+        testClock.today = of(2026, 12, 7)
+        LOG.info('Szenario: Gruppe {}, Anna {} (Owner), David {} 01.03.–01.10.; Anna zahlt 30 am 01.10.; David tritt am {} per ' +
+                'Code ab 01.10. wieder ein', wg.group.id, annaId, davidId, testClock.today)
+
+        when:
+        beitrittPerCode(wg, davidId, of(2026, 10, 1))
+        def zeilen = membershipRepository.findByGroupIdAndUserId(wg.group.id, davidId)
+                .collect { [DateUtils.toLocalDate(it.membershipStart), it.membershipEnd == null ? null : DateUtils.toLocalDate(it.membershipEnd)] }
+                .sort { it[0] }
+        def uebersicht = spendingsOverviewService.getSpendingsForGroupAndAllYears(wg.group.id).spendingsTotalYear.spendingsTotalUser
+        LOG.info('groupInvitationService.join(David, bestätigt 2026-10-01) -> Zeiträume {}, Nutzer [sum, diff] {}', zeilen,
+                werte(uebersicht))
+
+        then:
+        zeilen == [[of(2026, 3, 1), of(2026, 10, 1)], [of(2026, 10, 1), null]]
+        anteile(uebersicht) == [(annaId): 15d, (davidId): 15d]
+        diffSummeInCent(uebersicht) == 0L
+    }
+
+    /**
+     * Beitritt per Code über den Produktivpfad (DIV-134): Owner erstellt einen Code mit festem Beteiligungsbeginn, der
+     * Nutzer tritt mit Bestätigung dieses Datums bei. Uhr (testClock) setzt der Aufrufer.
+     */
+    private void beitrittPerCode(GroupScenario wg, Long userId, LocalDate fest) {
+        loginAs(userRepository.findById(wg.owner.id).get())
+        def code = groupInvitationService.createInvitation(wg.group.id,
+                new CreateGroupInvitationDto(CostShareMode.CUSTOM, fest, null)).invitation().code.replace('-', '')
+        loginAs(userRepository.findById(userId).get())
+        groupInvitationService.join(code, userId, fest)
+        flushAndClear()
+    }
+
+    /** Ausgleichszahlungen der Gruppe mit ihren beiden Carts (ohne technische Zeitstempel), für den Vorher-nachher-Vergleich. */
+    private List<Map> ausgleich(Long groupId) {
+        jdbcTemplate.queryForList('''select s.id, s.payer_id, s.receiver_id, s.amount, s.date_purchased,
+                       c.id as cart_id, c.user_id as cart_user, c.amount as cart_amount, c.is_deleted
+                from settlement s join cart c on c.settlement_id = s.id
+                where s.group_id = ? order by s.id, c.id''', groupId)
     }
 
     /** Einkauf, wie ihn die App über CartService anlegt (ohne Wiederholung). */
