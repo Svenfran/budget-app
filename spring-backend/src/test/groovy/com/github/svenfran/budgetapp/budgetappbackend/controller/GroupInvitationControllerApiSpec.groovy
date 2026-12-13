@@ -27,6 +27,11 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
     private static final Logger LOG = LoggerFactory.getLogger(GroupInvitationControllerApiSpec)
 
+    /** Genau diese Felder hat die Vorschau (DIV-125 + DIV-134, AK8: keine Finanzdaten). */
+    private static final Set<String> VORSCHAU_FELDER = ['groupName', 'ownerName', 'currencyCode', 'memberCount', 'expiresAt',
+            'alreadyMember', 'costShareStart', 'confirmationRequired', 'startResult', 'requestedCostShareStart',
+            'previousMembershipEnd'] as Set
+
     private static final String CODE_FORMAT = /[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}/
 
     @Autowired ObjectMapper objectMapper
@@ -45,10 +50,272 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
         then:
         response.status == 201
-        body.keySet() == ['code', 'createdAt', 'expiresAt'] as Set
+        body.keySet() == ['code', 'createdAt', 'expiresAt', 'costShareStart'] as Set
         body.code ==~ CODE_FORMAT
         body.createdAt == '2025-06-15T00:00:00Z'
         body.expiresAt == '2025-06-22T00:00:00Z'
+        body.costShareStart == null
+    }
+
+    // ----- Beteiligungsbeginn beim Erstellen (DIV-134, R2 Kap. 7.3) -----
+
+    def "Erstellen mit Modus #modus: 201 mit costShareStart #erwartet, Status zeigt dieselbe Einstellung"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        LOG.info('Szenario: Gruppe {} (Beginn 2025-01-01), Owner {}, keine Einladung; heute {}; Body {} {}', wg.group.id,
+                wg.owner.id, testClock.today, modus, datum)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, [costShareMode: modus, costShareStart: datum])
+        def body = json(response)
+        def status = json(status(wg.group.id, wg.owner))
+        LOG.info('Antwort: {} costShareStart {}; Status costShareStart {}', response.status, body.costShareStart,
+                status.costShareStart)
+
+        then:
+        response.status == 201
+        body.code ==~ CODE_FORMAT
+        body.costShareStart == erwartet
+        status.code == body.code
+        status.costShareStart == erwartet
+
+        where:
+        modus         | datum        || erwartet
+        'JOIN_DATE'   | null         || null
+        'GROUP_START' | null         || '2025-01-01'
+        'CUSTOM'      | '2025-01-01' || '2025-01-01'
+        'CUSTOM'      | '2025-03-10' || '2025-03-10'
+        'CUSTOM'      | '2025-06-15' || '2025-06-15'
+    }
+
+    def "Legacy-POST ohne Body bei aktivem rückwirkenden Code: 200, Code und costShareStart unverändert"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def aktiv = json(erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: '2025-03-10']))
+        LOG.info('Szenario: Gruppe {} mit aktivem Code ab 2025-03-10; Owner sendet POST ohne Body (alte App)', wg.group.id)
+
+        when:
+        def response = erstellen(wg.group.id, wg.owner)
+        def body = json(response)
+        def offen = offeneEinladungen(wg.group.id)
+        LOG.info('Antwort: {} gleicher Code {}, costShareStart {}; offene Einladungen {}', response.status,
+                body.code == aktiv.code, body.costShareStart, offen)
+
+        then:
+        response.status == 200
+        body.code == aktiv.code
+        body.costShareStart == '2025-03-10'
+        body.expiresAt == aktiv.expiresAt
+        offen == 1
+    }
+
+    def "Mit Body und gleicher Einstellung (#fall): 200 mit dem aktiven Code"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def aktiv = json(erstellenMit(wg.group.id, wg.owner, erster))
+        LOG.info('Szenario: Gruppe {} mit aktivem Code {}; erneut {}', wg.group.id, erster, zweiter)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, zweiter)
+        def body = json(response)
+        LOG.info('Antwort: {} gleicher Code {}, costShareStart {}', response.status, body.code == aktiv.code, body.costShareStart)
+
+        then:
+        response.status == 200
+        body.code == aktiv.code
+        body.costShareStart == aktiv.costShareStart
+
+        where:
+        fall                                    | erster                                                     | zweiter
+        'beide ab Beitritt'                     | [costShareMode: 'JOIN_DATE']                               | [costShareMode: 'JOIN_DATE', replaceExisting: false]
+        'Legacy-Code, Body ab Beitritt'         | null                                                       | [costShareMode: 'JOIN_DATE']
+        'Gruppenbeginn gleich individuellem Tag' | [costShareMode: 'GROUP_START']                            | [costShareMode: 'CUSTOM', costShareStart: '2025-01-01']
+        'gleiches Datum'                        | [costShareMode: 'CUSTOM', costShareStart: '2025-03-10']   | [costShareMode: 'CUSTOM', costShareStart: '2025-03-10']
+    }
+
+    def "Abweichende Einstellung ohne replaceExisting: 409 INVITATION_SETTINGS_CONFLICT mit details.costShareStart #aktivStart, nichts geändert"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def aktiv = json(erstellenMit(wg.group.id, wg.owner, erster))
+        LOG.info('Szenario: Gruppe {} mit aktivem Code (costShareStart {}); Owner fordert {} an', wg.group.id,
+                aktiv.costShareStart, zweiter)
+
+        when:
+        def response = send(post('/api/groups/{groupId}/invitation', wg.group.id).header('X-Error-Format', 'json'),
+                user: wg.owner, body: zweiter)
+        def body = json(response)
+        def legacy = erstellenMit(wg.group.id, wg.owner, zweiter)
+        def status = json(status(wg.group.id, wg.owner))
+        def offen = offeneEinladungen(wg.group.id)
+        LOG.info('Antwort: {} {} details {}; ohne Header {} "{}"; Status gleicher Code {}, offene Einladungen {}',
+                response.status, body.code, body.details, legacy.status, legacy.contentAsString, status.code == aktiv.code, offen)
+
+        then:
+        response.status == 409
+        body.code == 'INVITATION_SETTINGS_CONFLICT'
+        body.details.containsKey('costShareStart')
+        body.details.costShareStart == aktivStart
+        legacy.status == 409
+        legacy.contentAsString == 'Active invitation has different settings'
+        status.code == aktiv.code
+        status.costShareStart == aktivStart
+        offen == 1
+        0 * notificationService._
+
+        where:
+        erster                                                   | zweiter                                                   || aktivStart
+        [costShareMode: 'JOIN_DATE']                             | [costShareMode: 'CUSTOM', costShareStart: '2025-03-10']  || null
+        [costShareMode: 'CUSTOM', costShareStart: '2025-03-10'] | [costShareMode: 'JOIN_DATE']                              || '2025-03-10'
+        [costShareMode: 'CUSTOM', costShareStart: '2025-03-10'] | [costShareMode: 'GROUP_START']                            || '2025-03-10'
+    }
+
+    def "replaceExisting ersetzt den aktiven Code (#fall): 201 mit neuem Code, alter Code ist für die Vorschau 410"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def fremd = fixtures.user()
+        def alt = json(erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: '2025-03-10']))
+        LOG.info('Szenario: Gruppe {} mit aktivem Code ab 2025-03-10; Owner ersetzt mit {}', wg.group.id, neu)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, neu + [replaceExisting: true])
+        def body = json(response)
+        flushAndClear() // Beenden per Update-Query, siehe Vorschau-Features
+        def alteVorschau = send(post('/api/invitations/preview').header('X-Error-Format', 'json'), user: fremd, body: [code: alt.code])
+        def (offen, ersetzt) = einladungenNachStatus(wg.group.id)
+        LOG.info('Antwort: {} neuer Code {}, costShareStart {}; Vorschau alter Code {} {}; offen {}, REPLACED {}',
+                response.status, body.code != alt.code, body.costShareStart, alteVorschau.status, json(alteVorschau).code, offen, ersetzt)
+
+        then:
+        response.status == 201
+        body.code ==~ CODE_FORMAT
+        body.code != alt.code
+        body.costShareStart == erwartet
+        alteVorschau.status == 410
+        json(alteVorschau).code == 'INVITATION_EXPIRED'
+        offen == 1
+        ersetzt == 1
+
+        where:
+        fall                  | neu                                                      || erwartet
+        'andere Einstellung'  | [costShareMode: 'JOIN_DATE']                             || null
+        'gleiche Einstellung' | [costShareMode: 'CUSTOM', costShareStart: '2025-03-10'] || '2025-03-10'
+    }
+
+    def "replaceExisting ohne aktiven Code erstellt einfach einen neuen: 201"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        LOG.info('Szenario: Gruppe {} ohne Einladung; Owner sendet replaceExisting', wg.group.id)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, [costShareMode: 'GROUP_START', replaceExisting: true])
+        def body = json(response)
+        LOG.info('Antwort: {} costShareStart {}', response.status, body.costShareStart)
+
+        then:
+        response.status == 201
+        body.costShareStart == '2025-01-01'
+    }
+
+    def "Abgelaufener Code und Body mit festem Datum: wie bisher ersetzt, 201 mit der neuen Einstellung"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def alt = json(erstellen(wg.group.id, wg.owner))
+        testClock.advance(Duration.ofDays(7))
+        LOG.info('Szenario: Gruppe {} mit abgelaufenem Code; heute {}', wg.group.id, testClock.today)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: '2025-02-01'])
+        def body = json(response)
+        LOG.info('Antwort: {} neuer Code {}, costShareStart {}', response.status, body.code != alt.code, body.costShareStart)
+
+        then:
+        response.status == 201
+        body.code != alt.code
+        body.costShareStart == '2025-02-01'
+    }
+
+    def "Ungültiger Body (#fall): 400 INVITATION_COST_SHARE_START_INVALID, keine Einladung"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        LOG.info('Szenario: Gruppe {} (Beginn 2025-01-01), heute {}; Body {}', wg.group.id, testClock.today, requestBody)
+
+        when:
+        def response = send(post('/api/groups/{groupId}/invitation', wg.group.id).header('X-Error-Format', 'json'),
+                user: wg.owner, body: requestBody)
+        def body = json(response)
+        def offen = offeneEinladungen(wg.group.id)
+        LOG.info('Antwort: {} {}; offene Einladungen {}', response.status, body.code, offen)
+
+        then:
+        response.status == 400
+        body.code == 'INVITATION_COST_SHARE_START_INVALID'
+        offen == 0
+
+        where:
+        fall                          | requestBody
+        'leerer Body'                 | [:]
+        'Datum ohne Modus'            | [costShareStart: '2025-03-10']
+        'CUSTOM ohne Datum'           | [costShareMode: 'CUSTOM']
+        'CUSTOM vor Gruppenbeginn'    | [costShareMode: 'CUSTOM', costShareStart: '2024-12-31']
+        'CUSTOM morgen'               | [costShareMode: 'CUSTOM', costShareStart: '2025-06-16']
+        'JOIN_DATE mit Datum'         | [costShareMode: 'JOIN_DATE', costShareStart: '2025-03-10']
+        'GROUP_START mit Datum'       | [costShareMode: 'GROUP_START', costShareStart: '2025-01-01']
+    }
+
+    def "Ungültiger Body bei aktivem Code: 400 vor der Konfliktprüfung, aktiver Code unverändert; ohne Header der Legacy-Text"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def aktiv = json(erstellen(wg.group.id, wg.owner))
+        LOG.info('Szenario: Gruppe {} mit aktivem Code ab Beitritt; Owner sendet CUSTOM morgen mit replaceExisting', wg.group.id)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner,
+                [costShareMode: 'CUSTOM', costShareStart: '2025-06-16', replaceExisting: true])
+        def status = json(status(wg.group.id, wg.owner))
+        LOG.info('Antwort: {} "{}"; Status gleicher Code {}', response.status, response.contentAsString, status.code == aktiv.code)
+
+        then:
+        response.status == 400
+        response.contentAsString == 'Invalid invitation cost share start'
+        status.code == aktiv.code
+    }
+
+    def "Nicht-Owner mit ungültigem Body: 403 NOT_GROUP_OWNER statt 400"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        LOG.info('Szenario: Gruppe {}, Mitglied {} sendet einen ungültigen Body', wg.group.id, ben.id)
+
+        when:
+        def response = send(post('/api/groups/{groupId}/invitation', wg.group.id).header('X-Error-Format', 'json'),
+                user: ben, body: [costShareMode: 'CUSTOM'])
+        def code = json(response).code
+        LOG.info('Antwort: {} {}', response.status, code)
+
+        then:
+        response.status == 403
+        code == 'NOT_GROUP_OWNER'
+    }
+
+    def "UTC-Tagesgrenze (T35): um #uhrzeit UTC ist #datum #ergebnis"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        testClock.today = LocalDate.of(2025, 6, 15)
+        testClock.advance(Duration.ofSeconds(sekunden))
+        LOG.info('Szenario: Gruppe {}, Uhr {}; CUSTOM {}', wg.group.id, testClock.instant(), datum)
+
+        when:
+        def response = erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: datum])
+        LOG.info('Antwort: {}', response.status)
+
+        then:
+        response.status == status
+
+        where:
+        uhrzeit    | sekunden | datum        || status | ergebnis
+        '23:59:59' | 86399    | '2025-06-15' || 201    | 'zulässig'
+        '23:59:59' | 86399    | '2025-06-16' || 400    | 'abgelehnt'
+        '00:00:00' | 86400    | '2025-06-16' || 201    | 'zulässig'
     }
 
     def "Erneutes Erstellen liefert 200 mit derselben Einladung"() {
@@ -214,7 +481,7 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
         then:
         response.status == 200
-        body.keySet() == ['groupName', 'ownerName', 'currencyCode', 'memberCount', 'expiresAt', 'alreadyMember'] as Set
+        body.keySet() == VORSCHAU_FELDER
         body.groupName == wg.group.name
         body.ownerName == 'Montse'
         body.currencyCode == 'EUR'
@@ -467,6 +734,152 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
         send(post('/api/invitations/accept'), body: [code: 'ZZZZ-ZZZZ']).status == 401
     }
 
+    // ----- Beteiligungsbeginn in Vorschau und Beitritt (DIV-134, Phase 3); Gruppe ab 01.01.2026, heute 07.12.2026 -----
+
+    def "T21 (AK8): Vorschau für #fall: genau die vorgesehenen Felder, Beginn #beginn, Ergebnis #ergebnis"() {
+        given:
+        def ben = fixtures.user()
+        def nutzer = fixtures.user()
+        def wg = gruppe2026(members: [ben])
+        if (fall == 'Konflikt') {
+            fixtures.membership(wg, nutzer, membershipStart: tagDate('01.03.'), membershipEnd: tagDate('15.11.'),
+                    createdAt: tagDate('01.03.'))
+        }
+        def code = json(erstellenMit(wg.group.id, wg.owner, fest == null ? [costShareMode: 'JOIN_DATE']
+                : [costShareMode: 'CUSTOM', costShareStart: fest])).code as String
+        def leser = fall == 'Mitglied' ? ben : nutzer
+        LOG.info('Szenario: Gruppe {} (ab 2026-01-01), Code {}; Vorschau durch {} {}; heute {}', wg.group.id,
+                fest ?: 'ab Beitritt', fall, leser.id, testClock.today)
+
+        when:
+        def response = vorschau(leser, code)
+        def body = json(response)
+        LOG.info('Antwort: {} Felder {}; costShareStart {}, startResult {}, Bestätigung {}, angefordert {}, letzter Austritt {}',
+                response.status, body.keySet().sort(), body.costShareStart, body.startResult, body.confirmationRequired,
+                body.requestedCostShareStart, body.previousMembershipEnd)
+
+        then:
+        response.status == 200
+        body.keySet() == VORSCHAU_FELDER
+        body.alreadyMember == (fall == 'Mitglied')
+        body.costShareStart == beginn
+        body.startResult == ergebnis
+        body.confirmationRequired == bestaetigung
+        body.requestedCostShareStart == angefordert
+        body.previousMembershipEnd == letzterAustritt
+
+        where:
+        fall           | fest         || beginn       | ergebnis                      | bestaetigung | angefordert  | letzterAustritt
+        'ab Beitritt'  | null         || '2026-12-07' | 'JOIN_DATE'                   | false        | null         | null
+        'festes Datum' | '2026-10-01' || '2026-10-01' | 'FIXED_DATE'                  | true         | null         | null
+        'Konflikt'     | '2026-11-01' || '2026-12-07' | 'CONFLICT_EARLIER_MEMBERSHIP' | true         | '2026-11-01' | '2026-11-15'
+        'Mitglied'     | '2026-10-01' || null         | null                          | false        | null         | null
+    }
+
+    def "T7/T8-API: Erstbeitritt mit #fall: 200, die neue Zeile beginnt #beginnText"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        def code = json(erstellenMit(wg.group.id, wg.owner, codeBody)).code as String
+        def jetzt = testClock.instant()
+        LOG.info('Szenario: Gruppe {}, Code {}; Cleo {} tritt am {} bei, Bestätigung {}', wg.group.id, codeBody, cleo.id,
+                jetzt, bestaetigt)
+
+        when:
+        def response = send(post('/api/invitations/accept'), user: cleo, body: [code: code, confirmedCostShareStart: bestaetigt])
+        def beginn = jdbcTemplate.queryForObject('''select membership_start from group_membership_history
+                where group_id = ? and user_id = ? and membership_end is null''', java.sql.Timestamp, wg.group.id, cleo.id)
+        LOG.info('Antwort: {}; neue Zeile beginnt {}', response.status, beginn)
+
+        then:
+        response.status == 200
+        beginn.toInstant() == (erwartet == null ? jetzt : LocalDate.parse(erwartet).atStartOfDay().toInstant(java.time.ZoneOffset.UTC))
+        1 * notificationService.sendGroupMemberAddedNotification(wg.group.id, _)
+
+        where:
+        fall                                     | codeBody                                                 | bestaetigt   || erwartet     | beginnText
+        'Code ab Beitritt ohne Bestätigung'      | [costShareMode: 'JOIN_DATE']                             | null         || null         | 'mit dem Beitritt'
+        'Code ab Beitritt, Bestätigung ignoriert' | [costShareMode: 'JOIN_DATE']                            | '2026-01-01' || null         | 'mit dem Beitritt'
+        'festem Datum und passender Bestätigung' | [costShareMode: 'CUSTOM', costShareStart: '2026-10-01'] | '2026-10-01' || '2026-10-01' | 'am 01.10. 00:00 UTC'
+        'Gruppenbeginn und passender Bestätigung' | [costShareMode: 'GROUP_START']                          | '2026-01-01' || '2026-01-01' | 'am Gruppenbeginn'
+    }
+
+    def "T29/T13-API (AK5): Beitritt bei festem Datum #fall: 409 INVITATION_START_CONFIRMATION_REQUIRED mit Details, ohne Header der Legacy-Text, nichts geändert"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        def code = json(erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: '2026-10-01'])).code as String
+        LOG.info('Szenario: Gruppe {}, Code ab 2026-10-01; Cleo {} tritt bei mit Bestätigung {}', wg.group.id, cleo.id, bestaetigt)
+
+        when:
+        def response = send(post('/api/invitations/accept').header('X-Error-Format', 'json'), user: cleo,
+                body: [code: code, confirmedCostShareStart: bestaetigt])
+        def body = json(response)
+        def legacy = send(post('/api/invitations/accept'), user: cleo, body: [code: code, confirmedCostShareStart: bestaetigt])
+        def zeilen = jdbcTemplate.queryForObject('select count(*) from group_membership_history where group_id = ? and user_id = ?',
+                Integer, wg.group.id, cleo.id)
+        LOG.info('Antwort: {} {} details {}; ohne Header {} "{}"; Historienzeilen Cleo {}', response.status, body.code,
+                body.details, legacy.status, legacy.contentAsString, zeilen)
+
+        then:
+        response.status == 409
+        body.code == 'INVITATION_START_CONFIRMATION_REQUIRED'
+        body.details == [costShareStart: '2026-10-01', startResult: 'FIXED_DATE']
+        legacy.status == 409
+        legacy.contentAsString == 'Invitation start confirmation required'
+        zeilen == 0
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+
+        where:
+        fall                      | bestaetigt
+        'ohne Bestätigung (T29)'  | null
+        'mit anderer Bestätigung' | '2026-10-02'
+    }
+
+    def "T22 (AK6): Beginn nicht ermittelbar: #endpunkt 409 INVITATION_START_INVALID, ohne Header 'Invitation cannot be used'"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        def code = json(erstellenMit(wg.group.id, wg.owner, [costShareMode: 'CUSTOM', costShareStart: '2026-10-01'])).code as String
+        fixtures.membership(wg, cleo, membershipStart: tagDate('01.03.'), membershipEnd: tagDate('20.12.'),
+                createdAt: tagDate('01.03.'))
+        LOG.info('Szenario: Gruppe {}, Code ab 2026-10-01; Cleo {} hat eine Zeile bis 2026-12-20 (nach heute {})', wg.group.id,
+                cleo.id, testClock.today)
+
+        when:
+        def response = send(post("/api/invitations/$endpunkt").header('X-Error-Format', 'json'), user: cleo,
+                body: [code: code, confirmedCostShareStart: '2026-10-01'])
+        def body = json(response)
+        def legacy = send(post("/api/invitations/$endpunkt"), user: cleo, body: [code: code, confirmedCostShareStart: '2026-10-01'])
+        LOG.info('Antwort: {} {} details {}; ohne Header {} "{}"', response.status, body.code, body.details, legacy.status,
+                legacy.contentAsString)
+
+        then:
+        response.status == 409
+        body.code == 'INVITATION_START_INVALID'
+        body.details == null
+        legacy.status == 409
+        legacy.contentAsString == 'Invitation cannot be used'
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+
+        where:
+        endpunkt << ['preview', 'accept']
+    }
+
+    /** Gruppe mit Owner ab 2026-01-01 (= Gruppenbeginn); Uhr auf 2026-12-07 10:00 UTC. */
+    private def gruppe2026(Map args = [:]) {
+        def wg = fixtures.group([memberSince: LocalDate.of(2026, 1, 1)] + args)
+        testClock.today = LocalDate.of(2026, 12, 7)
+        testClock.advance(Duration.ofHours(10))
+        wg
+    }
+
+    /** Tag 'dd.MM.' im Jahr 2026, 14:00 UTC (Tage zählen, nicht Uhrzeiten). */
+    private static Date tagDate(String tagMonat) {
+        def (t, m) = tagMonat.tokenize('.')*.toInteger()
+        Date.from(LocalDate.of(2026, m, t).atTime(14, 0).toInstant(java.time.ZoneOffset.UTC))
+    }
+
     private MockHttpServletResponse beitreten(User user, String code) {
         send(post('/api/invitations/accept'), user: user, body: [code: code])
     }
@@ -477,6 +890,25 @@ class GroupInvitationControllerApiSpec extends IntegrationSpec implements ApiReq
 
     private MockHttpServletResponse erstellen(Long groupId, User user) {
         send(post('/api/groups/{groupId}/invitation', groupId), user: user)
+    }
+
+    /** Erstellen mit Body (DIV-134); {@code null} = ohne Body wie eine alte App. */
+    private MockHttpServletResponse erstellenMit(Long groupId, User user, Map body) {
+        body == null ? erstellen(groupId, user) : send(post('/api/groups/{groupId}/invitation', groupId), user: user, body: body)
+    }
+
+    private int offeneEinladungen(Long groupId) {
+        jdbcTemplate.queryForObject('select count(*) from group_invitation where group_id = ? and revoked_at is null',
+                Integer, groupId)
+    }
+
+    /** Anzahl offener und mit REPLACED beendeter Einladungen der Gruppe. */
+    private List einladungenNachStatus(Long groupId) {
+        jdbcTemplate.queryForMap('''
+                select count(*) filter (where revoked_at is null) as offen,
+                       count(*) filter (where revoke_reason = 'REPLACED') as ersetzt
+                from group_invitation where group_id = ?''', groupId)
+                .with { [it.offen as int, it.ersetzt as int] }
     }
 
     private MockHttpServletResponse status(Long groupId, User user) {

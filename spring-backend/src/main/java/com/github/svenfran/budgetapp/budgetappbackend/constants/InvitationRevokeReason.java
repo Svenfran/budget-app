@@ -4,7 +4,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.constants;
 public enum InvitationRevokeReason {
     /** Der Admin hat die Einladung widerrufen. */
     REVOKED,
-    /** Beim Erstellen ersetzt: abgelaufen oder nicht mehr entschlüsselbar (F4). */
+    /** Beim Erstellen ersetzt: abgelaufen, nicht mehr entschlüsselbar (F4) oder ausdrücklich per {@code replaceExisting} (DIV-134). */
     REPLACED,
     /** Beim Owner-Wechsel widerrufen (E3). */
     OWNER_CHANGED

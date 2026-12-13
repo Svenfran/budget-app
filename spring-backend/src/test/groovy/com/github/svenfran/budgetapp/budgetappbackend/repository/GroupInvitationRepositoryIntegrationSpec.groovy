@@ -8,6 +8,9 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.jdbc.core.JdbcTemplate
+
+import java.time.LocalDate
 
 /**
  * Tabelle group_invitation (DIV-125, Changeset 20261202120000-1): Constraints aus Liquibase und eigene Abfragen.
@@ -20,6 +23,7 @@ class GroupInvitationRepositoryIntegrationSpec extends IntegrationSpec {
     private static final def BEENDET_AM = TestData.REFERENCE_DATE.atStartOfDay().plusDays(1)
 
     @Autowired GroupInvitationRepository groupInvitationRepository
+    @Autowired JdbcTemplate jdbcTemplate
 
     def "Zweite offene Einladung derselben Gruppe verletzt den partiellen Unique-Index"() {
         given:
@@ -157,7 +161,7 @@ class GroupInvitationRepositoryIntegrationSpec extends IntegrationSpec {
 
         when:
         def id = fixtures.groupInvitation(wg, codeHash: '12' * 32, codeEncrypted: 'verschluesselt',
-                createdAt: erstellt, expiresAt: erstellt.plusDays(7)).id
+                createdAt: erstellt, expiresAt: erstellt.plusDays(7), costShareStart: LocalDate.of(2025, 3, 10)).id
         flushAndClear()
         def gelesen = groupInvitationRepository.findById(id).get()
         LOG.info('Einladung {} gespeichert und gelesen: Gruppe {}, Ersteller {}, erstellt {}, läuft ab {}',
@@ -172,5 +176,27 @@ class GroupInvitationRepositoryIntegrationSpec extends IntegrationSpec {
         gelesen.expiresAt == erstellt.plusDays(7)
         gelesen.revokedAt == null
         gelesen.revokeReason == null
+        gelesen.costShareStart == LocalDate.of(2025, 3, 10)
+    }
+
+    def "Spalte cost_share_start (DIV-134): DATE, nullable; ohne Angabe bleibt sie leer"() {
+        given:
+        def wg = fixtures.group()
+        LOG.info('Szenario: Gruppe {}, Einladung ohne costShareStart', wg.group.id)
+
+        when:
+        def id = fixtures.groupInvitation(wg).id
+        flushAndClear()
+        def spalte = jdbcTemplate.queryForMap('''
+                select data_type, is_nullable from information_schema.columns
+                where table_name = 'group_invitation' and column_name = 'cost_share_start'''')
+        def gelesen = groupInvitationRepository.findById(id).get()
+        LOG.info('Spalte {} nullable {}; Einladung {} costShareStart {}', spalte.data_type, spalte.is_nullable, id,
+                gelesen.costShareStart)
+
+        then:
+        spalte.data_type == 'date'
+        spalte.is_nullable == 'YES'
+        gelesen.costShareStart == null
     }
 }

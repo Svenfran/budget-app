@@ -1,11 +1,16 @@
 package com.github.svenfran.budgetapp.budgetappbackend.service
 
+import com.github.svenfran.budgetapp.budgetappbackend.constants.CostShareMode
 import com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationRevokeReason
+import com.github.svenfran.budgetapp.budgetappbackend.dto.CreateGroupInvitationDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.RemoveGroupMemberDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupInvitationExpiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.GroupNotFoundException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidGroupInvitationException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvalidInvitationCostShareStartException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationSettingsConflictException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.InvitationStartConfirmationRequiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.MemberAlreadyExistsException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UserNotFoundException
@@ -24,7 +29,10 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 
 import java.time.Duration
+import java.time.LocalDate
 import java.time.ZoneOffset
+
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationStartResult.*
 
 /**
  * Einladungen verwalten (DIV-125, Phase 2): Status, Erstellen, Widerruf, nur für den Owner; F4 (nicht entschlüsselbare
@@ -93,6 +101,64 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
         zweite.invitation().code == erste.invitation().code
         zweite.invitation().expiresAt == erste.invitation().expiresAt
         status.get().code == erste.invitation().code
+    }
+
+    def "DIV-134: Ab Gruppenbeginn speichert den Gruppenbeginn als festes Datum, ab Beitritt NULL"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def groupId = wg.group.id
+        loginAs(wg.owner)
+        LOG.info('Szenario: Gruppe {} (Beginn 2025-01-01), Owner {}, keine Einladung', groupId, wg.owner.id)
+
+        when:
+        def ersteDto = groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.GROUP_START, null, null)).invitation()
+        flushAndClear()
+        def erste = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        def zweiteDto = groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, true)).invitation()
+        flushAndClear()
+        def zweite = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        def alt = groupInvitationRepository.findById(erste.id).get()
+        LOG.info('createInvitation GROUP_START -> {} (gespeichert {}); JOIN_DATE mit replaceExisting -> {} (gespeichert {}); '
+                + 'alte Einladung {} beendet {}', ersteDto.costShareStart, erste.costShareStart, zweiteDto.costShareStart,
+                zweite.costShareStart, alt.id, alt.revokeReason)
+
+        then:
+        ersteDto.costShareStart == LocalDate.of(2025, 1, 1)
+        erste.costShareStart == LocalDate.of(2025, 1, 1)
+        zweiteDto.costShareStart == null
+        zweite.costShareStart == null
+        zweite.id != erste.id
+        alt.revokeReason == InvitationRevokeReason.REPLACED
+    }
+
+    def "DIV-134: Konflikt und ungültiger Body werfen, ohne die aktive Einladung zu ändern"() {
+        given:
+        def wg = fixtures.group(startDate: LocalDate.of(2025, 1, 1))
+        def groupId = wg.group.id
+        loginAs(wg.owner)
+        groupInvitationService.createInvitation(groupId,
+                new CreateGroupInvitationDto(CostShareMode.CUSTOM, LocalDate.of(2025, 3, 10), null))
+        flushAndClear()
+        def aktivId = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get().id
+        LOG.info('Szenario: Gruppe {} mit aktiver Einladung {} ab 2025-03-10; Owner sendet {}', groupId, aktivId, body)
+
+        when:
+        LOG.info('createInvitation(Gruppe {}, {}), erwartet {}', groupId, body, erwartet.simpleName)
+        groupInvitationService.createInvitation(groupId, body)
+
+        then:
+        thrown(erwartet)
+        def offen = groupInvitationRepository.findFirstByGroupIdAndRevokedAtIsNull(groupId).get()
+        offen.id == aktivId
+        offen.costShareStart == LocalDate.of(2025, 3, 10)
+
+        where:
+        body                                                                                  || erwartet
+        new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, null)                     || InvitationSettingsConflictException
+        new CreateGroupInvitationDto(CostShareMode.CUSTOM, LocalDate.of(2025, 6, 16), true)   || InvalidInvitationCostShareStartException
+        new CreateGroupInvitationDto(null, null, true)                                        || InvalidInvitationCostShareStartException
     }
 
     def "Status ohne Einladung ist leer"() {
@@ -540,6 +606,359 @@ class GroupInvitationServiceIntegrationSpec extends IntegrationSpec {
     }
 
     /** Erstellt als Owner eine Einladung und liefert den normalisierten Code. */
+    // ----- Beteiligungsbeginn bei Vorschau und Beitritt (DIV-134, Phase 3); Gruppe ab 01.01.2026, heute 07.12.2026 -----
+
+    def "AK2 (T10/T11): Anna mit #fall: Beginn #ergebnis am #beginn, alte Zeiträume unverändert, created_at = jetzt"() {
+        given:
+        def anna = fixtures.user()
+        def wg = gruppe2026()
+        annasZeitraeume(wg, anna)
+        def code = einladungAb(wg, fest == null ? null : tag(fest))
+        def vorher = historie(wg.group.id, anna.id)
+        def jetzt = testClock.instant()
+        loginAs(anna)
+        LOG.info('Szenario: Gruppe {} (ab 01.01.), Anna {} mit 4 Zeiträumen bis 15.11.; Code {}; Uhr {}; Bestätigung {}',
+                wg.group.id, anna.id, fest ?: 'ab Beitritt', jetzt, bestaetigt)
+
+        when:
+        def vorschau = groupInvitationService.preview(code, anna.id)
+        groupInvitationService.join(code, anna.id, bestaetigt == null ? null : tag(bestaetigt))
+        flushAndClear()
+        def nachher = historie(wg.group.id, anna.id)
+        def neu = nachher.find { !(it.id in vorher*.id) }
+        LOG.info('preview -> {} ab {} (Bestätigung {}); join -> neue Zeile {} ab {} (created_at {}), {} alte Zeilen',
+                vorschau.startResult, vorschau.costShareStart, vorschau.confirmationRequired, neu?.id, neu?.membership_start,
+                neu?.created_at, nachher.size() - 1)
+
+        then:
+        vorschau.startResult == ergebnis
+        vorschau.costShareStart == tag(beginn)
+        vorschau.confirmationRequired == (fest != null)
+        nachher.size() == vorher.size() + 1
+        nachher.findAll { it.id in vorher*.id } == vorher
+        neu.type == 'MEMBER'
+        neu.membership_end == null
+        neu.membership_start.toInstant() == (ergebnis == FIXED_DATE ? tag(beginn).atStartOfDay().toInstant(ZoneOffset.UTC) : jetzt)
+        neu.created_at.toInstant() == jetzt
+        1 * notificationService.sendGroupMemberAddedNotification(wg.group.id, { it.updatedMember.id == anna.id })
+
+        where:
+        fall                                  | fest     | bestaetigt || ergebnis                    | beginn
+        'ab Beitritt'                         | null     | null       || JOIN_DATE                   | '07.12.'
+        'ab Beitritt, Bestätigung ignoriert'  | null     | '01.01.'   || JOIN_DATE                   | '07.12.'
+        'fest 01.12.'                         | '01.12.' | '01.12.'   || FIXED_DATE                  | '01.12.'
+        'fest 20.11.'                         | '20.11.' | '20.11.'   || FIXED_DATE                  | '20.11.'
+        'fest 15.11. (= letzter Austritt)'    | '15.11.' | '15.11.'   || FIXED_DATE                  | '15.11.'
+        'fest 01.11., Alternative bestätigt'  | '01.11.' | '07.12.'   || CONFLICT_EARLIER_MEMBERSHIP | '07.12.'
+        'fest 01.01., Alternative bestätigt'  | '01.01.' | '07.12.'   || CONFLICT_EARLIER_MEMBERSHIP | '07.12.'
+    }
+
+    def "T12: Konflikt meldet angefordertes Datum und letzten Austritt; der Beginn ist heute, nie der letzte Austritt"() {
+        given:
+        def anna = fixtures.user()
+        def wg = gruppe2026()
+        annasZeitraeume(wg, anna)
+        def code = einladungAb(wg, tag('01.11.'))
+        loginAs(anna)
+        LOG.info('Szenario: Gruppe {}, Anna {} (letzter Austritt 15.11.), Code ab 01.11., heute {}', wg.group.id, anna.id,
+                testClock.today)
+
+        when:
+        def vorschau = groupInvitationService.preview(code, anna.id)
+        groupInvitationService.join(code, anna.id, vorschau.costShareStart)
+        flushAndClear()
+        def beginn = DateUtils.toLocalDate(membershipRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(anna.id, wg.group.id)
+                .membershipStart)
+        LOG.info('preview -> {} ab {}, angefordert {}, letzter Austritt {}; join -> Beginn {}', vorschau.startResult,
+                vorschau.costShareStart, vorschau.requestedCostShareStart, vorschau.previousMembershipEnd, beginn)
+
+        then:
+        vorschau.startResult == CONFLICT_EARLIER_MEMBERSHIP
+        vorschau.costShareStart == tag('07.12.')
+        vorschau.requestedCostShareStart == tag('01.11.')
+        vorschau.previousMembershipEnd == tag('15.11.')
+        beginn == tag('07.12.')
+    }
+
+    def "AK3 (T14): Code ab 01.10. für #person: Beginn am #beginn"() {
+        given:
+        def nutzer = fixtures.user()
+        def wg = gruppe2026()
+        zeitraeume.each { von, bis -> zeitraum(wg, nutzer, von, bis) }
+        def code = einladungAb(wg, tag('01.10.'))
+        loginAs(nutzer)
+        LOG.info('Szenario: Gruppe {}, {} = User {} mit Zeiträumen {}; Code ab 01.10., heute {}', wg.group.id, person, nutzer.id,
+                zeitraeume, testClock.today)
+
+        when:
+        groupInvitationService.join(code, nutzer.id, tag(beginn))
+        flushAndClear()
+        def offen = membershipRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(nutzer.id, wg.group.id)
+        LOG.info('join mit Bestätigung {} -> Beginn {}', beginn, offen.membershipStart)
+
+        then:
+        DateUtils.toLocalDate(offen.membershipStart) == tag(beginn)
+
+        where:
+        person                    | zeitraeume                                                         || beginn
+        'Anna (Austritt 15.11.)'  | [['01.01.', '15.02.'], ['01.03.', '30.04.'], ['01.06.', '31.07.'], ['01.09.', '15.11.']] || '07.12.'
+        'Ben (nie Mitglied)'      | []                                                                 || '01.10.'
+        'Clara (Austritt 15.08.)' | [['01.03.', '15.08.']]                                             || '01.10.'
+        'David (Austritt 01.10.)' | [['01.03.', '01.10.']]                                             || '01.10.'
+        'Erik (Austritt 20.10.)'  | [['01.03.', '20.10.']]                                             || '07.12.'
+    }
+
+    def "T13 (AK5): Code #fest mit Bestätigung #bestaetigt: 409 mit Beginn #beginn, keine Mitgliedschaft, keine Zeile, keine Notification"() {
+        given:
+        def anna = fixtures.user()
+        def wg = gruppe2026()
+        annasZeitraeume(wg, anna)
+        def code = einladungAb(wg, tag(fest))
+        def vorher = historie(wg.group.id, anna.id)
+        loginAs(anna)
+        LOG.info('Szenario: Gruppe {}, Anna {} (letzter Austritt 15.11.), Code ab {}, heute {}', wg.group.id, anna.id, fest,
+                testClock.today)
+
+        when:
+        LOG.info('join(Anna, Bestätigung {}), erwartet InvitationStartConfirmationRequiredException', bestaetigt)
+        groupInvitationService.join(code, anna.id, bestaetigt == null ? null : tag(bestaetigt))
+
+        then:
+        def e = thrown(InvitationStartConfirmationRequiredException)
+        e.errorDetails == [costShareStart: tag(beginn), startResult: ergebnis.name()]
+        groupRepository.findById(wg.group.id).get().members*.id.every { it != anna.id }
+        historie(wg.group.id, anna.id) == vorher
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+
+        where:
+        fest     | bestaetigt || ergebnis                    | beginn
+        '20.11.' | null       || FIXED_DATE                  | '20.11.'
+        '20.11.' | '21.11.'   || FIXED_DATE                  | '20.11.'
+        '20.11.' | '07.12.'   || FIXED_DATE                  | '20.11.'
+        '01.11.' | null       || CONFLICT_EARLIER_MEMBERSHIP | '07.12.'
+        '01.11.' | '01.11.'   || CONFLICT_EARLIER_MEMBERSHIP | '07.12.'
+        '01.11.' | '15.11.'   || CONFLICT_EARLIER_MEMBERSHIP | '07.12.'
+    }
+
+    def "T20 (AK5): Tageswechsel zwischen Vorschau und Beitritt bei #fall: #erwartet"() {
+        given:
+        def anna = fixtures.user()
+        def wg = gruppe2026()
+        annasZeitraeume(wg, anna)
+        def code = einladungAb(wg, tag(fest))
+        loginAs(anna)
+        def vorschau = groupInvitationService.preview(code, anna.id)
+        testClock.advance(Duration.ofDays(1))
+        LOG.info('Szenario: Gruppe {}, Anna {}, Code ab {}; Vorschau am 07.12. zeigte {} ab {}; Beitritt am {}', wg.group.id,
+                anna.id, fest, vorschau.startResult, vorschau.costShareStart, testClock.today)
+
+        when:
+        def fehler = null
+        try {
+            groupInvitationService.join(code, anna.id, vorschau.costShareStart)
+        } catch (InvitationStartConfirmationRequiredException e) {
+            fehler = e
+        }
+        flushAndClear()
+        def offen = membershipRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(anna.id, wg.group.id)
+        LOG.info('join mit Bestätigung {} -> {}, offene Zeile ab {}', vorschau.costShareStart,
+                fehler ? fehler.errorDetails : 'ok', offen?.membershipStart)
+
+        then:
+        (fehler == null) == (erwartet == 'Erfolg')
+        fehler == null || fehler.errorDetails == [costShareStart: tag('08.12.'), startResult: 'CONFLICT_EARLIER_MEMBERSHIP']
+        (offen == null ? null : DateUtils.toLocalDate(offen.membershipStart)) == (beginn == null ? null : tag(beginn))
+
+        where:
+        fall                | fest     || erwartet | beginn
+        'Konfliktalternative' | '01.11.' || '409'    | null
+        'festem Datum'      | '20.11.' || 'Erfolg' | '20.11.'
+    }
+
+    def "T38/AK6: #fall: Vorschau und Beitritt 409 INVITATION_START_INVALID, keine Mitgliedschaft, Historie unverändert"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        def code = einladungAb(wg, tag('01.10.'))
+        vorbereitung.call(this, wg, cleo)
+        flushAndClear()
+        def vorher = historie(wg.group.id, cleo.id)
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} (ab 01.01.), Cleo {}, Code ab 01.10.; Fall {}; Historie {}', wg.group.id, cleo.id,
+                fall, vorher.collect { [it.membership_start, it.membership_end] })
+
+        when:
+        def vorschau = fehlerVon { groupInvitationService.preview(code, cleo.id) }
+        def beitritt = fehlerVon { groupInvitationService.join(code, cleo.id, tag('01.10.')) }
+        LOG.info('preview -> {}, join -> {}', vorschau, beitritt)
+
+        then:
+        vorschau == 'InvitationStartInvalidException'
+        beitritt == 'InvitationStartInvalidException'
+        groupRepository.findById(wg.group.id).get().members*.id.every { it != cleo.id }
+        historie(wg.group.id, cleo.id) == vorher
+        0 * notificationService.sendGroupMemberAddedNotification(*_)
+
+        where:
+        fall                                  | vorbereitung
+        'festes Datum vor dem Gruppenbeginn'  | { spec, g, u -> spec.jdbcTemplate.update("update group_invitation set cost_share_start = '2025-12-01' where group_id = ?", g.group.id) }
+        'Ende vor Beginn'                     | { spec, g, u -> spec.zeitraum(g, u, '10.11.', '01.11.') }
+        'echte Überlappung'                   | { spec, g, u -> spec.zeitraum(g, u, '01.03.', '30.04.'); spec.zeitraum(g, u, '15.04.', '31.05.') }
+        'Ende nach heute'                     | { spec, g, u -> spec.zeitraum(g, u, '01.03.', '20.12.') }
+    }
+
+    def "T38: Austritt und Wiedereintritt am selben Tag gelten nicht als Überlappung"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        zeitraum(wg, cleo, '01.03.', '15.11.')
+        zeitraum(wg, cleo, '15.11.', '20.11.')
+        def code = einladungAb(wg, null)
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {}, Cleo {} mit 01.03.–15.11. und 15.11.–20.11., Code ab Beitritt', wg.group.id, cleo.id)
+
+        when:
+        groupInvitationService.join(code, cleo.id)
+        flushAndClear()
+        def mitglieder = groupRepository.findById(wg.group.id).get().members*.id
+        LOG.info('join -> Mitglieder {}', mitglieder)
+
+        then:
+        cleo.id in mitglieder
+    }
+
+    def "AK7: #rolle mit Code mit festem Datum: Vorschau alreadyMember ohne Beginn, Beitritt 403"() {
+        given:
+        def ben = fixtures.user()
+        def wg = gruppe2026(members: [ben])
+        def code = einladungAb(wg, tag('01.10.'))
+        def nutzer = rolle == 'Owner' ? wg.owner : ben
+        loginAs(userRepository.findById(nutzer.id).get())
+        LOG.info('Szenario: Gruppe {}, {} {}, Code ab 01.10.', wg.group.id, rolle, nutzer.id)
+
+        when:
+        def vorschau = groupInvitationService.preview(code, nutzer.id)
+        def beitritt = fehlerVon { groupInvitationService.join(code, nutzer.id, tag('01.10.')) }
+        LOG.info('preview -> alreadyMember {}, startResult {}, Beginn {}; join -> {}', vorschau.alreadyMember,
+                vorschau.startResult, vorschau.costShareStart, beitritt)
+
+        then:
+        vorschau.alreadyMember
+        vorschau.startResult == null
+        vorschau.costShareStart == null
+        !vorschau.confirmationRequired
+        vorschau.requestedCostShareStart == null
+        vorschau.previousMembershipEnd == null
+        beitritt == 'MemberAlreadyExistsException'
+
+        where:
+        rolle << ['Owner', 'Mitglied']
+    }
+
+    def "T17 (AK10): rückwirkender Beitritt erzeugt keine Termine wiederkehrender Ausgaben"() {
+        given:
+        def cleo = fixtures.user()
+        def wg = gruppe2026()
+        def einkauf = fixtures.cart(wg, datePurchased: DateUtils.toDate(tag('15.09.')))
+        def templateId = fixtures.template(einkauf, nextExecutionDate: tag('15.12.')).id
+        def code = einladungAb(wg, tag('01.02.'))
+        def einkaeufeVorher = einkaeufe(wg.group.id)
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {}, Template {} (nächster Termin 15.12.), {} Einkäufe; Cleo {} tritt ab 01.02. bei',
+                wg.group.id, templateId, einkaeufeVorher, cleo.id)
+
+        when:
+        groupInvitationService.join(code, cleo.id, tag('01.02.'))
+        flushAndClear()
+        def naechsterTermin = jdbcTemplate.queryForObject('select next_execution_date from cart_template where id = ?',
+                java.sql.Date, templateId).toLocalDate()
+        def einkaeufeNachher = einkaeufe(wg.group.id)
+        LOG.info('join -> nächster Termin {}, {} Einkäufe', naechsterTermin, einkaeufeNachher)
+
+        then:
+        naechsterTermin == tag('15.12.')
+        einkaeufeNachher == einkaeufeVorher
+    }
+
+    def "T23 (AK9): add-group-member-Payload trägt den Mitgliedschaftsbeginn des Neuen (rückwirkend) und den des Owners"() {
+        given:
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = gruppe2026(members: [ben])
+        def code = einladungAb(wg, tag('01.10.'))
+        def (groupId, cleoId, benId) = [wg.group.id, cleo.id, ben.id]
+        def payload = null // vor when: deklariert, weil Spock die Interaktion aus then: vorzieht
+        loginAs(cleo)
+        LOG.info('Szenario: Gruppe {} (Owner und Ben {} ab 01.01.), Code ab 01.10.; Cleo {} tritt am {} bei', groupId, benId,
+                cleoId, testClock.today)
+
+        when:
+        groupInvitationService.join(code, cleoId, tag('01.10.'))
+        LOG.info('join -> add-group-member gesendet (Inhalt siehe Interaktion)')
+
+        then:
+        1 * notificationService.sendGroupMemberAddedNotification(groupId, _) >> { args -> payload = args[1] }
+        payload.ownerMembershipStart == tag('01.01.')
+        payload.members.collectEntries { [(it.id): it.membershipStart] } == [(benId): tag('01.01.'), (cleoId): tag('01.10.')]
+        payload.updatedMember.id == cleoId
+    }
+
+    /** Gruppe mit Owner ab 01.01.2026 (= Gruppenbeginn); Uhr auf 07.12.2026 10:00 UTC. */
+    private def gruppe2026(Map args = [:]) {
+        def wg = fixtures.group([memberSince: tag('01.01.')] + args)
+        testClock.today = tag('07.12.')
+        testClock.advance(Duration.ofHours(10))
+        wg
+    }
+
+    /** Annas abgeschlossene Zeiträume aus AK2. */
+    private void annasZeitraeume(def wg, def anna) {
+        [['01.01.', '15.02.'], ['01.03.', '30.04.'], ['01.06.', '31.07.'], ['01.09.', '15.11.']].each { von, bis ->
+            zeitraum(wg, anna, von, bis)
+        }
+    }
+
+    /** Abgeschlossener Zeitraum: Beginn 09:00 UTC, Austritt 14:00 UTC (Tage zählen, nicht Uhrzeiten). */
+    private void zeitraum(def wg, def nutzer, String von, String bis) {
+        fixtures.membership(wg, nutzer, membershipStart: Date.from(tag(von).atTime(9, 0).toInstant(ZoneOffset.UTC)),
+                membershipEnd: Date.from(tag(bis).atTime(14, 0).toInstant(ZoneOffset.UTC)),
+                createdAt: Date.from(tag(von).atTime(9, 0).toInstant(ZoneOffset.UTC)))
+    }
+
+    /** Einladung des Owners mit festem Beteiligungsbeginn ({@code null} = ab Beitritt); normalisierter Code. */
+    private String einladungAb(def wg, LocalDate fest) {
+        loginAs(userRepository.findById(wg.owner.id).get())
+        def body = fest == null ? new CreateGroupInvitationDto(CostShareMode.JOIN_DATE, null, null)
+                : new CreateGroupInvitationDto(CostShareMode.CUSTOM, fest, null)
+        def code = groupInvitationService.createInvitation(wg.group.id, body).invitation().code.replace('-', '')
+        flushAndClear()
+        code
+    }
+
+    private List<Map> historie(Long groupId, Long userId) {
+        jdbcTemplate.queryForList('''select id, membership_start, membership_end, type, created_at
+                from group_membership_history where group_id = ? and user_id = ? order by id''', groupId, userId)
+    }
+
+    private int einkaeufe(Long groupId) {
+        jdbcTemplate.queryForObject('select count(*) from cart where group_id = ?', Integer, groupId)
+    }
+
+    /** Name der Exception des Aufrufs oder 'ok'. */
+    private static String fehlerVon(Closure aufruf) {
+        try {
+            aufruf.call()
+            'ok'
+        } catch (Exception e) {
+            e.class.simpleName
+        }
+    }
+
+    private static LocalDate tag(String tagMonat) {
+        def (t, m) = tagMonat.tokenize('.')*.toInteger()
+        LocalDate.of(2026, m, t)
+    }
+
     private String einladung(def wg) {
         loginAs(userRepository.findById(wg.owner.id).get())
         def code = groupInvitationService.createInvitation(wg.group.id).invitation().code.replace('-', '')

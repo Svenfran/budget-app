@@ -11,6 +11,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 
 import java.time.Duration
 import java.time.LocalDate
@@ -47,6 +48,7 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
     @Autowired GroupRepository groupRepository
     @Autowired GroupMembershipHistoryRepository membershipRepository
     @Autowired CategoryRepository categoryRepository
+    @Autowired JdbcTemplate jdbcTemplate
 
     // ----- Stillgelegter Pfad add-new-member (DIV-129) -----
 
@@ -450,5 +452,83 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
 
     private List<Long> memberIds(Long groupId) {
         groupRepository.findById(groupId).get().members*.id.sort()
+    }
+
+    // ----- Mitgliedschaftsbeginn in der Mitgliederliste (DIV-134, AK9) -----
+
+    def "Mitgliederliste: ownerMembershipStart und members[].membershipStart aus den offenen Zeiträumen (rückwirkende Gruppe und rückwirkendes Mitglied)"() {
+        given:
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = fixtures.group(members: [ben, cleo], memberSince: LocalDate.of(2024, 3, 1))
+        def groupId = wg.group.id
+        // Cleo: abgeschlossener früherer Zeitraum, aktueller Zeitraum rückwirkend ab 2025-02-01 (09:30 UTC, zählt als Tag)
+        jdbcTemplate.update('''update group_membership_history set membership_start = '2025-02-01 09:30:00'
+                where group_id = ? and user_id = ? and membership_end is null''', groupId, cleo.id)
+        fixtures.membership(wg, cleo, membershipStart: java.sql.Timestamp.valueOf('2024-03-01 00:00:00'),
+                membershipEnd: java.sql.Timestamp.valueOf('2024-09-30 12:00:00'))
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {} (Beginn 2024-03-01), Owner {} ab 2024-03-01, Ben {} ab 2024-03-01, Cleo {} aktuell ab ' +
+                '2025-02-01 (früher 2024-03-01 bis 2024-09-30)', groupId, wg.owner.id, ben.id, cleo.id)
+
+        when:
+        def body = json(send(get('/api/groups/members/{id}', groupId), user: ben))
+        def eintraege = body.members.collectEntries { [(it.id as Long): it.membershipStart] }
+        LOG.info('Antwort: ownerId {}, ownerMembershipStart {}, members {}, Felder je Mitglied {}', body.ownerId,
+                body.ownerMembershipStart, eintraege, body.members*.keySet().unique())
+
+        then:
+        body.ownerId == wg.owner.id
+        body.ownerMembershipStart == '2024-03-01'
+        eintraege == [(ben.id): '2024-03-01', (cleo.id): '2025-02-01']
+        body.members*.keySet().unique() == [['id', 'userName', 'userEmail', 'membershipStart'] as Set]
+    }
+
+    def "Mitgliederliste mit Owner zugleich in members (Altdaten): beide Felder tragen den Beginn der OWNER-Zeile"() {
+        given:
+        def anna = fixtures.user()
+        def ben = fixtures.user()
+        def wg = fixtures.group(owner: anna, members: [anna, ben], memberSince: LocalDate.of(2024, 5, 1))
+        def groupId = wg.group.id
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Owner Anna {} steht zugleich in members, Mitglied Ben {}; alle ab 2024-05-01', groupId,
+                anna.id, ben.id)
+
+        when:
+        def body = json(send(get('/api/groups/members/{id}', groupId), user: anna))
+        def eintraege = body.members.collectEntries { [(it.id as Long): it.membershipStart] }
+        LOG.info('Antwort: ownerMembershipStart {}, members {}', body.ownerMembershipStart, eintraege)
+
+        then:
+        body.ownerMembershipStart == '2024-05-01'
+        eintraege == [(anna.id): '2024-05-01', (ben.id): '2024-05-01']
+    }
+
+    def "Entfernen: Antwort und remove-group-member-Payload tragen den Beginn der Verbleibenden"() {
+        given:
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = fixtures.group(members: [ben, cleo], memberSince: LocalDate.of(2024, 3, 1))
+        def groupId = wg.group.id
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {} und Cleo {} ab 2024-03-01; Owner entfernt Cleo', groupId,
+                wg.owner.id, ben.id, cleo.id)
+
+        when:
+        def response = send(post('/api/groups/remove-member-from-group'), user: wg.owner,
+                body: [id: groupId, member: [id: cleo.id]])
+        def body = json(response)
+        def eintraege = body.members.collectEntries { [(it.id as Long): it.membershipStart] }
+        LOG.info('Antwort: {} ownerMembershipStart {}, members {}, updatedMember {}', response.status,
+                body.ownerMembershipStart, eintraege, body.updatedMember?.id)
+
+        then:
+        response.status == 201
+        body.ownerMembershipStart == '2024-03-01'
+        eintraege == [(ben.id): '2024-03-01']
+        body.updatedMember.id == cleo.id
+        1 * notificationService.sendGroupMemberRemovedNotification(_, {
+            it.ownerMembershipStart == LocalDate.of(2024, 3, 1) &&
+                    it.members*.membershipStart == [LocalDate.of(2024, 3, 1)] })
     }
 }

@@ -3,6 +3,7 @@ package com.github.svenfran.budgetapp.budgetappbackend.service
 import com.github.svenfran.budgetapp.budgetappbackend.entity.GroupInvitation
 import com.github.svenfran.budgetapp.budgetappbackend.helper.GroupInvitationCodes
 import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupInvitationRepository
+import com.github.svenfran.budgetapp.budgetappbackend.repository.GroupMembershipHistoryRepository
 import com.github.svenfran.budgetapp.budgetappbackend.repository.UserRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -20,7 +21,7 @@ class GroupInvitationServiceSpec extends Specification {
     def clock = Clock.fixed(TestData.REFERENCE_DATE.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
     def service = new GroupInvitationService(repository, codes, dataLoader,
             new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), Mock(GroupService),
-            Mock(NotificationService), clock, '7d')
+            Mock(NotificationService), Mock(GroupMembershipHistoryRepository), clock, '7d')
 
     def setup() {
         def anna = TestData.user(id: 1L)
@@ -63,7 +64,7 @@ class GroupInvitationServiceSpec extends Specification {
         when:
         new GroupInvitationService(repository, codes, dataLoader,
                 new VerificationService(Mock(PasswordEncoder), Mock(UserRepository)), Mock(GroupService),
-                Mock(NotificationService), clock, wert)
+                Mock(NotificationService), Mock(GroupMembershipHistoryRepository), clock, wert)
 
         then:
         thrown(IllegalStateException)

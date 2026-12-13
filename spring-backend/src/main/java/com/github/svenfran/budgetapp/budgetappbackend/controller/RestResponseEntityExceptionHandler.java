@@ -74,6 +74,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(UnsupportedCurrencyException.class, ApiErrorCode.UNSUPPORTED_CURRENCY),
             entry(InvalidAmountException.class, ApiErrorCode.INVALID_AMOUNT),
             entry(InvalidGroupStartDateException.class, ApiErrorCode.GROUP_START_DATE_INVALID),
+            entry(InvalidInvitationCostShareStartException.class, ApiErrorCode.INVITATION_COST_SHARE_START_INVALID),
             entry(InvalidPasswordException.class, ApiErrorCode.INVALID_PASSWORD),
             entry(InvalidPasswordResetCodeException.class, ApiErrorCode.PASSWORD_RESET_CODE_INVALID),
             entry(NotOwnerOfGroupException.class, ApiErrorCode.NOT_GROUP_OWNER),
@@ -85,6 +86,9 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(ReceiverChangeNotAllowedException.class, ApiErrorCode.RECEIVER_CHANGE_NOT_ALLOWED),
             entry(SettlementCartNotEditableException.class, ApiErrorCode.SETTLEMENT_CART_NOT_EDITABLE),
             entry(CurrencyChangeConfirmationRequiredException.class, ApiErrorCode.CURRENCY_CHANGE_CONFIRMATION_REQUIRED),
+            entry(InvitationSettingsConflictException.class, ApiErrorCode.INVITATION_SETTINGS_CONFLICT),
+            entry(InvitationStartInvalidException.class, ApiErrorCode.INVITATION_START_INVALID),
+            entry(InvitationStartConfirmationRequiredException.class, ApiErrorCode.INVITATION_START_CONFIRMATION_REQUIRED),
             entry(GroupInvitationExpiredException.class, ApiErrorCode.INVITATION_EXPIRED)
     );
 
@@ -124,6 +128,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             UnsupportedCurrencyException.class,
             InvalidAmountException.class,
             InvalidGroupStartDateException.class,
+            InvalidInvitationCostShareStartException.class,
             InvalidPasswordException.class,
             InvalidPasswordResetCodeException.class
     })
@@ -205,7 +210,10 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     /** Gültige Anfrage, die dem Zustand der Ressource widerspricht (DIV-74: Settlement-Cart über normalen Endpoint). */
     @ExceptionHandler(value = {
             SettlementCartNotEditableException.class,
-            CurrencyChangeConfirmationRequiredException.class
+            CurrencyChangeConfirmationRequiredException.class,
+            InvitationSettingsConflictException.class,
+            InvitationStartInvalidException.class,
+            InvitationStartConfirmationRequiredException.class
     })
     protected ResponseEntity<Object> handleConflict(Exception ex, WebRequest request) {
         return buildResponse(ex, HttpStatus.CONFLICT, request);

@@ -42,7 +42,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 42
+        gemappt.size() == 46
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -81,6 +81,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         UnsupportedCurrencyException                     || UNSUPPORTED_CURRENCY
         InvalidAmountException                           || INVALID_AMOUNT
         InvalidGroupStartDateException                   || GROUP_START_DATE_INVALID
+        InvalidInvitationCostShareStartException         || INVITATION_COST_SHARE_START_INVALID
         InvalidPasswordException                         || INVALID_PASSWORD
         InvalidPasswordResetCodeException                || PASSWORD_RESET_CODE_INVALID
         NotOwnerOfGroupException                         || NOT_GROUP_OWNER
@@ -92,6 +93,9 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         ReceiverChangeNotAllowedException                || RECEIVER_CHANGE_NOT_ALLOWED
         SettlementCartNotEditableException               || SETTLEMENT_CART_NOT_EDITABLE
         CurrencyChangeConfirmationRequiredException      || CURRENCY_CHANGE_CONFIRMATION_REQUIRED
+        InvitationSettingsConflictException              || INVITATION_SETTINGS_CONFLICT
+        InvitationStartInvalidException                  || INVITATION_START_INVALID
+        InvitationStartConfirmationRequiredException     || INVITATION_START_CONFIRMATION_REQUIRED
         InvalidGroupInvitationException                  || INVITATION_INVALID
         GroupInvitationExpiredException                  || INVITATION_EXPIRED
     }
@@ -120,6 +124,33 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
 
         where:
         header << ['json', 'JSON']
+    }
+
+    def "Einladungskonflikt (DIV-134): 409 mit details.costShareStart #wert, auch null"() {
+        when:
+        def response = handler.handleConflict(new InvitationSettingsConflictException(wert), request('json'))
+        def details = (response.body as ApiErrorDto).details()
+
+        then:
+        response.statusCode == HttpStatus.CONFLICT
+        (response.body as ApiErrorDto).code() == INVITATION_SETTINGS_CONFLICT
+        details.containsKey('costShareStart')
+        details.costShareStart == wert
+
+        where:
+        wert << [null, java.time.LocalDate.of(2025, 3, 10)]
+    }
+
+    def "Fehlende Bestätigung des Beteiligungsbeginns (DIV-134): 409 mit details.costShareStart und startResult"() {
+        when:
+        def response = handler.handleConflict(new InvitationStartConfirmationRequiredException(
+                java.time.LocalDate.of(2026, 12, 7), com.github.svenfran.budgetapp.budgetappbackend.constants.InvitationStartResult.CONFLICT_EARLIER_MEMBERSHIP),
+                request('json'))
+
+        then:
+        response.statusCode == HttpStatus.CONFLICT
+        response.body == new ApiErrorDto(INVITATION_START_CONFIRMATION_REQUIRED, 'Invitation start confirmation required',
+                [costShareStart: java.time.LocalDate.of(2026, 12, 7), startResult: 'CONFLICT_EARLIER_MEMBERSHIP'])
     }
 
     def "ApiErrorInfo der Exception hat Vorrang vor der Zuordnung nach Klasse"() {

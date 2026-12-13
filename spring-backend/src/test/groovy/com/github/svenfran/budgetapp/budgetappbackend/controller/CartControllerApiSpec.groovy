@@ -56,12 +56,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * I2  join-error.ts Vorschau/Beitritt (DIV-127)     410  INVITATION_EXPIRED                    'Invitation expired or revoked'            GroupInvitationControllerApiSpec
  * I3  join-error.ts nur Beitritt (DIV-127)          403  MEMBER_ALREADY_EXISTS                 'Member already exists'                    GroupInvitationControllerApiSpec
  * I4  join-error.ts Vorschau/Beitritt (DIV-127)     429  TOO_MANY_INVITATION_ATTEMPTS          'Too many invitation attempts'             GroupInvitationControllerApiSpec
+ * I5  S4 (DIV-135) Code erstellen                   400  INVITATION_COST_SHARE_START_INVALID   'Invalid invitation cost share start'      GroupInvitationControllerApiSpec
+ * I6  S4 (DIV-135) Code erstellen                   409  INVITATION_SETTINGS_CONFLICT          'Active invitation has different settings' GroupInvitationControllerApiSpec
+ * I7  S4 (DIV-135) Vorschau/Beitritt                409  INVITATION_START_INVALID              'Invitation cannot be used'                GroupInvitationControllerApiSpec
+ * I8  S4 (DIV-135) nur Beitritt                     409  INVITATION_START_CONFIRMATION_REQUIRED 'Invitation start confirmation required'  GroupInvitationControllerApiSpec
  * </pre>
  * M1 details.userId: die Partei, deren Mitgliedschaft das Datum nicht abdeckt (bei Ausgleichszahlungen Zahler vor
  * Empfänger). Seit DIV-109 kann das auch eine ehemalige Gegenpartei sein (Datum vor dem Beginn ihrer ersten
  * Mitgliedschaft). Fehlendes Datum: DATE_PURCHASED_REQUIRED (kein Mitgliedschaftshinweis).
  * I1–I4 (DIV-127): Beitritt per Einladungscode; ältere App-Versionen kennen ihn nicht, die Legacy-Texte sind trotzdem
  * gepinnt (Vorschau und Beitritt). I2 gilt für abgelaufene und widerrufene Einladungen; I4 wie R1/P2 am Status erkannt.
+ * I5–I8 (DIV-134): Beteiligungsbeginn per Code; ausgewertet erst ab S4 (DIV-135), ältere App-Versionen senden weder
+ * Body noch Bestätigung (I5/I6 treten für sie nicht auf; bei Codes mit festem Datum erhalten sie I7/I8 mit Legacy-Text).
+ * Details: I6 details.costShareStart (auch null), I8 details.costShareStart und details.startResult.
  * R1/P2: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header
  * Retry-After (per CORS freigegeben). Code und Text sind trotzdem gepinnt. P2 gilt für das Stundenlimit und für einen
  * Reset-Code, der nach 5 Fehlversuchen gesperrt ist (Retry-After = Restlaufzeit des Codes).

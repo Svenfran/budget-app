@@ -16,8 +16,8 @@ import spock.lang.Specification
  * einen eigenen Master, den weder die Test- noch die Dev-Läufe ausführen; ein falscher Include-Pfad fiele sonst erst
  * beim Prod-Start auf. Der Parser löst alle Includes über den Classpath auf (ohne Datenbank) und scheitert an einer
  * fehlenden Datei. DIV-121: dasselbe für die Tabelle password_reset_code, die nach dem Drop folgt; DIV-125: dasselbe
- * für die Tabelle group_invitation; DIV-132: dasselbe für start_date/created_at, den Unique-Index und date_created NOT NULL
- * (derzeit letzter Changeset).
+ * für die Tabelle group_invitation; DIV-132: dasselbe für start_date/created_at, den Unique-Index und date_created NOT NULL;
+ * DIV-134: dasselbe für group_invitation.cost_share_start (derzeit letzter Changeset).
  */
 class TokenTableDropChangelogSpec extends Specification {
 
@@ -72,12 +72,12 @@ class TokenTableDropChangelogSpec extends Specification {
         master << ['db/changelog/db.changelog-master.xml', 'db/changelog/db.changelog-master-prod.xml']
     }
 
-    def "#master bindet start_date/created_at (DIV-132) nach group_invitation ein, dann den Unique-Index und date_created NOT NULL als letzten Changeset"() {
+    def "#master bindet start_date/created_at (DIV-132) nach group_invitation ein, dann den Unique-Index und date_created NOT NULL"() {
         when:
         def changeSets = parse(master).changeSets
         def spalten = changeSets.find { it.id == '20261208120000-1' }
         def index = changeSets.find { it.id == '20261208120000-2' }
-        def letzter = changeSets.last()
+        def letzter = changeSets.find { it.id == '20261208120000-3' }
         def ids = changeSets*.id
 
         then:
@@ -98,12 +98,31 @@ class TokenTableDropChangelogSpec extends Specification {
                 it.path == 'db/changelog/release-1.x/sql/20261208120000-2_addOpenMembershipUniqueIndex.sql' }
 
         and:
-        letzter.id == '20261208120000-3'
+        letzter != null
         letzter.author == 'sven'
         letzter.filePath == 'db/changelog/release-1.x/20261208120000-3_groupDateCreatedNotNull.xml'
         ids.indexOf('20261208120000-2') < ids.indexOf('20261208120000-3')
         letzter.changes.collect { it instanceof AddNotNullConstraintChange ? [it.tableName, it.columnName] : null } ==
                 [['group_details', 'date_created']]
+
+        where:
+        master << ['db/changelog/db.changelog-master.xml', 'db/changelog/db.changelog-master-prod.xml']
+    }
+
+    def "#master bindet cost_share_start (DIV-134) nach date_created NOT NULL als letzten Changeset ein"() {
+        when:
+        def changeSets = parse(master).changeSets
+        def letzter = changeSets.last()
+        def ids = changeSets*.id
+
+        then:
+        letzter.id == '20261213120000-1'
+        letzter.author == 'sven'
+        letzter.filePath == 'db/changelog/release-1.x/20261213120000-1_addInvitationCostShareStart.xml'
+        ids.indexOf('20261208120000-3') < ids.indexOf('20261213120000-1')
+        letzter.changes.findAll { it instanceof AddColumnChange }
+                .collect { [it.tableName, it.columns*.name, it.columns*.type] } ==
+                [['group_invitation', ['cost_share_start'], ['DATE']]]
 
         where:
         master << ['db/changelog/db.changelog-master.xml', 'db/changelog/db.changelog-master-prod.xml']

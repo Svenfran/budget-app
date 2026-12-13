@@ -143,14 +143,15 @@ class EntityToStringSpec extends Specification {
     def "toString einer Gruppeneinladung enthält weder Hash noch verschlüsselten Code"() {
         given: "DIV-125"
         def einladung = TestData.groupInvitation(id: 70L, groupId: 10L, createdByUserId: 1L, codeHash: 'cd' * 32,
-                codeEncrypted: 'geheim-verschluesselt', revokeReason: InvitationRevokeReason.REVOKED)
+                codeEncrypted: 'geheim-verschluesselt', revokeReason: InvitationRevokeReason.REVOKED,
+                costShareStart: java.time.LocalDate.of(2025, 3, 10))
 
         when:
         def text = einladung.toString()
 
         then:
         text.startsWith('GroupInvitation{id=70, groupId=10, createdByUserId=1, ')
-        text.endsWith(', revokeReason=REVOKED}')
+        text.endsWith(', revokeReason=REVOKED, costShareStart=2025-03-10}')
         !text.contains('cdcd')
         !text.contains('geheim-verschluesselt')
     }

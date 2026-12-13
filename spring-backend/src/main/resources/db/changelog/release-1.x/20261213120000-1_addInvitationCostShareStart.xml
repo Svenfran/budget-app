@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!-- DIV-134: Beteiligungsbeginn eines Einladungscodes. NULL = ab Beitritt (Verhalten aller bisherigen Codes, daher
+         kein Backfill); ein Datum = fester fachlicher Beginn (UTC-Tag), beim Erstellen geprüft und während der
+         Gültigkeit unveränderlich. Rein additiv. -->
+    <changeSet author="sven" id="20261213120000-1">
+        <addColumn tableName="group_invitation">
+            <column name="cost_share_start" type="DATE"/>
+        </addColumn>
+        <setColumnRemarks tableName="group_invitation" columnName="cost_share_start"
+                          remarks="Beteiligungsbeginn des Codes, NULL = ab Beitritt (DIV-134); unveraenderlich"/>
+        <rollback>
+            <dropColumn tableName="group_invitation" columnName="cost_share_start"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
