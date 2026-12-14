@@ -390,7 +390,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     const isCurrent = () => this.invitationCurrent(generation, sameSession);
     this.saving.set(true);
     try {
-      const result = await this.invitationService.createInvitation(this.groupId, { isCurrent });
+      const result = await this.invitationService.createInvitation(this.groupId, undefined, { isCurrent });
       if (result.status === 'stale' || !isCurrent()) return;
       if (result.status === 'ok') {
         this.applyInvitation(result.invitation);

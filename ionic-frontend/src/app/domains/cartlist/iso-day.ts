@@ -26,6 +26,15 @@ export function toIsoDay(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+/**
+ * UTC-Kalendertag der Geräteuhr als `YYYY-MM-DD` (DIV-133): Maximaldatum für Gruppenbeginn und Beteiligungsbeginn
+ * (DIV-135), ohne Request. „Heute“ ist serverseitig der UTC-Tag; der lokale Tag kann davon abweichen (östlich von UTC nach
+ * Mitternacht kleiner, westlich am Abend größer). Aus group-form.ts hierher verschoben (DIV-135, D3).
+ */
+export function utcToday(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
 /** Form eines ISO-Kalendertags `YYYY-MM-DD`. */
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 

@@ -54,6 +54,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
   /** Offene Requests an den GroupInvitationService-Fake (DIV-126), Antwort per `reply`. */
   let invitationCalls: InvitationCall[];
   let shareService: jasmine.SpyObj<ShareService>;
+  /** Zweites Argument jedes `createInvitation`-Aufrufs (DIV-135). */
+  let createRequests: unknown[];
 
   const MODAL_ID = 'members-sheet-3';
   const anna = aLoggedInUser({ name: 'Anna' });
@@ -121,6 +123,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
     alerts = alertServiceSpy();
     sessionNo = 1;
     invitationCalls = [];
+    createRequests = [];
     shareService = jasmine.createSpyObj<ShareService>('ShareService', ['copy', 'share']);
     shareService.copy.and.resolveTo(true);
     shareService.share.and.resolveTo('shared');
@@ -143,7 +146,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
         {
           provide: GroupInvitationService, useValue: {
             getActiveInvitation: jasmine.createSpy('getActiveInvitation').and.callFake(invitationRequest('get')),
-            createInvitation: jasmine.createSpy('createInvitation').and.callFake(invitationRequest('create')),
+            // DIV-135: Request an zweiter Stelle; bis Phase 5 sendet das Sheet keinen (Legacy-POST ohne Body)
+            createInvitation: jasmine.createSpy('createInvitation').and.callFake(
+              (groupId: number, request: unknown, options: InvitationRequestOptions = {}) => {
+                createRequests.push(request);
+                return invitationRequest('create')(groupId, options);
+              }),
             revokeInvitation: jasmine.createSpy('revokeInvitation').and.callFake(invitationRequest('revoke')),
           },
         },
@@ -705,6 +713,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
   });
 
   describe('Personen einladen (DIV-126)', () => {
+    // DIV-135 Phase 3 (F-005): das Sheet sendet weiterhin den Legacy-POST ohne Body; erst Phase 5 übergibt Requests
+    afterEach(() => expect(createRequests.every(request => request === undefined)).toBeTrue());
+
     const FUTURE = '2999-01-01T00:00:00Z';
     const invitation = (overrides: Partial<GroupInvitationDto> = {}): GroupInvitationDto =>
       ({ code: 'K7MX-9P4R', createdAt: '2025-06-15T10:00:00Z', expiresAt: FUTURE, ...overrides });

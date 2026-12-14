@@ -1,9 +1,11 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { environment } from 'src/environments/environment';
-import { GroupInvitationDto } from '../groupoverview/model/group-invitation-dto';
+import { isValidIsoDay } from '../domains/cartlist/iso-day';
+import { ActiveCostShare, CreateInvitationRequest, GroupInvitationDto } from '../groupoverview/model/group-invitation-dto';
 import { GroupInvitationPreviewDto } from '../groupoverview/model/group-invitation-preview-dto';
 import { JoinedGroupDto } from '../groupoverview/model/joined-group-dto';
+import { API_ERROR_CODES, apiErrorCode, apiErrorDetails } from './api-error';
 import { GroupService } from './group.service';
 
 /** Optionen der Einladungs-Requests (DIV-126). */
@@ -22,9 +24,14 @@ export type InvitationLoadResult =
   | { status: 'error' }
   | { status: 'stale' };
 
-/** Ergebnis von `createInvitation`: die neue oder bereits aktive Einladung. */
+/**
+ * Ergebnis von `createInvitation`: die neue oder bereits aktive Einladung. Nur mit Request (DIV-135): `conflict` = aktiver
+ * Code mit anderer Einstellung (409, Ersetzen nur ausdrücklich), `invalid_start` = Modus/Datum ungültig (400).
+ */
 export type InvitationCreateResult =
   | { status: 'ok'; invitation: GroupInvitationDto }
+  | { status: 'conflict'; active: ActiveCostShare }
+  | { status: 'invalid_start' }
   | { status: 'error' }
   | { status: 'stale' };
 
@@ -80,16 +87,22 @@ export class GroupInvitationService {
       }));
   }
 
-  /** Erstellt eine Einladung (201) oder liefert die bereits aktive (200); eine abgelaufene ersetzt das Backend. */
-  createInvitation(groupId: number, options: InvitationRequestOptions = {}): Promise<InvitationCreateResult> {
+  /**
+   * Erstellt eine Einladung (201) oder liefert die bereits aktive (200); eine abgelaufene ersetzt das Backend.
+   * Ohne `request` wie bisher ohne Body (Legacy: ein aktiver Code kommt unverändert zurück, auch ein rückwirkender). Mit
+   * `request` (DIV-135) gilt die Einstellung: gleiche → 200 mit bestehendem Code, abweichende ohne `replaceExisting` →
+   * `conflict`, ungültige → `invalid_start`.
+   */
+  createInvitation(groupId: number, request?: CreateInvitationRequest,
+                   options: InvitationRequestOptions = {}): Promise<InvitationCreateResult> {
     const isCurrent = options.isCurrent ?? this.groupService.sessionGuard();
     return new Promise(resolve => this.http
-      .post<GroupInvitationDto>(this.invitationUrl(groupId), null)
+      .post<GroupInvitationDto>(this.invitationUrl(groupId), request ?? null)
       .subscribe({
         next: (invitation) => resolve(isCurrent() ? { status: 'ok', invitation } : { status: 'stale' }),
         error: (err) => {
           console.error('Error creating group invitation:', err);
-          resolve(isCurrent() ? { status: 'error' } : { status: 'stale' });
+          resolve(isCurrent() ? createError(err) : { status: 'stale' });
         },
       }));
   }
@@ -127,12 +140,15 @@ export class GroupInvitationService {
 
   /**
    * Beitritt zur Gruppe des Codes (`POST /api/invitations/accept`). Ändert keinen State – die beigetretene Gruppe
-   * übernimmt der Aufrufer über `GroupService.addJoinedGroup`, nur bei `ok`.
+   * übernimmt der Aufrufer über `GroupService.addJoinedGroup`, nur bei `ok`. `confirmedCostShareStart` (DIV-135) nur,
+   * wenn die Vorschau eine Bestätigung verlangt: der dort angezeigte Beginn, unverändert.
    */
-  acceptInvitation(code: string, options: InvitationRequestOptions = {}): Promise<InvitationAcceptResult> {
+  acceptInvitation(code: string, confirmedCostShareStart?: string,
+                   options: InvitationRequestOptions = {}): Promise<InvitationAcceptResult> {
     const isCurrent = options.isCurrent ?? this.groupService.sessionGuard();
+    const body = confirmedCostShareStart !== undefined ? { code, confirmedCostShareStart } : { code };
     return new Promise(resolve => this.http
-      .post<JoinedGroupDto>(`${this.invitationsUrl}/accept`, { code })
+      .post<JoinedGroupDto>(`${this.invitationsUrl}/accept`, body)
       .subscribe({
         next: (group) => resolve(isCurrent() ? { status: 'ok', group } : { status: 'stale' }),
         error: (error) => {
@@ -145,4 +161,26 @@ export class GroupInvitationService {
   private invitationUrl(groupId: number): string {
     return `${this.groupsUrl}/${groupId}/invitation`;
   }
+}
+
+/** Fehler beim Erstellen (DIV-135): nur die beiden Einstellungs-Codes werden unterschieden, alles andere ist `error`. */
+function createError(err: unknown): InvitationCreateResult {
+  const status = err instanceof HttpErrorResponse ? err.status : null;
+  const code = apiErrorCode(err);
+  if (status === 409 && code === API_ERROR_CODES.INVITATION_SETTINGS_CONFLICT) {
+    return { status: 'conflict', active: activeCostShare(apiErrorDetails(err)) };
+  }
+  if (status === 400 && code === API_ERROR_CODES.INVITATION_COST_SHARE_START_INVALID) return { status: 'invalid_start' };
+  return { status: 'error' };
+}
+
+/**
+ * Einstellung des aktiven Codes aus den Konflikt-Details (F-003): bekannt nur, wenn `costShareStart` als eigener Key da ist
+ * und `null` oder ein echter Kalendertag ist. Fehlende oder kaputte Details → unbekannt, nie „ab Beitritt“.
+ */
+function activeCostShare(details: Record<string, unknown> | null): ActiveCostShare {
+  if (!details || !Object.prototype.hasOwnProperty.call(details, 'costShareStart')) return { known: false };
+  const value = details['costShareStart'];
+  if (value === null) return { known: true, costShareStart: null };
+  return isValidIsoDay(value) ? { known: true, costShareStart: value } : { known: false };
 }

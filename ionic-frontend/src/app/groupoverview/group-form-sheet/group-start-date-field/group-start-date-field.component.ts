@@ -2,9 +2,9 @@ import { CommonModule } from '@angular/common';
 import { Component, Input, signal } from '@angular/core';
 import { IonDatetime, IonicModule } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
-import { formatDisplayDate, isoDayOf } from 'src/app/domains/cartlist/iso-day';
+import { formatDisplayDate, isoDayOf, utcToday } from 'src/app/domains/cartlist/iso-day';
 import { LanguageService } from 'src/app/service/language.service';
-import { GroupFormGroup, GroupStartMode, utcToday } from '../group-form';
+import { GroupFormGroup, GroupStartMode } from '../group-form';
 
 /** Ausschnitt von `IonDatetime`, den `pickDate` braucht (im Test ersetzbar). */
 export type StartDatePickerRef = Pick<IonDatetime, 'confirm' | 'value'>;

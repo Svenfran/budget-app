@@ -316,7 +316,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
 
       await join({ status: 'ok', group: joined });
 
-      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', { isCurrent: component.isCurrent });
+      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, { isCurrent: component.isCurrent });
       expect(service.addJoinedGroup).toHaveBeenCalledOnceWith(joined);
       expect(instant).toHaveBeenCalledWith('groups.join.joined', { group: 'Urlaub Norwegen' });
       expect(alerts.showToast).toHaveBeenCalledOnceWith('groups.join.joined');

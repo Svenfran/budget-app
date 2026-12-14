@@ -107,7 +107,7 @@ describe('GroupJoinPreviewSheetComponent (DIV-128)', () => {
     button('btn-join').click();
     await fixture.whenStable();
 
-    expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', jasmine.anything());
+    expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, jasmine.anything());
     expect(onJoined).toHaveBeenCalledOnceWith(joined);
     expect(modalCtrl.dismiss).not.toHaveBeenCalled();
   });

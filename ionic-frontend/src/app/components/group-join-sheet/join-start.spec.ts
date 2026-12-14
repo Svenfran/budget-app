@@ -1,0 +1,96 @@
+import { formatDisplayDate } from 'src/app/domains/cartlist/iso-day';
+import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-invitation-preview-dto';
+import { confirmedStartFor, joinButtonLabel, previewStartInfo } from './join-start';
+
+describe('join-start (DIV-135)', () => {
+  const TODAY = '2026-12-14';
+  const preview = (overrides: Partial<GroupInvitationPreviewDto> = {}): GroupInvitationPreviewDto => ({
+    groupName: 'WG', ownerName: 'Anna', currencyCode: 'EUR', memberCount: 3, expiresAt: '2026-12-21T10:00:00Z',
+    alreadyMember: false, ...overrides,
+  });
+  const firstJoin = () => preview({ costShareStart: TODAY, confirmationRequired: false, startResult: 'JOIN_DATE' });
+  const fixed = (day: string) => preview({ costShareStart: day, confirmationRequired: true, startResult: 'FIXED_DATE' });
+  const conflict = (overrides: Partial<GroupInvitationPreviewDto> = {}) => preview({
+    costShareStart: TODAY, confirmationRequired: true, startResult: 'CONFLICT_EARLIER_MEMBERSHIP',
+    requestedCostShareStart: '2026-10-01', previousMembershipEnd: '2026-11-30', ...overrides,
+  });
+
+  describe('previewStartInfo', () => {
+    it('Erstbeitritt ab Beitritt: Beginn heute, nicht rückwirkend', () => {
+      expect(previewStartInfo(firstJoin(), TODAY)).toEqual({ kind: 'join_date', start: TODAY, retroactive: false });
+    });
+
+    it('fester Tag in der Vergangenheit (Erstbeitritt oder Wiedereintritt): rückwirkend', () => {
+      expect(previewStartInfo(fixed('2026-10-01'), TODAY)).toEqual({ kind: 'fixed', start: '2026-10-01', retroactive: true });
+    });
+
+    it('fester Tag heute: nicht rückwirkend', () => {
+      expect(previewStartInfo(fixed(TODAY), TODAY)).toEqual({ kind: 'fixed', start: TODAY, retroactive: false });
+    });
+
+    it('Konflikt mit früherer Mitgliedschaft: Beginn heute, Grund mit beiden Tagen', () => {
+      expect(previewStartInfo(conflict(), TODAY)).toEqual({
+        kind: 'conflict', start: TODAY, retroactive: false, requested: '2026-10-01', previousEnd: '2026-11-30',
+      });
+    });
+
+    it('Konflikt mit unlesbaren Grund-Tagen: Tage null, Beginn bleibt', () => {
+      const info = previewStartInfo(conflict({ requestedCostShareStart: null, previousMembershipEnd: '2026-02-31' }), TODAY);
+      expect(info).toEqual({ kind: 'conflict', start: TODAY, retroactive: false, requested: null, previousEnd: null });
+    });
+
+    // D5: bereits Mitglied ohne Beginn (Backend liefert keinen)
+    it('bereits Mitglied → none', () => {
+      expect(previewStartInfo(preview({ alreadyMember: true, costShareStart: null, startResult: null }), TODAY)).toEqual({ kind: 'none' });
+    });
+
+    it('alte Antwort ohne die neuen Felder (Backend vor DIV-134) → none', () => {
+      expect(previewStartInfo(preview(), TODAY)).toEqual({ kind: 'none' });
+    });
+
+    it('unlesbarer Beginn oder unbekanntes Ergebnis → none', () => {
+      expect(previewStartInfo(fixed('01.10.2026'), TODAY)).toEqual({ kind: 'none' });
+      expect(previewStartInfo(preview({ costShareStart: TODAY, startResult: 'OTHER' as never }), TODAY)).toEqual({ kind: 'none' });
+    });
+
+    it('UTC-Tag als Grenze: derselbe feste Tag ist vor bzw. nach UTC-Mitternacht unterschiedlich rückwirkend', () => {
+      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-13')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: false });
+      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-14')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: true });
+    });
+  });
+
+  describe('confirmedStartFor', () => {
+    it('fester Tag und Konflikt: genau der angezeigte Beginn', () => {
+      expect(confirmedStartFor(fixed('2026-10-01'))).toBe('2026-10-01');
+      expect(confirmedStartFor(conflict())).toBe(TODAY);
+    });
+
+    it('ohne Bestätigungspflicht, bereits Mitglied oder alte Antwort → undefined', () => {
+      expect(confirmedStartFor(firstJoin())).toBeUndefined();
+      expect(confirmedStartFor(preview({ alreadyMember: true, confirmationRequired: true, costShareStart: TODAY }))).toBeUndefined();
+      expect(confirmedStartFor(preview())).toBeUndefined();
+    });
+
+    it('Bestätigung verlangt, aber Beginn unlesbar → undefined (das Backend antwortet dann mit 409)', () => {
+      expect(confirmedStartFor(preview({ confirmationRequired: true, costShareStart: null }))).toBeUndefined();
+    });
+  });
+
+  describe('joinButtonLabel', () => {
+    const label = (dto: GroupInvitationPreviewDto) => joinButtonLabel(previewStartInfo(dto, TODAY), formatDisplayDate);
+
+    it('rückwirkender fester Tag: „Ab dd.MM.yyyy beitreten“', () => {
+      expect(label(fixed('2026-10-01'))).toEqual({ key: 'groups.join.btn_join_from', params: { date: '01.10.2026' } });
+    });
+
+    it('fester Tag heute und Konflikt-Alternative: „Ab heute beitreten“', () => {
+      expect(label(fixed(TODAY))).toEqual({ key: 'groups.join.btn_join_today' });
+      expect(label(conflict())).toEqual({ key: 'groups.join.btn_join_today' });
+    });
+
+    it('ohne Bestätigungspflicht unverändert „Beitreten“', () => {
+      expect(label(firstJoin())).toEqual({ key: 'groups.join.btn_join' });
+      expect(label(preview())).toEqual({ key: 'groups.join.btn_join' });
+    });
+  });
+});

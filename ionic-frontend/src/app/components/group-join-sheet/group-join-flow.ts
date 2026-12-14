@@ -160,7 +160,7 @@ export class GroupJoinFlow {
     if (this.detached || saving() || this.step() !== 'preview' || !code || this.alreadyMember()) return;
     this.error.set(null);
     saving.set(true);
-    const result = await invitationService.acceptInvitation(formatInvitationCode(code), { isCurrent });
+    const result = await invitationService.acceptInvitation(formatInvitationCode(code), undefined, { isCurrent });
     // zuerst zurücksetzen: canDismiss des Sheets liest dasselbe Signal und würde das Schließen nach Erfolg sonst blockieren
     saving.set(false);
     // Kontext erneut prüfen (wie in checkCode): keine Gruppe einer beendeten Sitzung übernehmen oder speichern

@@ -8,9 +8,12 @@ export type JoinPhase = 'preview' | 'join';
  * Art des Fehlers; steuert das Verhalten des Beitritts-Sheets (DIV-127):
  * - `invalid`/`expired`: beim Beitritt zurück zur Codeeingabe,
  * - `already_member`: Hinweis statt „Beitreten“,
- * - `too_many`/`offline`/`failed`: Meldung, Schritt bleibt.
+ * - `too_many`/`offline`/`failed`: Meldung, Schritt bleibt,
+ * - `start_changed` (DIV-135, nur Beitritt): Beginn hat sich seit der Vorschau geändert → Vorschau neu laden,
+ * - `start_invalid` (DIV-135, Vorschau und Beitritt): Einladung nicht verwendbar → Meldung, kein Beitritt.
  */
-export type JoinErrorKind = 'invalid' | 'expired' | 'already_member' | 'too_many' | 'offline' | 'failed';
+export type JoinErrorKind =
+  'invalid' | 'expired' | 'already_member' | 'too_many' | 'offline' | 'failed' | 'start_changed' | 'start_invalid';
 
 export interface JoinError {
   kind: JoinErrorKind;
@@ -30,6 +33,8 @@ export const ALREADY_MEMBER_KEY = 'groups.join.already_member';
  *   Code `TOO_MANY_INVITATION_ATTEMPTS`),
  * - `INVITATION_INVALID` (404) → `invalid`, `INVITATION_EXPIRED` (410, abgelaufen oder widerrufen) → `expired`,
  * - `MEMBER_ALREADY_EXISTS` (403, nur Beitritt) → `already_member`,
+ * - `INVITATION_START_CONFIRMATION_REQUIRED` (409, nur Beitritt) → `start_changed` (DIV-135),
+ * - `INVITATION_START_INVALID` (409, Vorschau und Beitritt) → `start_invalid` (DIV-135),
  * - alles Übrige (5xx, Body ohne Code, unbekannter Code) → `failed` mit der Meldung der jeweiligen Phase.
  */
 export function joinError(err: unknown, phase: JoinPhase): JoinError {
@@ -49,6 +54,10 @@ export function joinError(err: unknown, phase: JoinPhase): JoinError {
     case API_ERROR_CODES.MEMBER_ALREADY_EXISTS:
       if (phase === 'join') return { kind: 'already_member', key: ALREADY_MEMBER_KEY };
       break;
+    case API_ERROR_CODES.INVITATION_START_CONFIRMATION_REQUIRED:
+      if (phase === 'join') return { kind: 'start_changed', key: `${PREFIX}.start_changed` };
+      break;
+    case API_ERROR_CODES.INVITATION_START_INVALID: return { kind: 'start_invalid', key: `${PREFIX}.start_invalid` };
   }
   return { kind: 'failed', key: phase === 'preview' ? `${PREFIX}.preview_failed` : `${PREFIX}.join_failed` };
 }

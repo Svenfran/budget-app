@@ -1,7 +1,6 @@
-import { toIsoDay } from 'src/app/domains/cartlist/iso-day';
+import { toIsoDay, utcToday } from 'src/app/domains/cartlist/iso-day';
 import {
   currencyOptions, GROUP_NAME_MAX_LENGTH, groupForm, GroupFormGroup, needsCurrencyConfirmation, startDateEcho, toGroup, toNewGroup,
-  utcToday,
 } from './group-form';
 
 describe('group-form (DIV-80)', () => {

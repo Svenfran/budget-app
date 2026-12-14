@@ -1,4 +1,4 @@
-import { formatDisplayDate, groupMinDay, isoDayOf, isValidIsoDay, toIsoDay } from './iso-day';
+import { formatDisplayDate, groupMinDay, isoDayOf, isValidIsoDay, toIsoDay, utcToday } from './iso-day';
 
 // Verschoben aus filter-sheet/cart-filter-form.spec.ts (DIV-70 Phase 4); feste lokale Daten, nie das aktuelle.
 describe('iso-day', () => {
@@ -67,6 +67,14 @@ describe('iso-day', () => {
       expect(isValidIsoDay(null)).toBeFalse();
       expect(isValidIsoDay(undefined)).toBeFalse();
       expect(isValidIsoDay(20261001)).toBeFalse();
+    });
+  });
+
+  // DIV-133, verschoben aus group-form.ts (DIV-135, D3): UTC-Tag der Geräteuhr, unabhängig von der lokalen Zone
+  describe('utcToday', () => {
+    it('liefert den UTC-Tag eines Instants', () => {
+      expect(utcToday(new Date('2026-12-12T23:30:00Z'))).toBe('2026-12-12');
+      expect(utcToday(new Date('2026-12-13T01:00:00Z'))).toBe('2026-12-13');
     });
   });
 });
