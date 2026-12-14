@@ -249,10 +249,8 @@ export class AppComponent implements OnDestroy {
       });
     }
 
-    const members = this.groupMembers();
-    if (!members.flag?.includes(INIT_VALUES.DEFAULT)) {
-      this.groupService.getGroupMembers(members.id, { silent: true, isCurrent: sameSession });
-    }
+    // DIV-135: Liste der aktiven Gruppe mit Vergleich der Mitgliedschaftsbeginne (Entscheidung im GroupService)
+    this.groupService.resyncGroupMembers(sameSession);
   }
 
   /**

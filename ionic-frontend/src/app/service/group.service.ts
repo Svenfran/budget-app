@@ -15,7 +15,10 @@ import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dt
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
-import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, startDateField } from './group-events';
+import {
+  applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, membershipStartsChanged,
+  shouldRefetchAfterMemberAdded, startDateField,
+} from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
@@ -642,11 +645,28 @@ export class GroupService {
    * Übersicht still neu laden (bestehende `LoadOptions`; Fehler behalten den Stand, kein Toast). Holt eine Währung nach,
    * die das Event veraltet trug oder deren `update-group` vor der Aufnahme kam. Läuft bewusst nicht über den
    * Resync-Throttle (einmaliges, ereignisgebundenes Laden).
+   * DIV-135: Ist jemand anderes der aktiven Gruppe beigetreten (ggf. rückwirkend), einmal `triggerUpdate()`, damit
+   * Übersicht und Ausgaben die neue Aufteilung laden; andere Gruppen lösen nichts aus.
    */
-  refreshAfterMembershipEvent(data: Pick<GroupMembersEvent, 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
-    if (!isOwnMembershipEvent(data, user)) return;
-    this.getGroupsForSideNav({ silent: true });
-    this.getGroupsForOverview({ silent: true });
+  refreshAfterMembershipEvent(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
+    if (isOwnMembershipEvent(data, user)) {
+      this.getGroupsForSideNav({ silent: true });
+      this.getGroupsForOverview({ silent: true });
+      return;
+    }
+    if (shouldRefetchAfterMemberAdded(data, user, this.activeGroupId())) this.triggerUpdate();
+  }
+
+  /**
+   * Mitgliederliste beim Resync still neu laden (DIV-36; DIV-135): Platzhalter → kein Request; Liste der aktiven Gruppe →
+   * mit `detectMembershipChange` (Änderung von Menge oder Beginn löst einmal `memberUpdated` aus); Liste einer anderen
+   * Gruppe → wie bisher ohne Vergleich.
+   */
+  resyncGroupMembers(isCurrent: () => boolean): void {
+    const members = this.groupMembers();
+    if (members.flag?.includes(INIT_VALUES.DEFAULT)) return;
+    const detectMembershipChange = members.id === this.activeGroupId();
+    this.getGroupMembers(members.id, { silent: true, isCurrent, ...(detectMembershipChange ? { detectMembershipChange } : {}) });
   }
 
   /**
@@ -686,7 +706,8 @@ export class GroupService {
   /**
    * Lädt die Mitglieder der Gruppe. Das Promise meldet, ob die Antwort übernommen wurde (DIV-80, Ladezustand des
    * Mitglieder-Sheets): `false` bei Fehler und bei verworfener Antwort; weist nie zurück. Bisherige Aufrufer ignorieren es.
-   * Mit `discardIfChanged` wird die Antwort auch verworfen, wenn sich die Liste seit dem Start geändert hat (DIV-135).
+   * Mit `discardIfChanged` wird die Antwort auch verworfen, wenn sich die Liste seit dem Start geändert hat (DIV-135);
+   * `detectMembershipChange` schließt das ein und löst bei fachlicher Änderung einmal `triggerUpdate()` aus (siehe Option).
    */
   getGroupMembers(groupId: number, options: LoadOptions = {}): Promise<boolean> {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-60)
@@ -697,12 +718,20 @@ export class GroupService {
       .subscribe({
         next: (result) => {
           // still: nur übernehmen, wenn inzwischen keine andere Mitgliederliste geöffnet wurde
-          if ((options.silent && this.groupMembers().id !== groupId) || !isCurrent()
-            || (options.discardIfChanged && this.groupMembers() !== atStart)) {
+          if ((options.silent && this.groupMembers().id !== groupId) || !isCurrent()) {
             resolve(false);
             return;
           }
+          const detect = !!options.detectMembershipChange;
+          if ((options.discardIfChanged || detect) && this.groupMembers() !== atStart) {
+            // Überholt (Live-Event o. Ä.): neuerer Stand bleibt; eine verpasste Änderung trotzdem melden
+            if (detect && this.membershipChangedInActiveGroup(groupId, atStart, result)) this.triggerUpdate();
+            resolve(false);
+            return;
+          }
+          const changed = detect && this.membershipChangedInActiveGroup(groupId, this.groupMembers(), result);
           this.groupMembers.set(result);
+          if (changed) this.triggerUpdate();
           resolve(true);
         },
         error: (err) => {
@@ -716,6 +745,10 @@ export class GroupService {
           this.groupMembers.set(Init.DEFAULT_GROUP_MEMBERS);
         }
       }));
+  }
+
+  private membershipChangedInActiveGroup(groupId: number, previous: GroupMembers, next: GroupMembers): boolean {
+    return this.activeGroupId() === groupId && membershipStartsChanged(previous, next);
   }
 
   /**

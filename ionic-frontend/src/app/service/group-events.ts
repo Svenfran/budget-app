@@ -71,6 +71,39 @@ export function isOwnMembershipEvent(data: Pick<GroupMembersEvent, 'updatedMembe
 }
 
 /**
+ * Soll ein `add-group-member`-Event Übersicht und Ausgaben über `memberUpdated` neu laden (DIV-135, R2 Kap. 15)? Nur für
+ * die aktive Gruppe und nicht bei der eigenen Aufnahme (die lädt Seitenleiste und Übersicht still, D8). Ein Beitritt kann
+ * rückwirkend sein und damit die Aufteilung bestehender Ausgaben ändern.
+ */
+export function shouldRefetchAfterMemberAdded(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>,
+                                              user: Pick<User, 'id'> | undefined, activeGroupId: number): boolean {
+  return !isOwnMembershipEvent(data, user) && data.id === activeGroupId;
+}
+
+/**
+ * Unterscheiden sich zwei Mitgliederstände fachlich (DIV-135, Resync)? Verglichen wird die Menge der Paare
+ * (Mitglieds-ID, Beginn der aktuellen Mitgliedschaft) inkl. Owner sowie die Owner-ID – unabhängig von der Reihenfolge;
+ * `undefined` und `null` gelten als gleich (Beginn unbekannt). Gleiche IDs mit anderem Beginn (Austritt und Wiedereintritt)
+ * sind eine Änderung. Namen zählen nicht (sie ändern keine Salden).
+ */
+export function membershipStartsChanged(previous: GroupMembers, next: GroupMembers): boolean {
+  if (previous.ownerId !== next.ownerId) return true;
+  const before = membershipStarts(previous);
+  const after = membershipStarts(next);
+  if (before.size !== after.size) return true;
+  for (const [id, start] of after) {
+    if (!before.has(id) || before.get(id) !== start) return true;
+  }
+  return false;
+}
+
+function membershipStarts(groupMembers: GroupMembers): Map<number, string | null> {
+  const starts = new Map<number, string | null>([[groupMembers.ownerId, groupMembers.ownerMembershipStart ?? null]]);
+  groupMembers.members.forEach(member => starts.set(member.id, member.membershipStart ?? null));
+  return starts;
+}
+
+/**
  * Mitglied hinzugefügt (Event, DIV-80): Wurde der Nutzer selbst aufgenommen, kommt die Gruppe in die Übersicht
  * (nicht doppelt, falls sie schon da ist); sonst ändert sich nur die Mitgliederzahl.
  */

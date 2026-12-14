@@ -20,4 +20,11 @@ export interface LoadOptions {
    * den neueren lokalen Stand nicht überschreiben. Verglichen wird die Referenz; alle Updates erzeugen neue Objekte.
    */
   discardIfChanged?: boolean;
+  /**
+   * Nur `getGroupMembers`, nur still (DIV-135, Resync der Liste der aktiven Gruppe): schließt `discardIfChanged` ein und
+   * löst bei einer fachlichen Änderung (`membershipStartsChanged`) einmal `triggerUpdate()` aus, solange die Gruppe aktiv
+   * ist. Übernommene Antwort: Vergleich mit dem Stand direkt vor dem Überschreiben. Verworfene Antwort (Liste inzwischen
+   * geändert): nicht übernehmen, aber Vergleich mit dem Stand beim Request-Start – die Änderung soll nicht verloren gehen.
+   */
+  detectMembershipChange?: boolean;
 }

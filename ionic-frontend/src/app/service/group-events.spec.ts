@@ -2,7 +2,8 @@ import { aGroup, aGroupOverview, aUser, REFERENCE_DATE } from 'src/testing/test-
 import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import {
   applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChange,
-  applyOwnerChangeToOverview, applyGroupUpdate, GroupMembersEvent, isOwnMembershipEvent,
+  applyOwnerChangeToOverview, applyGroupUpdate, GroupMembersEvent, isOwnMembershipEvent, membershipStartsChanged,
+  shouldRefetchAfterMemberAdded,
 } from './group-events';
 
 describe('group-events', () => {
@@ -253,6 +254,76 @@ describe('group-events', () => {
       const result = applyOwnerChange(members, { groupId: 99, newOwner: { id: NEW_OWNER_ID, userName: 'Ben' } });
 
       expect(result).toBe(members);
+    });
+  });
+
+  // DIV-135 (T26): fremder Beitritt in der aktiven Gruppe → genau ein Refetch über memberUpdated
+  describe('shouldRefetchAfterMemberAdded', () => {
+    const ACTIVE = 10;
+    const event = (id: number, memberId: number) => ({ id, updatedMember: aUser({ id: memberId }) });
+
+    it('aktive Gruppe, jemand anderes ist beigetreten → true', () => {
+      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 31), { id: 50 }, ACTIVE)).toBeTrue();
+    });
+
+    it('andere Gruppe → false', () => {
+      expect(shouldRefetchAfterMemberAdded(event(11, 31), { id: 50 }, ACTIVE)).toBeFalse();
+    });
+
+    it('eigene Aufnahme → false (die lädt Seitenleiste und Übersicht still)', () => {
+      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 50), { id: 50 }, ACTIVE)).toBeFalse();
+    });
+
+    it('ohne angemeldeten Nutzer nur für die aktive Gruppe', () => {
+      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 50), undefined, ACTIVE)).toBeTrue();
+      expect(shouldRefetchAfterMemberAdded(event(11, 50), undefined, ACTIVE)).toBeFalse();
+    });
+  });
+
+  // DIV-135 (T27): fachlicher Vergleich zweier Mitgliederstände beim Resync
+  describe('membershipStartsChanged', () => {
+    const base = (): GroupMembers => ({
+      id: 10, name: 'WG', ownerId: 20, ownerName: 'Owner', ownerMembershipStart: '2026-01-01',
+      members: [{ id: 30, userName: 'Anna', membershipStart: '2026-03-01' }, { id: 40, userName: 'Ben', membershipStart: null }],
+    });
+
+    it('(a) Mitglied hinzu oder weg → true', () => {
+      const added = { ...base(), members: [...base().members, { id: 50, userName: 'Cleo', membershipStart: '2026-12-01' }] };
+      const removed = { ...base(), members: [base().members[0]] };
+
+      expect(membershipStartsChanged(base(), added)).toBeTrue();
+      expect(membershipStartsChanged(base(), removed)).toBeTrue();
+    });
+
+    it('(b) gleiche IDs mit anderem Beginn (Anna tritt aus und wieder ein) → true', () => {
+      const rejoined = { ...base(), members: [{ id: 30, userName: 'Anna', membershipStart: '2026-12-10' }, base().members[1]] };
+
+      expect(membershipStartsChanged(base(), rejoined)).toBeTrue();
+    });
+
+    it('(b) geänderter Owner-Beginn oder getauschter Owner → true', () => {
+      expect(membershipStartsChanged(base(), { ...base(), ownerMembershipStart: '2025-12-01' })).toBeTrue();
+      const swapped: GroupMembers = {
+        ...base(), ownerId: 30, ownerName: 'Anna', ownerMembershipStart: '2026-03-01',
+        members: [{ id: 20, userName: 'Owner', membershipStart: '2026-01-01' }, base().members[1]],
+      };
+      expect(membershipStartsChanged(base(), swapped)).toBeTrue();
+    });
+
+    it('(c) gleiche Paare in anderer Reihenfolge, anderer Name → false', () => {
+      const reordered = { ...base(), ownerName: 'Neu', members: [base().members[1], { ...base().members[0], userName: 'Anna B.' }] };
+
+      expect(membershipStartsChanged(base(), reordered)).toBeFalse();
+    });
+
+    it('(c) undefined und null gelten als gleich (Beginn unbekannt)', () => {
+      const withoutKeys: GroupMembers = {
+        id: 10, name: 'WG', ownerId: 20, ownerName: 'Owner', ownerMembershipStart: null,
+        members: [{ id: 30, userName: 'Anna' }],
+      };
+      const withNulls: GroupMembers = { ...withoutKeys, ownerMembershipStart: undefined, members: [{ id: 30, userName: 'Anna', membershipStart: null }] };
+
+      expect(membershipStartsChanged(withoutKeys, withNulls)).toBeFalse();
     });
   });
 });
