@@ -53,6 +53,14 @@
   }
 }
 
+// DIV-135: Konfliktgrund und Rückwirkungs-Hinweis – dezent, linksbündig wie die Detailliste
+.preview-hint {
+  margin: 0 0 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-medium);
+  text-align: start;
+}
+
 .preview-question,
 .preview-already-member {
   margin: 0;

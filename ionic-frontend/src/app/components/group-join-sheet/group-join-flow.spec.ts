@@ -239,4 +239,262 @@ describe('GroupJoinFlow (DIV-128)', () => {
       expect(reloadAfterConfirmedJoin).not.toHaveBeenCalled();
     });
   });
+
+  // DIV-135 (T25, AK 3–5): Beginn bestätigen, 409 → neue Vorschau, ungültige Einladung
+  describe('Beginn der Kostenbeteiligung (DIV-135)', () => {
+    const TODAY = '2026-12-14';
+    const fixed = (day: string) => preview({ costShareStart: day, confirmationRequired: true, startResult: 'FIXED_DATE' });
+    const firstJoin = () => preview({ costShareStart: TODAY, confirmationRequired: false, startResult: 'JOIN_DATE' });
+    const conflict = () => preview({
+      costShareStart: TODAY, confirmationRequired: true, startResult: 'CONFLICT_EARLIER_MEMBERSHIP',
+      requestedCostShareStart: '2026-10-01', previousMembershipEnd: '2026-11-30',
+    });
+    const okPreview = (dto: GroupInvitationPreviewDto) => ({ status: 'ok', preview: dto } as InvitationPreviewResult);
+    const failedWith = (status: number, code?: string) => ({ status: 'error', error: httpError(status, code) });
+
+    beforeEach(() => jasmine.clock().install().mockDate(new Date(`${TODAY}T12:00:00Z`)));
+    afterEach(() => jasmine.clock().uninstall());
+
+    describe('Bestätigung beim Beitritt', () => {
+      it('fester Tag: sendet genau den angezeigten Beginn, Button nennt ihn', async () => {
+        const flow = createFlow();
+        await toPreview(flow, fixed('2026-10-01'));
+        acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+
+        expect(flow.joinLabel()).toEqual({ key: 'groups.join.btn_join_from', params: { date: '01.10.2026' } });
+        expect(flow.startLine()).toEqual({ key: 'groups.join.start_from', params: { date: '01.10.2026' } });
+        await flow.join();
+
+        expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', '2026-10-01', jasmine.anything());
+        expect(onJoined).toHaveBeenCalledOnceWith(joined);
+      });
+
+      it('Konflikt: bestätigt die Alternative „ab heute“', async () => {
+        const flow = createFlow();
+        await toPreview(flow, conflict());
+        acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+
+        expect(flow.joinLabel()).toEqual({ key: 'groups.join.btn_join_today' });
+        await flow.join();
+
+        expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', TODAY, jasmine.anything());
+      });
+
+      it('ab Beitritt: kein Bestätigungsfeld, Button unverändert', async () => {
+        const flow = createFlow();
+        await toPreview(flow, firstJoin());
+        acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+
+        expect(flow.joinLabel()).toEqual({ key: 'groups.join.btn_join' });
+        await flow.join();
+
+        expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, jasmine.anything());
+      });
+    });
+
+    describe('409 start_changed', () => {
+      /** Microtasks abarbeiten, bis das Neuladen läuft (die gemockte Uhr ersetzt setTimeout). */
+      async function reloadStarted() {
+        // erst nach dem Beitritt zählt ein Preview-Aufruf (toPreview ruft die Vorschau vorher selbst ab)
+        const started = () => acceptInvitation.calls.any() && previewInvitation.calls.any();
+        for (let i = 0; i < 50 && !started(); i++) await Promise.resolve();
+        expect(previewInvitation).toHaveBeenCalledTimes(1);
+      }
+
+      async function joinWithStartChanged(flow: GroupJoinFlow, reload: Promise<InvitationPreviewResult> | InvitationPreviewResult) {
+        await toPreview(flow, fixed('2026-10-01'));
+        acceptInvitation.and.resolveTo(failedWith(409, 'INVITATION_START_CONFIRMATION_REQUIRED'));
+        previewInvitation.calls.reset();
+        previewInvitation.and.returnValue(Promise.resolve(reload));
+        return flow.join();
+      }
+
+      it('lädt genau einmal die Vorschau neu, zeigt sie und den Hinweis; kein zweiter Beitritt', async () => {
+        const flow = createFlow();
+
+        await joinWithStartChanged(flow, okPreview(conflict()));
+
+        expect(previewInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', jasmine.anything());
+        expect(acceptInvitation).toHaveBeenCalledTimes(1);
+        expect(flow.preview()).toEqual(conflict());
+        expect(flow.previewStale()).toBeFalse();
+        expect(flow.joinBlocked()).toBeFalse();
+        expect(flow.error()).toEqual({ kind: 'start_changed', key: 'groups.join.error.start_changed' });
+        expect(flow.joinLabel()).toEqual({ key: 'groups.join.btn_join_today' });
+      });
+
+      it('danach bestätigt der Beitritt den neuen Beginn', async () => {
+        const flow = createFlow();
+        await joinWithStartChanged(flow, okPreview(conflict()));
+        acceptInvitation.calls.reset();
+        acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+
+        await flow.join();
+
+        expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', TODAY, jasmine.anything());
+      });
+
+      it('direkt nach dem 409 und während des Neuladens gesperrt: join() sendet nichts', async () => {
+        const flow = createFlow();
+        const reload = deferred<InvitationPreviewResult>();
+        const joining = joinWithStartChanged(flow, reload.promise);
+        await reloadStarted();
+
+        expect(flow.previewStale()).toBeTrue();
+        expect(flow.joinBlocked()).toBeTrue();
+        expect(flow.checking()).toBeTrue();
+        await flow.join();
+        expect(acceptInvitation).toHaveBeenCalledTimes(1);
+
+        reload.resolve(okPreview(conflict()));
+        await joining;
+        expect(flow.joinBlocked()).toBeFalse();
+      });
+
+      [
+        { name: 'offline', status: 0, code: undefined, key: 'groups.join.error.offline' },
+        { name: '429', status: 429, code: undefined, key: 'groups.join.error.too_many' },
+        { name: '5xx', status: 503, code: undefined, key: 'groups.join.error.preview_failed' },
+      ].forEach(({ name, status, code, key }) => {
+        it(`Neuladen scheitert (${name}): alte Vorschau bleibt gesperrt, Meldung gesetzt; erneutes Laden gibt frei`, async () => {
+          const flow = createFlow();
+          await joinWithStartChanged(flow, failedWith(status, code) as InvitationPreviewResult);
+
+          expect(flow.previewStale()).toBeTrue();
+          expect(flow.joinBlocked()).toBeTrue();
+          expect(flow.error()?.key).toBe(key);
+          expect(flow.step()).toBe('preview');
+          await flow.join();
+          expect(acceptInvitation).toHaveBeenCalledTimes(1);
+
+          previewInvitation.and.resolveTo(okPreview(conflict()));
+          await flow.reloadPreview();
+          expect(flow.joinBlocked()).toBeFalse();
+          expect(flow.error()).toEqual({ kind: 'start_changed', key: 'groups.join.error.start_changed' });
+
+          acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+          await flow.join();
+          expect(acceptInvitation).toHaveBeenCalledTimes(2);
+          expect(acceptInvitation.calls.mostRecent().args[1]).toBe(TODAY);
+        });
+      });
+
+      it('Neuladen ergibt 410: zurück zur Codeeingabe mit Meldung', async () => {
+        const flow = createFlow();
+
+        await joinWithStartChanged(flow, failedWith(410, 'INVITATION_EXPIRED') as InvitationPreviewResult);
+
+        expect(flow.step()).toBe('code');
+        expect(flow.error()?.kind).toBe('expired');
+        expect(flow.previewStale()).toBeFalse();
+      });
+
+      it('Neuladen ergibt start_invalid: Vorschau bleibt, kein Beitritt, kein erneutes Laden', async () => {
+        const flow = createFlow();
+
+        await joinWithStartChanged(flow, failedWith(409, 'INVITATION_START_INVALID') as InvitationPreviewResult);
+
+        expect(flow.step()).toBe('preview');
+        expect(flow.startInvalid()).toBeTrue();
+        expect(flow.previewStale()).toBeFalse();
+        expect(flow.joinBlocked()).toBeTrue();
+        expect(flow.error()?.kind).toBe('start_invalid');
+      });
+
+      // Codex-Review 6 F-001: dieselbe Übernahme wie beim ersten Abruf
+      it('Neuladen meldet alreadyMember: gesperrt, Hook genau einmal', async () => {
+        const onAlreadyMember = jasmine.createSpy('onAlreadyMember');
+        const flow = createFlow({ onAlreadyMember });
+
+        await joinWithStartChanged(flow, okPreview(preview({ alreadyMember: true })));
+
+        expect(flow.alreadyMember()).toBeTrue();
+        expect(flow.joinBlocked()).toBeTrue();
+        expect(onAlreadyMember).toHaveBeenCalledTimes(1);
+        await flow.join();
+        expect(acceptInvitation).toHaveBeenCalledTimes(1);
+      });
+
+      it('back() während des Neuladens: späte Antwort ohne Wirkung, Sperren zurückgesetzt', async () => {
+        const flow = createFlow();
+        const reload = deferred<InvitationPreviewResult>();
+        const joining = joinWithStartChanged(flow, reload.promise);
+        await reloadStarted();
+
+        flow.back();
+        reload.resolve(okPreview(conflict()));
+        await joining;
+
+        expect(flow.step()).toBe('code');
+        expect(flow.preview()).toBeNull();
+        expect(flow.previewStale()).toBeFalse();
+        expect(flow.startInvalid()).toBeFalse();
+      });
+
+      it('detach() während des Neuladens: späte Antwort ändert nichts', async () => {
+        const flow = createFlow();
+        const reload = deferred<InvitationPreviewResult>();
+        const joining = joinWithStartChanged(flow, reload.promise);
+        await reloadStarted();
+
+        flow.detach();
+        reload.resolve(okPreview(conflict()));
+        await joining;
+
+        expect(flow.preview()).toEqual(fixed('2026-10-01'));
+        expect(flow.previewStale()).toBeTrue();
+      });
+
+      it('Neuladen stale (Kontext weg): nichts übernommen', async () => {
+        const flow = createFlow();
+
+        await joinWithStartChanged(flow, { status: 'stale' });
+
+        expect(flow.preview()).toEqual(fixed('2026-10-01'));
+        expect(flow.joinBlocked()).toBeTrue();
+      });
+    });
+
+    describe('start_invalid', () => {
+      it('in der Vorschau: Fehler im Codeschritt, keine Vorschau', async () => {
+        const flow = createFlow();
+        flow.onCodeInput('K7MX-9P4R');
+        previewInvitation.and.resolveTo(failedWith(409, 'INVITATION_START_INVALID'));
+
+        await flow.checkCode();
+
+        expect(flow.step()).toBe('code');
+        expect(flow.preview()).toBeNull();
+        expect(flow.error()).toEqual({ kind: 'start_invalid', key: 'groups.join.error.start_invalid' });
+      });
+
+      it('beim Beitritt: Vorschau bleibt, kein Beginn, Beitritt gesperrt; join() sendet nichts mehr', async () => {
+        const flow = createFlow();
+        await toPreview(flow, fixed('2026-10-01'));
+        acceptInvitation.and.resolveTo(failedWith(409, 'INVITATION_START_INVALID'));
+
+        await flow.join();
+        await flow.join();
+
+        expect(acceptInvitation).toHaveBeenCalledTimes(1);
+        expect(flow.step()).toBe('preview');
+        expect(flow.startInvalid()).toBeTrue();
+        expect(flow.joinBlocked()).toBeTrue();
+        expect(flow.startLine()).toBeNull();
+        expect(flow.error()?.kind).toBe('start_invalid');
+      });
+
+      it('back() setzt startInvalid zurück', async () => {
+        const flow = createFlow();
+        await toPreview(flow, fixed('2026-10-01'));
+        acceptInvitation.and.resolveTo(failedWith(409, 'INVITATION_START_INVALID'));
+        await flow.join();
+
+        flow.back();
+
+        expect(flow.startInvalid()).toBeFalse();
+        expect(flow.joinBlocked()).toBeFalse();
+      });
+    });
+  });
 });

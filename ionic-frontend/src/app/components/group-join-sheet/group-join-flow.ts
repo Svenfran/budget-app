@@ -5,8 +5,10 @@ import { JoinedGroupDto } from 'src/app/groupoverview/model/joined-group-dto';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 import { GroupInvitationService } from 'src/app/service/group-invitation.service';
 import { GroupService } from 'src/app/service/group.service';
+import { formatDisplayDate, utcToday } from 'src/app/domains/cartlist/iso-day';
 import { formatInvitationCode, normalizeInvitationCode } from './invitation-code';
 import { isUnknownJoinOutcome, JoinError, joinError } from './join-error';
+import { confirmedStartFor, joinButtonLabel, PreviewStartInfo, previewStartInfo, startLineLabel } from './join-start';
 
 export type GroupJoinStep = 'code' | 'preview';
 
@@ -44,6 +46,9 @@ export interface GroupJoinFlowOptions {
  * 1. Code eingeben: lokal normalisiert und geprüft (formal ungültig → Feldfehler, kein Request, schont das Rate-Limit),
  *    dann Vorschau (`GroupInvitationService.previewInvitation`).
  * 2. Vorschau und Bestätigung; nur `join()` sendet `acceptInvitation`, Erfolg geht an `onJoined`.
+ *    DIV-135: Verlangt die Vorschau eine Bestätigung, sendet `join()` den angezeigten Beginn (`confirmedCostShareStart`).
+ *    Hat er sich inzwischen geändert (409 `start_changed`), wird die Vorschau gesperrt und neu geladen; ist die Einladung
+ *    nicht verwendbar (`start_invalid`), gibt es keinen Beitritt mehr.
  *
  * Fehler landen in `error`, State ändert der Flow nicht; ungültig/abgelaufen beim Beitritt führt zurück zu Schritt 1.
  * Ausgang unbekannt (Status 0/5xx beim Beitritt): Liefert der nächste Versuch mit demselben Code „bereits Mitglied“,
@@ -62,6 +67,27 @@ export class GroupJoinFlow {
   readonly preview = signal<GroupInvitationPreviewDto | null>(null);
   /** Vorschau meldet `alreadyMember` oder der Beitritt lieferte 403: Hinweis statt „Beitreten“ (E7). */
   readonly alreadyMember = signal(false);
+  /** DIV-135: Einladung nicht verwendbar (`INVITATION_START_INVALID` beim Beitritt oder Neuladen) – kein Beitritt mehr. */
+  readonly startInvalid = signal(false);
+  /**
+   * DIV-135: Der Beginn hat sich seit der Vorschau geändert (409 `start_changed`) – die angezeigte Vorschau darf nicht mehr
+   * bestätigt werden, bis eine neu geladene erfolgreich vorliegt (Codex-Review 5, F-002).
+   */
+  readonly previewStale = signal(false);
+  /** Kein Beitrittsbutton: bereits Mitglied, Einladung ungültig oder Vorschau veraltet. */
+  readonly joinBlocked = computed(() => this.alreadyMember() || this.startInvalid() || this.previewStale());
+  /**
+   * Beginn der Kostenbeteiligung laut Vorschau (DIV-135). „Heute“ ist der UTC-Tag der Geräteuhr beim Übernehmen der
+   * Vorschau; bei ungültiger Einladung keiner.
+   */
+  readonly startInfo = computed<PreviewStartInfo>(() => {
+    const preview = this.preview();
+    return preview && !this.startInvalid() ? previewStartInfo(preview, utcToday()) : { kind: 'none' };
+  });
+  /** Zeile „Kostenbeteiligung ab …“; `null` ohne anzeigbaren Beginn. */
+  readonly startLine = computed(() => startLineLabel(this.startInfo(), formatDisplayDate));
+  /** Text des Beitrittsbuttons; nennt bei Bestätigungspflicht den bestätigten Beginn. */
+  readonly joinLabel = computed(() => joinButtonLabel(this.startInfo(), formatDisplayDate));
 
   /** „NOK (kr)“; eine dieser App-Version unbekannte Währung nur als Code. */
   readonly currencyLabel = computed(() => {
@@ -77,6 +103,8 @@ export class GroupJoinFlow {
   private previewCode: string | null = null;
   /** Normalisierter Code des letzten Beitrittsversuchs mit unbekanntem Ausgang (Status 0/5xx). */
   private unknownOutcomeCode: string | null = null;
+  /** Hinweis „Beginn geändert“ nach einem 409, gezeigt sobald die neu geladene Vorschau vorliegt (DIV-135). */
+  private startChangedNotice: JoinError | null = null;
 
   /** Beitritt läuft (nur lesend; das Signal gehört dem Host). */
   readonly saving: Signal<boolean>;
@@ -120,11 +148,58 @@ export class GroupJoinFlow {
       this.error.set(joinError(result.error, 'preview'));
       return;
     }
-    this.preview.set(result.preview);
-    this.previewCode = normalized;
-    this.alreadyMember.set(result.preview.alreadyMember);
+    this.applyPreview(result.preview, normalized);
+  }
+
+  /**
+   * Vorschau mit demselben Code neu laden (DIV-135): automatisch nach 409 `start_changed` beim Beitritt und per Button
+   * „Vorschau erneut laden“, wenn das Neuladen fehlschlug. Bis eine neue Vorschau vorliegt, bleibt `previewStale` und
+   * damit der Beitritt gesperrt; es gibt nie einen automatischen erneuten Beitritt. Zurück verwirft ein laufendes Neuladen.
+   */
+  async reloadPreview(): Promise<void> {
+    const { isCurrent, invitationService } = this.options;
+    const code = this.previewCode;
+    if (this.detached || this.options.saving() || this.step() !== 'preview' || !code || this.checking()) return;
+    this.error.set(null);
+    const seq = ++this.previewSeq;
+    this.checking.set(true);
+    const result = await invitationService.previewInvitation(formatInvitationCode(code), { isCurrent });
+    if (seq !== this.previewSeq || this.detached) return;
+    this.checking.set(false);
+    if (result.status === 'stale' || !isCurrent()) return;
+    if (result.status === 'error') {
+      const error = joinError(result.error, 'preview');
+      switch (error.kind) {
+        case 'invalid':
+        case 'expired':
+          this.back();
+          this.error.set(error);
+          break;
+        case 'start_invalid':
+          this.previewStale.set(false);
+          this.startInvalid.set(true);
+          this.error.set(error);
+          break;
+        default:
+          // offline, too_many, 5xx …: alte Vorschau bleibt gesperrt, „Vorschau erneut laden“ bleibt verfügbar
+          this.error.set(error);
+      }
+      return;
+    }
+    this.previewStale.set(false);
+    this.startInvalid.set(false);
+    this.applyPreview(result.preview, code);
+    if (this.startChangedNotice) this.error.set(this.startChangedNotice);
+    this.startChangedNotice = null;
+  }
+
+  /** Jede erfolgreich übernommene Vorschau (Prüfen und Neuladen, Codex-Review 6 F-001), inkl. „bereits Mitglied“-Hook. */
+  private applyPreview(preview: GroupInvitationPreviewDto, code: string): void {
+    this.preview.set(preview);
+    this.previewCode = code;
+    this.alreadyMember.set(preview.alreadyMember);
     this.step.set('preview');
-    if (result.preview.alreadyMember) this.options.onAlreadyMember?.();
+    if (preview.alreadyMember) this.options.onAlreadyMember?.();
   }
 
   /** Zurück zur Codeeingabe; die Eingabe bleibt. */
@@ -135,6 +210,9 @@ export class GroupJoinFlow {
     this.preview.set(null);
     this.previewCode = null;
     this.alreadyMember.set(false);
+    this.startInvalid.set(false);
+    this.previewStale.set(false);
+    this.startChangedNotice = null;
     this.error.set(null);
     this.step.set('code');
   }
@@ -157,10 +235,12 @@ export class GroupJoinFlow {
   async join(): Promise<void> {
     const { isCurrent, saving, invitationService } = this.options;
     const code = this.previewCode;
-    if (this.detached || saving() || this.step() !== 'preview' || !code || this.alreadyMember()) return;
+    const preview = this.preview();
+    if (this.detached || saving() || this.step() !== 'preview' || !code || !preview || this.joinBlocked()) return;
     this.error.set(null);
     saving.set(true);
-    const result = await invitationService.acceptInvitation(formatInvitationCode(code), undefined, { isCurrent });
+    // DIV-135: bei Bestätigungspflicht genau den angezeigten Beginn bestätigen
+    const result = await invitationService.acceptInvitation(formatInvitationCode(code), confirmedStartFor(preview), { isCurrent });
     // zuerst zurücksetzen: canDismiss des Sheets liest dasselbe Signal und würde das Schließen nach Erfolg sonst blockieren
     saving.set(false);
     // Kontext erneut prüfen (wie in checkCode): keine Gruppe einer beendeten Sitzung übernehmen oder speichern
@@ -186,6 +266,16 @@ export class GroupJoinFlow {
       case 'invalid':
       case 'expired':
         this.back();
+        this.error.set(error);
+        break;
+      case 'start_changed':
+        // Beginn seit der Vorschau geändert: alte Vorschau sofort sperren, neu laden, erneut bestätigen lassen
+        this.previewStale.set(true);
+        this.startChangedNotice = error;
+        await this.reloadPreview();
+        break;
+      case 'start_invalid':
+        this.startInvalid.set(true);
         this.error.set(error);
         break;
       case 'already_member':

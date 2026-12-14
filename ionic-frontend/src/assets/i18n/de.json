@@ -666,6 +666,13 @@
             "btn_back": "Zurück",
             "joined": "Du bist „{{group}}“ beigetreten.",
             "already_member": "Du bist bereits Mitglied dieser Gruppe.",
+            "start_from": "Kostenbeteiligung ab {{date}}",
+            "start_today": "Kostenbeteiligung ab heute ({{date}})",
+            "retroactive_hint": "Bereits erfasste Ausgaben ab diesem Tag werden neu aufgeteilt und können anteilig auf dich entfallen.",
+            "conflict_reason": "Diese Einladung gilt ab {{requested}}. Deine letzte Mitgliedschaft in dieser Gruppe endete am {{previousEnd}}. Du kannst deshalb nur ab heute beitreten.",
+            "btn_join_from": "Ab {{date}} beitreten",
+            "btn_join_today": "Ab heute beitreten",
+            "btn_reload_preview": "Vorschau erneut laden",
             "error": {
                 "format": "Der Code muss 8 Zeichen haben (z. B. K7MX-9P4R).",
                 "invalid": "Dieser Code ist ungültig.",
@@ -674,7 +681,9 @@
                 "too_many_wait": "Zu viele Versuche. Bitte versuche es in {{minutes}} Min. erneut.",
                 "offline": "Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.",
                 "preview_failed": "Die Einladung konnte nicht geprüft werden.",
-                "join_failed": "Der Beitritt ist fehlgeschlagen."
+                "join_failed": "Der Beitritt ist fehlgeschlagen.",
+                "start_changed": "Der Beginn deiner Kostenbeteiligung hat sich geändert. Bitte prüfe die Angaben und bestätige erneut.",
+                "start_invalid": "Diese Einladung kann nicht verwendet werden. Bitte den Admin um einen neuen Code."
             }
         }
     },

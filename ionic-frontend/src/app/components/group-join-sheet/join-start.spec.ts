@@ -1,6 +1,6 @@
 import { formatDisplayDate } from 'src/app/domains/cartlist/iso-day';
 import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-invitation-preview-dto';
-import { confirmedStartFor, joinButtonLabel, previewStartInfo } from './join-start';
+import { confirmedStartFor, joinButtonLabel, previewStartInfo, startLineLabel } from './join-start';
 
 describe('join-start (DIV-135)', () => {
   const TODAY = '2026-12-14';
@@ -73,6 +73,26 @@ describe('join-start (DIV-135)', () => {
 
     it('Bestätigung verlangt, aber Beginn unlesbar → undefined (das Backend antwortet dann mit 409)', () => {
       expect(confirmedStartFor(preview({ confirmationRequired: true, costShareStart: null }))).toBeUndefined();
+    });
+  });
+
+  describe('startLineLabel', () => {
+    const line = (dto: GroupInvitationPreviewDto) => startLineLabel(previewStartInfo(dto, TODAY), formatDisplayDate);
+
+    it('rückwirkender fester Tag: „ab dd.MM.yyyy“', () => {
+      expect(line(fixed('2026-10-01'))).toEqual({ key: 'groups.join.start_from', params: { date: '01.10.2026' } });
+    });
+
+    it('ab Beitritt, fester Tag heute, Konflikt: „ab heute (Datum)“', () => {
+      const todayLine = { key: 'groups.join.start_today', params: { date: '14.12.2026' } };
+      expect(line(firstJoin())).toEqual(todayLine);
+      expect(line(fixed(TODAY))).toEqual(todayLine);
+      expect(line(conflict())).toEqual(todayLine);
+    });
+
+    it('ohne anzeigbaren Beginn (bereits Mitglied, alte Antwort) → null', () => {
+      expect(line(preview({ alreadyMember: true }))).toBeNull();
+      expect(line(preview())).toBeNull();
     });
   });
 

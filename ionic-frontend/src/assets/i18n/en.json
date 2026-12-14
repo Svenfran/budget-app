@@ -666,6 +666,13 @@
             "btn_back": "Back",
             "joined": "You joined “{{group}}”.",
             "already_member": "You are already a member of this group.",
+            "start_from": "Cost sharing from {{date}}",
+            "start_today": "Cost sharing from today ({{date}})",
+            "retroactive_hint": "Expenses already recorded from this day on will be split again and may partly be assigned to you.",
+            "conflict_reason": "This invitation applies from {{requested}}. Your last membership in this group ended on {{previousEnd}}. You can therefore only join from today.",
+            "btn_join_from": "Join from {{date}}",
+            "btn_join_today": "Join from today",
+            "btn_reload_preview": "Reload preview",
             "error": {
                 "format": "The code must have 8 characters (e.g. K7MX-9P4R).",
                 "invalid": "This code is invalid.",
@@ -674,7 +681,9 @@
                 "too_many_wait": "Too many attempts. Please try again in {{minutes}} min.",
                 "offline": "No connection. Check your internet connection and try again.",
                 "preview_failed": "The invitation could not be checked.",
-                "join_failed": "Joining the group failed."
+                "join_failed": "Joining the group failed.",
+                "start_changed": "The start of your cost sharing has changed. Please check the details and confirm again.",
+                "start_invalid": "This invitation cannot be used. Please ask the admin for a new code."
             }
         }
     },

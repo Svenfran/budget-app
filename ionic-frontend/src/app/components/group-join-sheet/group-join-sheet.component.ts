@@ -76,6 +76,9 @@ export class GroupJoinSheetComponent implements OnInit, OnDestroy {
   get error() { return this.flow.error; }
   get preview() { return this.flow.preview; }
   get alreadyMember() { return this.flow.alreadyMember; }
+  get joinBlocked() { return this.flow.joinBlocked; }
+  get previewStale() { return this.flow.previewStale; }
+  get joinLabel() { return this.flow.joinLabel; }
   get currencyLabel() { return this.flow.currencyLabel; }
 
   onCodeInput(event: Event): void {
@@ -93,6 +96,11 @@ export class GroupJoinSheetComponent implements OnInit, OnDestroy {
 
   join(): Promise<void> {
     return this.flow.join();
+  }
+
+  /** „Vorschau erneut laden“ nach einem fehlgeschlagenen Neuladen (DIV-135). */
+  reloadPreview(): Promise<void> {
+    return this.flow.reloadPreview();
   }
 
   /** X, Abbrechen, Schließen; während des Beitritts gesperrt (canDismiss). */

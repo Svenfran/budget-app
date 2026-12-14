@@ -44,15 +44,27 @@
     <!-- Wie im Ausgabenfilter (DIV-71): Nebenaktion links, Hauptaktion breiter; bei großer Schrift umbrechend -->
     <div class="sheet-footer">
       <div class="sheet-actions">
-        <ng-container *ngIf="!alreadyMember(); else closeOnly">
+        <!-- DIV-135: kein Beitritt bei bereits Mitglied, ungültiger Einladung oder veralteter Vorschau -->
+        <ng-container *ngIf="!joinBlocked(); else blocked">
           <ion-button fill="outline" color="medium" class="btn-cancel" (click)="close()" [disabled]="saving()">
             {{ 'groups.join.btn_cancel' | translate }}
           </ion-button>
           <ion-button class="btn-join" (click)="join()" [disabled]="saving()">
             <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
-            {{ 'groups.join.btn_join' | translate }}
+            {{ joinLabel().key | translate: joinLabel().params }}
           </ion-button>
         </ng-container>
+        <ng-template #blocked>
+          <ng-container *ngIf="previewStale(); else closeOnly">
+            <ion-button fill="outline" color="medium" class="btn-cancel" (click)="close()">
+              {{ 'groups.join.btn_cancel' | translate }}
+            </ion-button>
+            <ion-button class="btn-reload-preview" (click)="reloadPreview()" [disabled]="checking()">
+              <ion-spinner *ngIf="checking()" name="crescent" slot="start"></ion-spinner>
+              {{ 'groups.join.btn_reload_preview' | translate }}
+            </ion-button>
+          </ng-container>
+        </ng-template>
         <ng-template #closeOnly>
           <ion-button class="btn-close-preview" (click)="close()">{{ 'groups.join.btn_close' | translate }}</ion-button>
         </ng-template>

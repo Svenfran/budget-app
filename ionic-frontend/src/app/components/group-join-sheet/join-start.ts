@@ -17,8 +17,8 @@ export type PreviewStartInfo =
   | { kind: 'fixed'; start: string; retroactive: boolean }
   | { kind: 'conflict'; start: string; retroactive: boolean; requested: string | null; previousEnd: string | null };
 
-/** i18n-Key (mit Parametern) des Beitrittsbuttons. */
-export interface JoinButtonLabel {
+/** i18n-Key mit Parametern (Beginn-Zeile, Beitrittsbutton). */
+export interface I18nLabel {
   key: string;
   params?: { date: string };
 }
@@ -55,11 +55,21 @@ export function confirmedStartFor(preview: GroupInvitationPreviewDto): string | 
 }
 
 /**
+ * Zeile „Kostenbeteiligung ab …“ der Vorschau: ein rückwirkender fester Tag als Datum, sonst (ab Beitritt, fester Tag
+ * heute, Konflikt-Alternative) „ab heute (Datum)“. `null` ohne anzeigbaren Beginn (z. B. bereits Mitglied, D5).
+ */
+export function startLineLabel(info: PreviewStartInfo, displayDate: (isoDay: string) => string): I18nLabel | null {
+  if (info.kind === 'none') return null;
+  const params = { date: displayDate(info.start) };
+  return info.retroactive ? { key: 'groups.join.start_from', params } : { key: 'groups.join.start_today', params };
+}
+
+/**
  * Text des Beitrittsbuttons: benennt bei einer Bestätigung den bestätigten Beginn – „Ab 01.10.2026 beitreten“ für einen
  * rückwirkenden festen Tag, „Ab heute beitreten“ für einen festen Tag heute und die Konflikt-Alternative. Ohne
  * Bestätigungspflicht unverändert „Beitreten“. `date` ist bereits im Anzeigeformat.
  */
-export function joinButtonLabel(info: PreviewStartInfo, displayDate: (isoDay: string) => string): JoinButtonLabel {
+export function joinButtonLabel(info: PreviewStartInfo, displayDate: (isoDay: string) => string): I18nLabel {
   if (info.kind === 'fixed' && info.retroactive) {
     return { key: 'groups.join.btn_join_from', params: { date: displayDate(info.start) } };
   }

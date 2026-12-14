@@ -666,6 +666,13 @@
             "btn_back": "Atrás",
             "joined": "Te has unido a «{{group}}».",
             "already_member": "Ya eres miembro de este grupo.",
+            "start_from": "Participación en los gastos desde el {{date}}",
+            "start_today": "Participación en los gastos desde hoy ({{date}})",
+            "retroactive_hint": "Los gastos ya registrados a partir de este día se repartirán de nuevo y una parte puede corresponderte.",
+            "conflict_reason": "Esta invitación es válida desde el {{requested}}. Tu última membresía en este grupo terminó el {{previousEnd}}. Por eso solo puedes unirte a partir de hoy.",
+            "btn_join_from": "Unirse desde el {{date}}",
+            "btn_join_today": "Unirse desde hoy",
+            "btn_reload_preview": "Volver a cargar la vista previa",
             "error": {
                 "format": "El código debe tener 8 caracteres (p. ej. K7MX-9P4R).",
                 "invalid": "Este código no es válido.",
@@ -674,7 +681,9 @@
                 "too_many_wait": "Demasiados intentos. Inténtalo de nuevo en {{minutes}} min.",
                 "offline": "Sin conexión. Comprueba tu conexión a internet e inténtalo de nuevo.",
                 "preview_failed": "No se ha podido comprobar la invitación.",
-                "join_failed": "No se ha podido unir al grupo."
+                "join_failed": "No se ha podido unir al grupo.",
+                "start_changed": "El inicio de tu participación en los gastos ha cambiado. Revisa los datos y vuelve a confirmar.",
+                "start_invalid": "Esta invitación no se puede usar. Pide un código nuevo al administrador."
             }
         }
     },

@@ -48,6 +48,11 @@ export class GroupJoinPreviewSheetComponent {
     return this.flow.join();
   }
 
+  /** „Vorschau erneut laden“ nach einem fehlgeschlagenen Neuladen (DIV-135). */
+  reloadPreview(): Promise<void> {
+    return this.flow.reloadPreview();
+  }
+
   /** X, Abbrechen, Schließen; während des Beitritts gesperrt (canDismiss). */
   close(): void {
     if (this.flow.saving()) return;
