@@ -605,6 +605,7 @@
             "title": "Gestionar miembros",
             "section_members": "MIEMBROS",
             "admin_badge": "Admin",
+            "member_since": "Miembro desde el {{date}}",
             "no_members": "Todavía no hay más miembros.",
             "make_admin": "Hacer administrador",
             "remove": "Eliminar miembro",

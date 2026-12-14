@@ -220,6 +220,13 @@
     white-space: pre;
   }
 
+  // DIV-135: „Mitglied seit“ als zweite, dezente Zeile unter dem Namen
+  .member-since {
+    margin: 2px 0 0;
+    font-size: 0.8125rem;
+    color: var(--ion-color-medium);
+  }
+
   // Dezente Kennzeichnung: kleiner Text in Primärfarbe auf leicht getöntem Grund (Dark/Light über die Theme-Variable)
   .admin-badge {
     flex-shrink: 0;

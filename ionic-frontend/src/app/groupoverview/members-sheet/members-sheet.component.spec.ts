@@ -10,6 +10,7 @@ import { Init } from 'src/app/constants/default-values';
 import { GroupMembers } from 'src/app/groupmembers/model/groupmembers-dto';
 import { LoadOptions } from 'src/app/model/load-options';
 import { GroupService } from 'src/app/service/group.service';
+import { applyMembersChange, applyOwnerChange } from 'src/app/service/group-events';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { aGroupOverview, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testing/test-data';
 import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
@@ -43,7 +44,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
   let groupMembers: WritableSignal<GroupMembers>;
   let overview: WritableSignal<GroupOverview[]>;
   let session: BehaviorSubject<User | null>;
-  let loads: { groupId: number; options: LoadOptions; resolve: (ok: boolean) => void }[];
+  let loads: { groupId: number; options: LoadOptions; resolve: (ok: boolean) => void; promise: Promise<boolean>; atStart: GroupMembers }[];
   let changeGroupOwner: jasmine.Spy;
   let removeMemberFromGroup: jasmine.Spy;
   let loadUserBalances: jasmine.Spy;
@@ -63,10 +64,14 @@ describe('MembersSheetComponent (DIV-80)', () => {
   const wgMembers = (overrides: Partial<GroupMembers> = {}): GroupMembers =>
     ({ id: WG, name: 'WG', ownerId: anna.id, ownerName: 'Anna', members: [ben, cleo], ...overrides });
 
-  /** Antwort auf einen Ladeaufruf wie GroupService: übernimmt nur, solange `isCurrent()` gilt. */
+  /**
+   * Antwort auf einen Ladeaufruf wie GroupService: übernimmt nur, solange `isCurrent()` gilt und – mit
+   * `discardIfChanged` (DIV-135) – die Liste seit dem Start dieselbe ist.
+   */
   const answer = (index: number, members: GroupMembers) => {
     const load = loads[index];
-    if (load.options.isCurrent?.() ?? true) {
+    const changed = !!load.options.discardIfChanged && groupMembers() !== load.atStart;
+    if ((load.options.isCurrent?.() ?? true) && !changed) {
       groupMembers.set(members);
       load.resolve(true);
     } else {
@@ -145,13 +150,19 @@ describe('MembersSheetComponent (DIV-80)', () => {
         {
           provide: GroupService, useValue: {
             groupMembers,
-            groupMembersWithOwner: computed(() =>
-              [{ id: groupMembers().ownerId, userName: groupMembers().ownerName }, ...groupMembers().members]),
+            groupMembersWithOwner: computed(() => [
+              { id: groupMembers().ownerId, userName: groupMembers().ownerName, membershipStart: groupMembers().ownerMembershipStart },
+              ...groupMembers().members,
+            ]),
             groupOverviewList: overview,
             // DIV-126: invalidierbar wie GroupService.sessionGuard (Sitzungswechsel per `sessionNo++`)
             sessionGuard: () => { const started = sessionNo; return () => sessionNo === started; },
-            getGroupMembers: jasmine.createSpy('getGroupMembers').and.callFake((groupId: number, options: LoadOptions) =>
-              new Promise<boolean>(resolve => loads.push({ groupId, options, resolve }))),
+            getGroupMembers: jasmine.createSpy('getGroupMembers').and.callFake((groupId: number, options: LoadOptions) => {
+              let resolve!: (ok: boolean) => void;
+              const promise = new Promise<boolean>(r => resolve = r);
+              loads.push({ groupId, options, resolve, promise, atStart: groupMembers() });
+              return promise;
+            }),
             changeGroupOwner, removeMemberFromGroup,
           },
         },
@@ -337,6 +348,168 @@ describe('MembersSheetComponent (DIV-80)', () => {
   });
 
   // DIV-126 Zusatzphase: Sperre ab dem Tipp wie beim Deaktivieren der Einladung (revokePending)
+  // DIV-135 (AK 6, T28): Beginn der aktuellen Mitgliedschaft je Person inkl. Owner
+  describe('Mitglied seit', () => {
+    const withStarts = (overrides: Partial<GroupMembers> = {}) => wgMembers({
+      ownerMembershipStart: '2026-01-15',
+      members: [{ ...ben, membershipStart: '2026-10-01' }, { ...cleo, membershipStart: '2028-02-29' }],
+      ...overrides,
+    });
+    /** Text von „Mitglied seit“ je Zeile, `null` ohne Zeile. */
+    const since = (el: HTMLElement) => Array.from(el.querySelectorAll('.member-row'))
+      .map(row => row.querySelector('.member-since')?.textContent!.trim() ?? null);
+    const useGerman = () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', de);
+      translate.use('de');
+    };
+    /** Owner-Wechsel auf Ben wie GroupService.changeGroupOwner: Liste per applyOwnerChange (ohne Beginne, D2). */
+    const ownerChangeToBen = () => changeGroupOwner.and.callFake(async () => {
+      groupMembers.update(members => applyOwnerChange(members, { groupId: WG, newOwner: { id: ben.id, userName: 'Ben' } }));
+      return true;
+    });
+
+    it('zeigt den Beginn für Owner und Mitglieder als dd.MM.yyyy ohne Tagesverschiebung', async () => {
+      useGerman();
+      const { fixture, el } = await loaded(withStarts());
+      await ionicReady(el);
+      fixture.detectChanges();
+
+      expect(since(el)).toEqual(['Mitglied seit 15.01.2026', 'Mitglied seit 01.10.2026', 'Mitglied seit 29.02.2028']);
+      // Name bleibt per CSS gekürzt (DIV-79), die neue Zeile ändert daran nichts
+      expect(getComputedStyle(el.querySelector('.member-name')!).textOverflow).toBe('ellipsis');
+    });
+
+    it('ohne gültigen Beginn (null, fehlend, unmöglicher Tag) keine Zeile', async () => {
+      const { el } = await loaded(wgMembers({
+        ownerMembershipStart: null,
+        members: [ben, { ...cleo, membershipStart: '2026-02-31' }],
+      }));
+
+      expect(since(el)).toEqual([null, null, null]);
+    });
+
+    it('Live-Owner-Wechsel: beide getauschten Personen ohne „Mitglied seit“, die übrigen unverändert, kein Request (D2)', async () => {
+      const { fixture, el } = await loaded(withStarts());
+
+      groupMembers.update(members => applyOwnerChange(members, { groupId: WG, newOwner: { id: ben.id, userName: 'Ben' } }));
+      fixture.detectChanges();
+
+      expect(names(el)).toEqual(['Ben', 'Cleo', 'Anna']);
+      expect(since(el).map(text => text !== null)).toEqual([false, true, false]);
+      expect(loads.length).toBe(1);
+    });
+
+    describe('eigener Owner-Wechsel (Revision 8/9)', () => {
+      it('lädt danach genau einmal still neu und zeigt den Server-Wert für beide', async () => {
+        const { fixture, component, el } = await loaded(withStarts());
+        ownerChangeToBen();
+
+        await component.makeAdmin(ben);
+        fixture.detectChanges();
+        expect(since(el).map(text => text !== null)).toEqual([false, true, false]);
+        expect(loads.length).toBe(2);
+        expect(loads[1].groupId).toBe(WG);
+        expect(loads[1].options).toEqual(jasmine.objectContaining({ silent: true, discardIfChanged: true }));
+
+        answer(1, wgMembers({
+          ownerId: ben.id, ownerName: 'Ben', ownerMembershipStart: '2026-12-14',
+          members: [{ ...cleo, membershipStart: '2028-02-29' }, { id: anna.id, userName: 'Anna', membershipStart: '2026-12-14' }],
+        }));
+        await settle();
+        fixture.detectChanges();
+
+        expect(component.rows().map(row => component.memberSince(row))).toEqual(['14.12.2026', '29.02.2028', '14.12.2026']);
+        expect(since(el).every(text => text !== null)).toBeTrue();
+      });
+
+      it('GET schlägt fehl: Liste bleibt, beide ohne „Mitglied seit“, kein Toast', async () => {
+        const { fixture, component, el } = await loaded(withStarts());
+        ownerChangeToBen();
+        await component.makeAdmin(ben);
+        const afterChange = groupMembers();
+
+        loads[1].resolve(false); // stilles Laden: Fehler lässt den Stand unverändert
+        await settle();
+        fixture.detectChanges();
+
+        expect(groupMembers()).toBe(afterChange);
+        expect(names(el)).toEqual(['Ben', 'Cleo', 'Anna']);
+        expect(since(el).map(text => text !== null)).toEqual([false, true, false]);
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        expect(component.loadState()).toBe('loaded');
+      });
+
+      it('verzögerte Antwort nach Live-Event mit Beginn-Werten: verworfen, die Werte aus dem Event bleiben', async () => {
+        const { component } = await loaded(withStarts());
+        ownerChangeToBen();
+        await component.makeAdmin(ben);
+        const result = loads[1].promise;
+
+        groupMembers.update(members => applyMembersChange(members, wgMembers({
+          ownerId: ben.id, ownerName: 'Ben', ownerMembershipStart: '2026-12-14',
+          members: [{ ...cleo, membershipStart: '2028-02-29' }, { id: anna.id, userName: 'Anna', membershipStart: '2026-12-14' }],
+        })));
+        const live = groupMembers();
+        answer(1, wgMembers({ ownerId: ben.id, ownerName: 'Ben', ownerMembershipStart: '2020-01-01', members: [cleo] }));
+
+        expect(await result).toBeFalse();
+        expect(groupMembers()).toBe(live);
+        expect(component.rows().map(row => component.memberSince(row))).toEqual(['14.12.2026', '29.02.2028', '14.12.2026']);
+      });
+
+      it('verzögerte Antwort nach erneutem Owner-Wechsel-Event: verworfen, die beiden Getauschten ohne Beginn', async () => {
+        const { component } = await loaded(withStarts());
+        ownerChangeToBen();
+        await component.makeAdmin(ben);
+        const result = loads[1].promise;
+
+        groupMembers.update(members => applyOwnerChange(members, { groupId: WG, newOwner: { id: cleo.id, userName: 'Cleo' } }));
+        const live = groupMembers();
+        answer(1, withStarts({ ownerId: ben.id, ownerName: 'Ben' }));
+
+        expect(await result).toBeFalse();
+        expect(groupMembers()).toBe(live);
+        expect(component.rows().map(row => [row.userName, component.memberSince(row)])).toEqual([
+          ['Cleo', null], ['Anna', null], ['Ben', null],
+        ]);
+      });
+
+      it('Wechsel schlägt fehl: kein GET', async () => {
+        const { component } = await loaded(withStarts());
+        changeGroupOwner.and.resolveTo(false);
+
+        await component.makeAdmin(ben);
+
+        expect(loads.length).toBe(1);
+      });
+
+      it('Sheet vor der Antwort geschlossen: Antwort verworfen', async () => {
+        const { fixture, component } = await loaded(withStarts());
+        ownerChangeToBen();
+        await component.makeAdmin(ben);
+        const afterChange = groupMembers();
+
+        fixture.destroy();
+        answer(1, withStarts());
+
+        expect(groupMembers()).toBe(afterChange);
+      });
+
+      it('Sitzungswechsel vor der Antwort: Antwort verworfen', async () => {
+        const { component } = await loaded(withStarts());
+        ownerChangeToBen();
+        await component.makeAdmin(ben);
+        const afterChange = groupMembers();
+
+        sessionNo++;
+        answer(1, withStarts());
+
+        expect(groupMembers()).toBe(afterChange);
+      });
+    });
+  });
+
   describe('Doppeltipp-Schutz „Zum Admin machen“ / „Mitglied entfernen“', () => {
     /** Alert, dessen Erstellung und Schließen der Test steuert. */
     function controlledAlert() {

@@ -55,13 +55,28 @@ describe('group-events', () => {
 
       const result = applyMembersChange(current, { ...current, name: 'Ignoriert', members: newMembers });
 
-      expect(result).toEqual({ ...current, members: newMembers });
+      // DIV-135: vollständiger Stand, also auch der (hier fehlende) Owner-Beginn
+      expect(result).toEqual({ ...current, ownerMembershipStart: undefined, members: newMembers });
     });
 
     it('ändert eine geladene Liste einer anderen Gruppe nicht (gleiche Referenz)', () => {
       const current = loaded();
 
       expect(applyMembersChange(current, { ...current, id: 11, members: [] })).toBe(current);
+    });
+
+    it('übernimmt die Mitgliedschaftsbeginne von Owner und Mitgliedern unverändert als Kalendertag (DIV-135)', () => {
+      const current: GroupMembers = { ...loaded(), ownerMembershipStart: '2026-01-01' };
+      const update: GroupMembers = {
+        ...current,
+        ownerMembershipStart: '2025-12-01',
+        members: [{ ...aUser({ id: 30 }), membershipStart: '2026-10-01' }, { ...aUser({ id: 40 }), membershipStart: null }],
+      };
+
+      const result = applyMembersChange(current, update);
+
+      expect(result.ownerMembershipStart).toBe('2025-12-01');
+      expect(result.members.map(member => member.membershipStart)).toEqual(['2026-10-01', null]);
     });
 
     it('ist bei doppeltem Event idempotent', () => {
@@ -210,6 +225,26 @@ describe('group-events', () => {
 
       expect(twice.members.map(member => member.id)).toEqual([40, PREVIOUS_OWNER_ID]);
       expect(twice.ownerId).toBe(NEW_OWNER_ID);
+    });
+
+    // DIV-135 (D2): Server beginnt für beide einen neuen Zeitraum ab dem Wechsel; die App rät ihn nicht
+    it('entfernt die Beginne der beiden getauschten Personen und lässt die übrigen unverändert (DIV-135, D2)', () => {
+      const members: GroupMembers = {
+        ...givenMembers(),
+        ownerMembershipStart: '2026-01-01',
+        members: [
+          { id: NEW_OWNER_ID, userName: 'Ben', membershipStart: '2026-03-01' },
+          { id: 40, userName: 'Cleo', membershipStart: '2026-05-01' },
+        ],
+      };
+
+      const result = applyOwnerChange(members, { groupId: GROUP_ID, newOwner: { id: NEW_OWNER_ID, userName: 'Ben' } });
+
+      expect(result.ownerMembershipStart).toBeNull();
+      expect(result.members).toEqual([
+        { id: 40, userName: 'Cleo', membershipStart: '2026-05-01' },
+        { id: PREVIOUS_OWNER_ID, userName: 'Anna' },
+      ]);
     });
 
     it('lässt die Mitgliederliste einer anderen Gruppe unverändert', () => {

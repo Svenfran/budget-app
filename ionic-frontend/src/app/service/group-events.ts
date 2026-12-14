@@ -1,6 +1,6 @@
 import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dto';
 import { User } from '../auth/user';
-import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
+import { GroupMember, GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import { GroupOverview } from '../groupoverview/model/group-overview';
 import { UserDto } from '../model/user-dto';
 
@@ -38,11 +38,17 @@ export function applyGroupUpdate<T extends { id: number; name: string; currencyC
 /**
  * Neuer Mitgliederstand einer Gruppe (Antwort von Hinzufügen/Entfernen bzw. dessen WebSocket-Event, DIV-80) in der
  * geladenen Mitgliederliste – nur, wenn sie zur betroffenen Gruppe gehört. Übernimmt den vollständigen Stand (kein
- * Delta), ein doppeltes Event ändert daher nichts mehr.
+ * Delta) inkl. der Mitgliedschaftsbeginne (DIV-135), ein doppeltes Event ändert daher nichts mehr.
  */
 export function applyMembersChange(groupMembers: GroupMembers, data: GroupMembers): GroupMembers {
   if (groupMembers.id !== data.id) return groupMembers;
-  return { ...groupMembers, ownerName: data.ownerName, ownerId: data.ownerId, members: data.members };
+  return {
+    ...groupMembers,
+    ownerName: data.ownerName,
+    ownerId: data.ownerId,
+    ownerMembershipStart: data.ownerMembershipStart,
+    members: data.members,
+  };
 }
 
 /** Payload von `add-group-member`/`remove-group-member` (Backend `GroupMembersDto` mit `updatedMember`). */
@@ -106,14 +112,17 @@ function withMemberCount(groups: GroupOverview[], data: GroupMembers): GroupOver
  * Owner-Wechsel in der geladenen Mitgliederliste – nur, wenn sie zur betroffenen Gruppe gehört. Der neue Owner verlässt
  * die Mitglieder, der bisherige wird mit seiner User-ID (`ownerId`) Mitglied. Ist der neue Owner bereits Owner (Resync
  * lieferte schon den neuen Stand oder das Event kommt doppelt), bleibt die Liste unverändert.
+ * DIV-135 (D2): Das Backend beginnt für beide Personen einen neuen Zeitraum ab dem Wechsel; weder Event noch Antwort
+ * tragen ihn, und die App rät ihn nicht. Beide bleiben deshalb ohne Beginn, bis die Liste neu geladen wird.
  */
 export function applyOwnerChange(groupMembers: GroupMembers, data: ChangeGroupOwnerDto): GroupMembers {
   if (groupMembers.id !== data.groupId || groupMembers.ownerId === data.newOwner.id) return groupMembers;
-  const previousOwner: UserDto = { id: groupMembers.ownerId, userName: groupMembers.ownerName };
+  const previousOwner: GroupMember = { id: groupMembers.ownerId, userName: groupMembers.ownerName };
   return {
     ...groupMembers,
     ownerName: data.newOwner.userName,
     ownerId: data.newOwner.id,
+    ownerMembershipStart: null,
     members: [...groupMembers.members.filter(member => member.id !== data.newOwner.id), previousOwner],
   };
 }

@@ -50,6 +50,8 @@
               <!-- Namen nur per CSS gekürzt, der volle Text bleibt im DOM (DIV-79-Konvention) -->
               <!-- DIV-124: Zusatz „(#id)“ gleichnamiger Mitglieder als eigenes, nie gekürztes Element -->
               <span class="member-name-row"><span class="member-name">{{ memberLabel(member).name }}</span><span *ngIf="memberLabel(member).suffix as suffix" class="member-name-suffix">{{ suffix }}</span></span>
+              <!-- DIV-135: Beginn der aktuellen Mitgliedschaft (Kalendertag, nie über Date) -->
+              <p *ngIf="memberSince(member) as since" class="member-since">{{ 'groups.members_sheet.member_since' | translate: { date: since } }}</p>
             </ion-label>
             <!-- Admin-Kennzeichnung: kleines, getöntes Label (Text, nicht nur Farbe) statt kräftigem ion-badge -->
             <span *ngIf="isOwner(member)" slot="end" class="admin-badge">{{ 'groups.members_sheet.admin_badge' | translate }}</span>

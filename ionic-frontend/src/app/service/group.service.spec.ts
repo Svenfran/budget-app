@@ -17,7 +17,7 @@ import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'sr
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { AlertService } from './alert.service';
 import { GroupService } from './group.service';
-import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
+import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
 
@@ -432,6 +432,73 @@ describe('GroupService', () => {
 
         expect(await result).toBeFalse();
         expect(service.groupMembers()).toBe(current);
+      });
+    });
+
+    // DIV-135: Mitgliedschaftsbeginn aus dem erweiterten DTO (DIV-134)
+    describe('Mitgliedschaftsbeginn', () => {
+      const withStarts = (): GroupMembers => someMembers({
+        ownerMembershipStart: '2026-01-01',
+        members: [{ id: 30, userName: 'Ben', membershipStart: '2026-10-01' }, { id: 40, userName: 'Cleo', membershipStart: null }],
+      });
+
+      it('übernimmt die Beginne aus GET unverändert als String', () => {
+        service.getGroupMembers(1);
+        http.expectOne(`${api}/members/1`).flush(withStarts());
+
+        expect(service.groupMembers().ownerMembershipStart).toBe('2026-01-01');
+        expect(service.groupMembers().members.map(member => member.membershipStart)).toEqual(['2026-10-01', null]);
+      });
+
+      it('groupMembersWithOwner trägt den Beginn des Owners in der Owner-Zeile', () => {
+        service.groupMembers.set(withStarts());
+
+        expect(service.groupMembersWithOwner().map(member => [member.id, member.membershipStart])).toEqual([
+          [1, '2026-01-01'], [30, '2026-10-01'], [40, null],
+        ]);
+      });
+    });
+
+    // DIV-135: stilles Neuladen nach eigenem Owner-Wechsel darf einen neueren lokalen Stand nicht überschreiben
+    describe('getGroupMembers – discardIfChanged', () => {
+      const anna = (membershipStart: string) => ({ id: 30, userName: 'Anna', membershipStart });
+
+      it('verwirft die Antwort, wenn sich die Liste vor dem Eintreffen geändert hat', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const updatesBefore = service.memberUpdated();
+
+        const result = service.getGroupMembers(1, { silent: true, discardIfChanged: true });
+        service.groupMembers.update(members => applyMembersChange(members, someMembers({ members: [anna('2026-10-01')] })));
+        const live = service.groupMembers();
+        http.expectOne(`${api}/members/1`).flush(someMembers({ members: [anna('2026-01-01')] }));
+
+        expect(await result).toBeFalse();
+        expect(service.groupMembers()).toBe(live);
+        expect(service.groupMembers().members[0].membershipStart).toBe('2026-10-01');
+        expect(service.memberUpdated()).toBe(updatesBefore);
+      });
+
+      it('übernimmt die Antwort, wenn sich die Liste nicht geändert hat', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const loaded = someMembers({ ownerMembershipStart: '2025-12-01', members: [anna('2026-01-01')] });
+
+        const result = service.getGroupMembers(1, { silent: true, discardIfChanged: true });
+        http.expectOne(`${api}/members/1`).flush(loaded);
+
+        expect(await result).toBeTrue();
+        expect(service.groupMembers()).toEqual(loaded);
+      });
+
+      it('übernimmt ohne die Option wie bisher auch nach einer zwischenzeitlichen Änderung', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const loaded = someMembers({ members: [anna('2026-01-01')] });
+
+        const result = service.getGroupMembers(1, { silent: true });
+        service.groupMembers.update(members => applyMembersChange(members, someMembers({ members: [anna('2026-10-01')] })));
+        http.expectOne(`${api}/members/1`).flush(loaded);
+
+        expect(await result).toBeTrue();
+        expect(service.groupMembers()).toEqual(loaded);
       });
     });
 
@@ -1144,7 +1211,10 @@ describe('GroupService', () => {
       req.flush(null);
 
       expect(await result).toBeTrue();
-      expect(service.groupMembers()).toEqual({ ...members, ownerId: ben.id, ownerName: 'Ben', members: [{ id: me.id, userName: 'Anna' }] });
+      // DIV-135 (D2): Beginn der Getauschten unbekannt bis zum nächsten Laden
+      expect(service.groupMembers()).toEqual({
+        ...members, ownerId: ben.id, ownerName: 'Ben', ownerMembershipStart: null, members: [{ id: me.id, userName: 'Anna' }],
+      });
       expect(service.groupOverviewList()).toEqual([{ ...overview[0], ownerName: 'Ben', ownerId: ben.id }, overview[1], overview[2]]);
     });
 

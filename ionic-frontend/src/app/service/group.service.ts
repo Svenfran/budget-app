@@ -9,7 +9,7 @@ import { GroupOverview } from '../groupoverview/model/group-overview';
 import { User } from '../auth/user';
 import { AuthService } from '../auth/auth.service';
 import { AlertService } from './alert.service';
-import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
+import { GroupMember, GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import { RemoveMemberDto } from '../groupoverview/model/remove-member';
 import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dto';
 import { Router } from '@angular/router';
@@ -54,7 +54,13 @@ export class GroupService {
     groupIcon(this.groupOverviewList().find(group => group.id === this.activeGroupId())?.memberCount));
   public groupMembershipHistory: WritableSignal<Zeitraum[]> = signal<Zeitraum[]>([]);
   public groupMembers: WritableSignal<GroupMembers> = signal<GroupMembers>(Init.DEFAULT_GROUP_MEMBERS);
-  public groupMembersWithOwner = computed(() => [{id: this.groupMembers().ownerId, userName: this.groupMembers().ownerName }, ...this.groupMembers().members]);
+  public groupMembersWithOwner = computed<GroupMember[]>(() => {
+    const groupMembers = this.groupMembers();
+    return [
+      { id: groupMembers.ownerId, userName: groupMembers.ownerName, membershipStart: groupMembers.ownerMembershipStart },
+      ...groupMembers.members,
+    ];
+  });
   public memberUpdated = signal(0);
   public hasNoGroups = signal<boolean>(false);
   /**
@@ -680,16 +686,19 @@ export class GroupService {
   /**
    * Lädt die Mitglieder der Gruppe. Das Promise meldet, ob die Antwort übernommen wurde (DIV-80, Ladezustand des
    * Mitglieder-Sheets): `false` bei Fehler und bei verworfener Antwort; weist nie zurück. Bisherige Aufrufer ignorieren es.
+   * Mit `discardIfChanged` wird die Antwort auch verworfen, wenn sich die Liste seit dem Start geändert hat (DIV-135).
    */
   getGroupMembers(groupId: number, options: LoadOptions = {}): Promise<boolean> {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-60)
     const isCurrent = options.isCurrent ?? this.sessionGuard();
+    const atStart = this.groupMembers();
     return new Promise(resolve => this.http
       .get<GroupMembers>(`${this.groupMembersUrl}/${groupId}`)
       .subscribe({
         next: (result) => {
           // still: nur übernehmen, wenn inzwischen keine andere Mitgliederliste geöffnet wurde
-          if ((options.silent && this.groupMembers().id !== groupId) || !isCurrent()) {
+          if ((options.silent && this.groupMembers().id !== groupId) || !isCurrent()
+            || (options.discardIfChanged && this.groupMembers() !== atStart)) {
             resolve(false);
             return;
           }

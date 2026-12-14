@@ -4,6 +4,8 @@ import { AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AuthService } from 'src/app/auth/auth.service';
 import { UserDto } from 'src/app/model/user-dto';
+import { GroupMember } from 'src/app/groupmembers/model/groupmembers-dto';
+import { formatDisplayDate, isValidIsoDay } from 'src/app/domains/cartlist/iso-day';
 import { GroupService } from 'src/app/service/group.service';
 import { memberActions, MemberActions } from '../group-permissions';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
@@ -234,6 +236,11 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     return actions.makeAdmin || actions.remove;
   }
 
+  /** „Mitglied seit“ (DIV-135): Beginn der aktuellen Mitgliedschaft als `dd.MM.yyyy`, nur bei gültigem Kalendertag. */
+  memberSince(member: GroupMember): string | null {
+    return isValidIsoDay(member.membershipStart) ? formatDisplayDate(member.membershipStart) : null;
+  }
+
   isOwner(member: UserDto): boolean {
     return this.members()?.ownerId === member.id;
   }
@@ -267,14 +274,29 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   /** „Zum Admin machen“ (E1): erst nach Bestätigung; der bisherige Admin verliert danach seine Admin-Rechte. */
   async makeAdmin(member: UserDto) {
     if (this.closed || this.memberActionsBusy()) return;
+    const sameSession = this.groupService.sessionGuard();
     this.memberActionPending.set(true);
     try {
       const confirmed = await this.confirm('alerts.group.change_owner', { memberName: this.memberText(member), group: this.groupName });
       if (!confirmed || this.closed || this.saving()) return;
-      await this.run(() => this.groupService.changeGroupOwner({ newOwner: { id: member.id, userName: member.userName }, groupId: this.groupId }));
+      const ok = await this.run(() => this.groupService.changeGroupOwner({ newOwner: { id: member.id, userName: member.userName }, groupId: this.groupId }));
+      if (ok && !this.closed) this.reloadMembersAfterOwnerChange(sameSession);
     } finally {
       this.memberActionPending.set(false);
     }
+  }
+
+  /**
+   * DIV-135 (D2): Nach dem eigenen Owner-Wechsel einmal still neu laden, damit „Mitglied seit“ der beiden Personen den
+   * Server-Wert zeigt (Event und Antwort tragen ihn nicht). Still, damit die Liste nicht dem Ladezustand weicht; eine
+   * Antwort, die eine inzwischen geänderte Liste überschreiben würde, wird verworfen. Fehler behalten den Stand, kein Toast.
+   */
+  private reloadMembersAfterOwnerChange(sameSession: () => boolean): void {
+    void this.groupService.getGroupMembers(this.groupId, {
+      silent: true,
+      discardIfChanged: true,
+      isCurrent: () => sameSession() && !this.closed,
+    });
   }
 
   /**
