@@ -24,7 +24,9 @@ import { ScientificCurrencyPipe } from 'src/app/pipe/scientific.pipe';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService, InvitationRequestOptions } from 'src/app/service/group-invitation.service';
 import { ShareService } from 'src/app/service/share.service';
+import { LanguageService } from 'src/app/service/language.service';
 import { GroupInvitationDto } from '../model/group-invitation-dto';
+import { InvitationCostShareFieldComponent } from './invitation-cost-share-field/invitation-cost-share-field.component';
 import de from 'src/assets/i18n/de.json';
 import en from 'src/assets/i18n/en.json';
 import es from 'src/assets/i18n/es.json';
@@ -33,6 +35,8 @@ import es from 'src/assets/i18n/es.json';
 interface InvitationCall {
   kind: 'get' | 'create' | 'revoke';
   groupId: number;
+  /** Body von `createInvitation` (DIV-135). */
+  request?: unknown;
   options: InvitationRequestOptions;
   resolve: (result: unknown) => void;
 }
@@ -54,14 +58,14 @@ describe('MembersSheetComponent (DIV-80)', () => {
   /** Offene Requests an den GroupInvitationService-Fake (DIV-126), Antwort per `reply`. */
   let invitationCalls: InvitationCall[];
   let shareService: jasmine.SpyObj<ShareService>;
-  /** Zweites Argument jedes `createInvitation`-Aufrufs (DIV-135). */
-  let createRequests: unknown[];
 
   const MODAL_ID = 'members-sheet-3';
   const anna = aLoggedInUser({ name: 'Anna' });
   const ben = aUser({ userName: 'Ben' });
   const cleo = aUser({ userName: 'Cleo' });
   const WG = 7;
+  /** Gruppenbeginn der WG (DIV-135: Untergrenze der Auswahl, „ab Gruppenbeginn“). */
+  const GROUP_START = '2025-03-01';
   const URLAUB = 8;
   const wgMembers = (overrides: Partial<GroupMembers> = {}): GroupMembers =>
     ({ id: WG, name: 'WG', ownerId: anna.id, ownerName: 'Anna', members: [ben, cleo], ...overrides });
@@ -113,7 +117,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
       onDidDismiss: () => Promise.resolve({ role: alertRole }),
     }));
     groupMembers = signal(Init.DEFAULT_GROUP_MEMBERS);
-    overview = signal<GroupOverview[]>([aGroupOverview({ id: WG, name: 'WG' }), aGroupOverview({ id: URLAUB, name: 'Urlaub' })]);
+    overview = signal<GroupOverview[]>([
+      aGroupOverview({ id: WG, name: 'WG', startDate: GROUP_START }), aGroupOverview({ id: URLAUB, name: 'Urlaub' }),
+    ]);
     session = new BehaviorSubject<User | null>(anna);
     loads = [];
     changeGroupOwner = jasmine.createSpy('changeGroupOwner').and.resolveTo(true);
@@ -123,18 +129,17 @@ describe('MembersSheetComponent (DIV-80)', () => {
     alerts = alertServiceSpy();
     sessionNo = 1;
     invitationCalls = [];
-    createRequests = [];
     shareService = jasmine.createSpyObj<ShareService>('ShareService', ['copy', 'share']);
     shareService.copy.and.resolveTo(true);
     shareService.share.and.resolveTo('shared');
     const invitationRequest = (kind: InvitationCall['kind']) =>
-      (groupId: number, options: InvitationRequestOptions = {}) =>
-        new Promise(resolve => invitationCalls.push({ kind, groupId, options, resolve }));
+      (groupId: number, options: InvitationRequestOptions = {}, request?: unknown) =>
+        new Promise(resolve => invitationCalls.push({ kind, groupId, options, resolve, request }));
     const auth = authServiceStub(null);
     (Object.getOwnPropertyDescriptor(auth, 'user')!.get as jasmine.Spy).and.returnValue(session);
     TestBed.configureTestingModule({
       declarations: [MembersSheetComponent],
-      imports: [IonicModule.forRoot(), TranslateModule, ReactiveFormsModule],
+      imports: [IonicModule.forRoot(), TranslateModule, ReactiveFormsModule, InvitationCostShareFieldComponent],
       providers: [
         ...provideServiceTesting(),
         { provide: ModalController, useValue: modalCtrl },
@@ -143,15 +148,15 @@ describe('MembersSheetComponent (DIV-80)', () => {
         { provide: OverviewService, useValue: { loadUserBalances } },
         { provide: AlertService, useValue: alerts },
         { provide: ShareService, useValue: shareService },
+        // Auswahl-Feld (DIV-135): der echte LanguageService würde die Testsprache beim Erzeugen umstellen
+        { provide: LanguageService, useValue: { currentLang: signal('de') } },
         {
           provide: GroupInvitationService, useValue: {
             getActiveInvitation: jasmine.createSpy('getActiveInvitation').and.callFake(invitationRequest('get')),
-            // DIV-135: Request an zweiter Stelle; bis Phase 5 sendet das Sheet keinen (Legacy-POST ohne Body)
+            // DIV-135: Request an zweiter Stelle
             createInvitation: jasmine.createSpy('createInvitation').and.callFake(
-              (groupId: number, request: unknown, options: InvitationRequestOptions = {}) => {
-                createRequests.push(request);
-                return invitationRequest('create')(groupId, options);
-              }),
+              (groupId: number, request: unknown, options: InvitationRequestOptions = {}) =>
+                invitationRequest('create')(groupId, options, request)),
             revokeInvitation: jasmine.createSpy('revokeInvitation').and.callFake(invitationRequest('revoke')),
           },
         },
@@ -713,9 +718,6 @@ describe('MembersSheetComponent (DIV-80)', () => {
   });
 
   describe('Personen einladen (DIV-126)', () => {
-    // DIV-135 Phase 3 (F-005): das Sheet sendet weiterhin den Legacy-POST ohne Body; erst Phase 5 übergibt Requests
-    afterEach(() => expect(createRequests.every(request => request === undefined)).toBeTrue());
-
     const FUTURE = '2999-01-01T00:00:00Z';
     const invitation = (overrides: Partial<GroupInvitationDto> = {}): GroupInvitationDto =>
       ({ code: 'K7MX-9P4R', createdAt: '2025-06-15T10:00:00Z', expiresAt: FUTURE, ...overrides });
@@ -738,9 +740,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
       return sheet;
     }
     /**
-     * Einladungsansicht geöffnet, frisches GET mit `status` beantwortet. Seit DIV-127 (Zusatzphase 6) lädt das Öffnen nur
-     * mit bestätigter gültiger Einladung den Status (sonst POST). `null` heißt daher: Die Liste kannte eine Einladung, das
-     * Neuladen liefert keine mehr – der verbliebene Zustand „keine aktive Einladung“ mit „Einladung erstellen“.
+     * Einladungsansicht geöffnet, frisches GET mit `status` beantwortet: Die Liste kannte eine gültige Einladung, darum lädt
+     * das Öffnen den Status (DIV-135, D1). `null` heißt: Das Neuladen liefert keine mehr – die Ansicht zeigt die Auswahl.
      */
     async function inviteView(status: GroupInvitationDto | null) {
       const sheet = await adminSheet(status ?? invitation());
@@ -762,6 +763,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       return { alert, create: () => created(alert), close: (role: string) => dismissed({ role }) };
     }
     const text = (el: HTMLElement, sel: string) => el.querySelector(sel)?.textContent?.trim();
+    const click = (el: HTMLElement, sel: string) => (el.querySelector(sel) as HTMLElement).click();
 
     describe('Liste (AK1)', () => {
       it('Admin: „Personen einladen“ als Hauptaktion, Status wird geladen', async () => {
@@ -847,105 +849,95 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(el.querySelector('.member-list')).toBeNull();
         expect(modalCtrl.dismiss).not.toHaveBeenCalled();
 
-        // Status noch unbekannt: Das Öffnen erstellt direkt (DIV-127, Zusatzphase 6)
-        await reply(last('create'), ok(invitation()), fixture);
+        // Status noch unbekannt: Das Öffnen lädt ihn (DIV-135, D1) – nie ein POST
+        expect(calls('get').length).toBe(2);
+        await reply(last('get'), ok(invitation()), fixture);
         expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(calls('create')).toEqual([]);
       });
 
-      // DIV-127, Zusatzphase 6: kein Zwischenschritt „Einladung erstellen“
-      describe('direkt zum Code', () => {
-        it('keine aktive Einladung: Öffnen erstellt sofort – Spinner statt „Einladung erstellen“, danach Code', async () => {
+      // DIV-135 (D1, T24): Öffnen erstellt nie einen Code; ohne gültigen Code erscheint die Auswahl
+      describe('Öffnen ohne automatisches Erstellen (D1)', () => {
+        it('keine aktive Einladung bestätigt: Auswahl mit „Ab Beitritt“ und „Code erstellen“, kein Request', async () => {
           const { fixture, component, el } = await adminSheet(null);
 
           component.openInvite();
           fixture.detectChanges();
-          expect(calls('create').map(call => call.groupId)).toEqual([WG]);
-          expect(calls('get').length).withContext('kein zusätzliches Status-GET').toBe(1);
-          expect(component.saving()).toBeTrue();
-          expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
-          expect(el.querySelector('.btn-create-invitation')).toBeNull();
-          expect(el.querySelector('.invite-intro')).toBeNull();
 
-          await reply(last('create'), ok(invitation()), fixture);
-          expect(component.saving()).toBeFalse();
-          expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
-          expect(el.querySelector('.btn-share-invitation')).not.toBeNull();
-          expect(toastKeys()).toEqual([]);
+          expect(component.inviteStep()).toBe('settings');
+          expect(component.costShareForm.getRawValue()).toEqual({ mode: 'JOIN_DATE', customDate: null });
+          expect(el.querySelector('app-invitation-cost-share-field')).not.toBeNull();
+          expect(text(el, '.btn-create-invitation')).toBe('groups.invitation.cost_share.btn_create');
+          expect(el.querySelector('.btn-cancel-change')).withContext('kein Code, zu dem es zurückginge').toBeNull();
+          expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
+          expect(calls('create')).toEqual([]);
+          expect(calls('get').length).withContext('kein zusätzliches Status-GET').toBe(1);
         });
 
         it('gültige Einladung bekannt: Öffnen lädt nur den Status neu, kein POST', async () => {
           const { component } = await adminSheet(invitation());
 
           component.openInvite();
+          expect(component.inviteStep()).toBe('code');
           expect(calls('get').length).toBe(2);
           expect(calls('create')).toEqual([]);
         });
 
-        it('bekannte Einladung inzwischen abgelaufen: Öffnen erstellt neu (POST ersetzt sie)', async () => {
-          const { fixture, component, el } = await adminSheet(invitation({ expiresAt: '2000-01-01T00:00:00Z' }));
+        it('bekannte Einladung inzwischen abgelaufen: Auswahl mit Hinweis, vorbelegt mit ihrer Einstellung, kein Request', async () => {
+          const { fixture, component, el } = await adminSheet(
+            invitation({ expiresAt: '2000-01-01T00:00:00Z', costShareStart: '2025-05-10' }));
 
           component.openInvite();
-          expect(calls('create').length).toBe(1);
-          await reply(last('create'), ok(invitation({ code: 'ABCD-EFGH' })), fixture);
-          expect(text(el, '.invite-code')).toBe('ABCD-EFGH');
+          fixture.detectChanges();
+
+          expect(component.inviteStep()).toBe('settings');
+          expect(text(el, '.invite-expired')).toBe('groups.invitation.expired');
+          expect(component.costShareForm.getRawValue()).toEqual({ mode: 'CUSTOM', customDate: '2025-05-10' });
+          expect(invitationCalls.length).toBe(1);
         });
 
-        it('Status-GET der Liste läuft noch: Öffnen erstellt; das ältere GET (204) überschreibt den Code nicht', async () => {
+        it('Status-GET der Liste läuft noch: Öffnen lädt neu; das ältere GET wird verworfen', async () => {
           const { fixture, component, el } = await adminSheet();
           const olderGet = last('get');
 
           component.openInvite();
-          await reply(last('create'), ok(invitation()), fixture);
+          fixture.detectChanges();
+          expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
+          await reply(last('get'), ok(invitation()), fixture);
           await reply(olderGet, ok(null), fixture);
 
           expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+          expect(calls('create')).toEqual([]);
         });
 
-        it('Statusfehler in der Liste: Öffnen erstellt trotzdem direkt', async () => {
+        it('Statusfehler in der Liste: Öffnen lädt den Status; ohne Code danach die Auswahl', async () => {
           const { fixture, component } = await adminSheet();
           await reply(last('get'), failed, fixture);
 
           component.openInvite();
-          expect(calls('create').length).toBe(1);
-          expect(calls('get').length).toBe(1);
-          await reply(last('create'), ok(invitation()), fixture);
+          expect(calls('get').length).toBe(2);
+          await reply(last('get'), ok(null), fixture);
+
+          expect(component.inviteStep()).toBe('settings');
+          expect(calls('create')).toEqual([]);
         });
 
-        it('Erstellen beim Öffnen fehlgeschlagen: „Erneut versuchen“ ohne Toast; erneuter Versuch erstellt', async () => {
-          const { fixture, component, el } = await adminSheet(null);
+        it('Laden beim Öffnen fehlgeschlagen: „Erneut versuchen“ ohne Toast; erneuter Versuch lädt', async () => {
+          const { fixture, component, el } = await adminSheet();
+          await reply(last('get'), failed, fixture);
           component.openInvite();
-          await reply(last('create'), failed, fixture);
+          await reply(last('get'), failed, fixture);
 
           expect(component.invitationState()).toBe('error');
           expect(text(el, '.invite-body .load-error p')).toBe('groups.invitation.load_error');
-          expect(el.querySelector('.invite-body ion-spinner')).toBeNull();
           expect(toastKeys()).toEqual([]);
 
-          (el.querySelector('.btn-retry-invite') as HTMLElement).click();
-          expect(calls('create').length).toBe(2);
-          expect(calls('get').length).withContext('Retry erstellt, lädt nicht nur').toBe(1);
-          await reply(last('create'), ok(invitation()), fixture);
+          click(el, '.btn-retry-invite');
+          expect(calls('get').length).toBe(3);
+          await reply(last('get'), ok(invitation()), fixture);
           expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
-        });
-
-        it('Doppeltipp auf „Personen einladen“: ein POST', async () => {
-          const { fixture, component } = await adminSheet(null);
-
-          component.openInvite();
-          component.openInvite();
-          expect(calls('create').length).toBe(1);
-          await reply(last('create'), ok(invitation()), fixture);
-        });
-
-        it('Schließen während des POST beim Öffnen: spätere Antwort ohne Wirkung und ohne Toast', async () => {
-          const { component, fixture } = await adminSheet(null);
-          component.openInvite();
-          fixture.destroy();
-          await reply(last('create'), ok(invitation()));
-
-          expect(component.invitation()).toBeNull();
-          expect(toastKeys()).toEqual([]);
+          expect(calls('create')).toEqual([]);
         });
       });
 
@@ -959,45 +951,47 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
         expect(el.querySelector('.btn-revoke-invitation')).not.toBeNull();
         expect(el.querySelector('.btn-create-invitation')).toBeNull();
+        expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+        expect(text(el, '.btn-change-cost-share')).toBe('groups.invitation.cost_share.btn_change');
+        expect(el.querySelector('.invite-rollback-notice')).toBeNull();
         expect(el.querySelector('a, [href], img, canvas, [class*="qr"]')).toBeNull();
         expect(el.textContent).not.toContain('http');
       });
 
-      it('Neuladen liefert keine aktive Einladung mehr: Hinweis und „Einladung erstellen“ als Ausweg; Erfolg zeigt den Code', async () => {
+      it('Neuladen liefert keine aktive Einladung mehr: Auswahl; „Code erstellen“ sendet „Ab Beitritt“ und zeigt den Code', async () => {
         const { fixture, component, el } = await inviteView(null);
 
-        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
-        expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
+        expect(component.inviteStep()).toBe('settings');
         expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
 
-        (el.querySelector('.btn-create-invitation') as HTMLElement).click();
-        expect(calls('create').map(call => call.groupId)).toEqual([WG]);
+        click(el, '.btn-create-invitation');
+        expect(calls('create').map(call => [call.groupId, call.request])).toEqual([[WG, { costShareMode: 'JOIN_DATE' }]]);
         expect(component.saving()).toBeTrue();
         await reply(last('create'), ok(invitation()), fixture);
 
         expect(component.saving()).toBeFalse();
+        expect(component.inviteStep()).toBe('code');
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
         expect(toastKeys()).toEqual([]);
       });
 
-      it('Erstellen fehlgeschlagen: Toast, Zustand „keine aktive Einladung“ bleibt', async () => {
+      it('Erstellen fehlgeschlagen: Toast, Auswahl bleibt', async () => {
         const { fixture, component, el } = await inviteView(null);
 
-        const creating = component.createInvitation();
+        component.submitCostShare();
         await reply(last('create'), failed, fixture);
-        await creating;
 
         expect(toastKeys()).toEqual(['groups.invitation.create_error']);
-        expect(text(el, '.invite-intro')).toBe('groups.invitation.intro_none');
+        expect(component.inviteStep()).toBe('settings');
         expect(el.querySelector('.btn-create-invitation')).not.toBeNull();
         expect(component.invitationState()).toBe('loaded');
       });
 
-      it('Doppeltipp auf „Einladung erstellen“: ein Request', async () => {
+      it('Doppeltipp auf „Code erstellen“: ein Request', async () => {
         const { fixture, component } = await inviteView(null);
 
-        component.createInvitation();
-        component.createInvitation();
+        component.submitCostShare();
+        component.submitCostShare();
         expect(calls('create').length).toBe(1);
         await reply(last('create'), ok(invitation()), fixture);
       });
@@ -1009,6 +1003,258 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
         expect(el.querySelector('.btn-retry-invite')).toBeNull();
+      });
+    });
+
+    // DIV-135 (T24, T39): Beteiligungsbeginn wählen, Einstellung anzeigen, Konflikt nur ausdrücklich ersetzen, Echo-Prüfung
+    describe('Beteiligungsbeginn (DIV-135; AK 1, 2, 9)', () => {
+      const conflict = (active: unknown) => ({ status: 'conflict', active });
+      /** Auswahl offen (keine aktive Einladung), Modus und ggf. Datum gesetzt. */
+      async function settingsWith(mode: 'JOIN_DATE' | 'GROUP_START' | 'CUSTOM', customDate: string | null = null) {
+        const sheet = await inviteView(null);
+        sheet.component.costShareForm.setValue({ mode, customDate });
+        sheet.fixture.detectChanges();
+        return sheet;
+      }
+
+      beforeEach(() => jasmine.clock().install().mockDate(REFERENCE_NOON)); // UTC-Tag 2025-06-15
+      afterEach(() => jasmine.clock().uninstall());
+      /** Wie `reply`, aber ohne setTimeout (die Uhr ist installiert). */
+      async function answerCall(call: InvitationCall, result: unknown, fixture: ComponentFixture<MembersSheetComponent>) {
+        call.resolve(call.options.isCurrent?.() === false ? staleFor(call.kind) : result);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        fixture.detectChanges();
+      }
+      async function inviteView(status: GroupInvitationDto | null) {
+        const sheet = create();
+        answer(0, wgMembers());
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        sheet.fixture.detectChanges();
+        await answerCall(last('get'), ok(status ?? invitation()), sheet.fixture);
+        sheet.component.openInvite();
+        await answerCall(last('get'), ok(status), sheet.fixture);
+        return sheet;
+      }
+
+      it('drei Optionen, Hinweise nur bei festem Datum (AK 1)', async () => {
+        const { fixture, component, el } = await settingsWith('JOIN_DATE');
+
+        expect(el.querySelectorAll('.cost-share-option').length).toBe(3);
+        expect(el.querySelector('.cost-share-hints')).toBeNull();
+        component.costShareForm.controls.mode.setValue('GROUP_START');
+        fixture.detectChanges();
+        expect(el.querySelectorAll('.cost-share-hints li').length).toBe(4);
+        component.costShareForm.controls.mode.setValue('CUSTOM');
+        fixture.detectChanges();
+        expect(el.querySelectorAll('.cost-share-hints li').length).toBe(4);
+      });
+
+      [
+        { name: 'ab Beitritt', mode: 'JOIN_DATE' as const, date: null, body: { costShareMode: 'JOIN_DATE' } },
+        { name: 'ab Gruppenbeginn', mode: 'GROUP_START' as const, date: null, body: { costShareMode: 'GROUP_START' } },
+        {
+          name: 'ab Datum', mode: 'CUSTOM' as const, date: '2025-04-20',
+          body: { costShareMode: 'CUSTOM', costShareStart: '2025-04-20' },
+        },
+        { name: 'ab Datum = heute', mode: 'CUSTOM' as const, date: '2025-06-15',
+          body: { costShareMode: 'CUSTOM', costShareStart: '2025-06-15' } },
+      ].forEach(({ name, mode, date, body }) => {
+        it(`Erstellen ${name}: Body ohne replaceExisting, ein POST`, async () => {
+          const { component } = await settingsWith(mode, date);
+
+          component.submitCostShare();
+
+          expect(calls('create').map(call => call.request)).toEqual([body]);
+        });
+      });
+
+      it('ab Datum ohne Datum bzw. außerhalb des Bereichs: Feldfehler, kein Request', async () => {
+        const { fixture, component, el } = await settingsWith('CUSTOM');
+
+        component.submitCostShare();
+        fixture.detectChanges();
+        expect(text(el, '.error-cost-share-date')).toBe('groups.invitation.cost_share.date_required');
+
+        component.costShareForm.controls.customDate.setValue('2025-02-28'); // vor dem Gruppenbeginn
+        component.submitCostShare();
+        fixture.detectChanges();
+        expect(text(el, '.error-cost-share-date')).toBe('groups.invitation.cost_share.date_out_of_range');
+
+        component.costShareForm.controls.customDate.setValue('2025-06-16'); // nach dem UTC-Tag
+        component.submitCostShare();
+        expect(calls('create')).toEqual([]);
+      });
+
+      [
+        { name: 'null → ab Beitritt', start: null, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
+        { name: 'fehlend (altes Backend) → ab Beitritt', start: undefined, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
+        {
+          name: 'Gruppenbeginn → ab Gruppenbeginn', start: GROUP_START,
+          expected: { key: 'groups.invitation.cost_share.setting_group_start', params: { date: '01.03.2025' } },
+        },
+        {
+          name: 'anderer Tag → ab Datum', start: '2025-04-20',
+          expected: { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } },
+        },
+      ].forEach(({ name, start, expected }) => {
+        it(`Einstellung des aktiven Codes: ${name} (AK 1)`, async () => {
+          const active = invitation(start === undefined ? {} : { costShareStart: start });
+          const { el, component } = await inviteView(active);
+
+          expect(component.activeSetting()).toEqual(expected);
+          expect(text(el, '.invite-setting span')).toBe(expected.key);
+        });
+      });
+
+      it('„Andere Beteiligung wählen“: Auswahl mit der aktuellen Einstellung; „Abbrechen“ zurück ohne Request', async () => {
+        const { fixture, component, el } = await inviteView(invitation({ costShareStart: GROUP_START }));
+        const before = invitationCalls.length;
+
+        click(el, '.btn-change-cost-share');
+        fixture.detectChanges();
+        expect(component.inviteStep()).toBe('settings');
+        expect(component.costShareForm.getRawValue()).toEqual({ mode: 'GROUP_START', customDate: null });
+
+        click(el, '.btn-cancel-change');
+        fixture.detectChanges();
+        expect(component.inviteStep()).toBe('code');
+        expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+        expect(invitationCalls.length).toBe(before);
+      });
+
+      describe('409 Konflikt (AK 2)', () => {
+        async function inConflict(active: unknown) {
+          const sheet = await inviteView(invitation());
+          sheet.component.openSettings();
+          sheet.component.costShareForm.setValue({ mode: 'CUSTOM', customDate: '2025-04-20' });
+          sheet.component.submitCostShare();
+          await answerCall(last('create'), conflict(active), sheet.fixture);
+          return sheet;
+        }
+
+        it('aktueller Code ab Beitritt: Meldung nennt die Einstellung; ohne Tipp kein weiterer Request', async () => {
+          const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+          const { component, el } = await inConflict({ known: true, costShareStart: null });
+
+          expect(component.inviteStep()).toBe('conflict');
+          expect(text(el, '.invite-conflict')).toBe('groups.invitation.cost_share.conflict_message');
+          expect(component.conflictMessage()).toEqual({
+            key: 'groups.invitation.cost_share.conflict_message',
+            params: { setting: 'groups.invitation.cost_share.setting_join_date' },
+          });
+          expect(translate).toHaveBeenCalledWith('groups.invitation.cost_share.setting_join_date', undefined);
+          expect(text(el, '.btn-replace-invitation')).toBe('groups.invitation.cost_share.btn_replace');
+          expect(text(el, '.btn-keep-invitation')).toBe('groups.invitation.cost_share.btn_keep');
+          expect(calls('create').length).toBe(1);
+          expect(calls('revoke')).toEqual([]);
+        });
+
+        it('aktueller Code ab Gruppenbeginn: Einstellung „ab Gruppenbeginn“', async () => {
+          spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+          const { component } = await inConflict({ known: true, costShareStart: GROUP_START });
+
+          expect(component.conflictMessage()!.params).toEqual({ setting: 'groups.invitation.cost_share.setting_group_start' });
+        });
+
+        it('Details fehlen/ungültig: neutrale Meldung ohne Einstellung (nie „ab Beitritt“), beide Buttons (F-003)', async () => {
+          const { el, component } = await inConflict({ known: false });
+
+          expect(component.conflictMessage()).toEqual({ key: 'groups.invitation.cost_share.conflict_message_unknown' });
+          expect(text(el, '.invite-conflict')).toBe('groups.invitation.cost_share.conflict_message_unknown');
+          expect(el.textContent).not.toContain('setting_join_date');
+          expect(el.querySelector('.btn-replace-invitation')).not.toBeNull();
+          expect(el.querySelector('.btn-keep-invitation')).not.toBeNull();
+        });
+
+        it('„Neuen Code … erstellen“: POST mit gleicher Auswahl und replaceExisting; danach der neue Code', async () => {
+          const { fixture, component, el } = await inConflict({ known: true, costShareStart: null });
+
+          click(el, '.btn-replace-invitation');
+          expect(calls('create').map(call => call.request)).toEqual([
+            { costShareMode: 'CUSTOM', costShareStart: '2025-04-20' },
+            { costShareMode: 'CUSTOM', costShareStart: '2025-04-20', replaceExisting: true },
+          ]);
+          await answerCall(last('create'), ok(invitation({ code: 'NEU1-CODE', costShareStart: '2025-04-20' })), fixture);
+
+          expect(component.inviteStep()).toBe('code');
+          expect(text(el, '.invite-code')).toBe('NEU1-CODE');
+          expect(component.activeSetting()).toEqual(
+            { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } });
+          expect(el.querySelector('.invite-rollback-notice')).toBeNull();
+        });
+
+        it('„Aktuellen Code behalten“: GET, dann der aktive Code; kein POST', async () => {
+          const { fixture, component, el } = await inConflict({ known: true, costShareStart: null });
+          const gets = calls('get').length;
+
+          click(el, '.btn-keep-invitation');
+          expect(calls('get').length).toBe(gets + 1);
+          await answerCall(last('get'), ok(invitation({ code: 'ALT1-CODE' })), fixture);
+
+          expect(component.inviteStep()).toBe('code');
+          expect(text(el, '.invite-code')).toBe('ALT1-CODE');
+          expect(calls('create').length).toBe(1);
+        });
+
+        it('„Aktuellen Code behalten“, GET schlägt fehl: Toast, Konflikt bleibt', async () => {
+          const { fixture, component } = await inConflict({ known: true, costShareStart: null });
+
+          component.keepCurrentInvitation();
+          await answerCall(last('get'), failed, fixture);
+
+          expect(toastKeys()).toEqual(['groups.invitation.load_error']);
+          expect(component.inviteStep()).toBe('conflict');
+        });
+      });
+
+      it('400 ungültiger Beginn: Toast, Auswahl bleibt, kein weiterer Request', async () => {
+        const { fixture, component } = await settingsWith('CUSTOM', '2025-04-20');
+
+        component.submitCostShare();
+        await answerCall(last('create'), { status: 'invalid_start' }, fixture);
+
+        expect(toastKeys()).toEqual(['groups.invitation.cost_share.start_invalid_error']);
+        expect(component.inviteStep()).toBe('settings');
+        expect(calls('create').length).toBe(1);
+      });
+
+      describe('Echo fehlt (Backend-Rollback, AK 9)', () => {
+        [
+          { mode: 'CUSTOM' as const, date: '2025-04-20' },
+          { mode: 'GROUP_START' as const, date: null },
+        ].forEach(({ mode, date }) => {
+          it(`${mode}: Code angezeigt, Einstellung „ab Beitritt“, Hinweis; genau ein POST, kein DELETE`, async () => {
+            const { fixture, component, el } = await settingsWith(mode, date);
+
+            component.submitCostShare();
+            await answerCall(last('create'), ok(invitation({ costShareStart: null })), fixture);
+
+            expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
+            expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+            expect(text(el, '.invite-rollback-notice')).toBe('groups.invitation.cost_share.rollback_notice');
+            expect(calls('create').length).toBe(1);
+            expect(calls('revoke')).toEqual([]);
+          });
+        });
+
+        it('ab Beitritt angefordert: kein Hinweis', async () => {
+          const { fixture, component, el } = await settingsWith('JOIN_DATE');
+
+          component.submitCostShare();
+          await answerCall(last('create'), ok(invitation({ costShareStart: null })), fixture);
+
+          expect(el.querySelector('.invite-rollback-notice')).toBeNull();
+        });
+
+        it('Hinweis verschwindet bei der nächsten Aktion', async () => {
+          const { fixture, component } = await settingsWith('CUSTOM', '2025-04-20');
+          component.submitCostShare();
+          await answerCall(last('create'), ok(invitation({ costShareStart: null })), fixture);
+          expect(component.rollbackNotice()).toBeTrue();
+
+          component.openSettings();
+          expect(component.rollbackNotice()).toBeFalse();
+        });
       });
     });
 
@@ -1135,7 +1381,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await reply(last('revoke'), 'ok', fixture);
         await revoking;
 
-        // DIV-127, Zusatzphase 6: zurück zur Liste, Statuszeile weg; erneutes „Personen einladen“ erstellt einen neuen Code
+        // zurück zur Liste, Statuszeile weg; erneutes „Personen einladen“ zeigt die Auswahl (DIV-135, D1)
         expect(component.view()).toBe('list');
         expect(component.invitation()).toBeNull();
         expect(el.querySelector('.member-list')).not.toBeNull();
@@ -1144,7 +1390,10 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(toastKeys()).toEqual([]);
 
         component.openInvite();
-        expect(calls('create').length).toBe(1);
+        fixture.detectChanges();
+        expect(component.inviteStep()).toBe('settings');
+        expect(calls('create')).toEqual([]);
+        component.submitCostShare();
         await reply(last('create'), ok(invitation({ code: 'ABCD-EFGH' })), fixture);
         expect(text(el, '.invite-code')).toBe('ABCD-EFGH');
       });
@@ -1210,7 +1459,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       // Codex-Implementierungsreview F-002: Der Abruf darf nicht als gestartet gelten, solange die Sperre ihn verhindert
       it('Rolle verloren und zurückerhalten, während ein POST läuft: Status wird nach dem Request geladen', async () => {
         const { fixture, component } = await inviteView(null);
-        component.createInvitation();
+        component.submitCostShare();
         const post = last('create');
         groupMembers.set(ownerBen());
         fixture.detectChanges();
@@ -1301,12 +1550,11 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
       it('POST ausstehend, dann Rollenverlust: Fehler ohne Toast und ohne Wirkung', async () => {
         const { fixture, component } = await inviteView(null);
-        const creating = component.createInvitation();
+        component.submitCostShare();
 
         groupMembers.set(ownerBen());
         fixture.detectChanges();
         await reply(last('create'), failed, fixture);
-        await creating;
 
         expect(toastKeys()).toEqual([]);
         expect(component.invitation()).toBeNull();
@@ -1314,10 +1562,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
       it('POST-/DELETE-Ergebnis nach dem Schließen oder nach Sitzungswechsel: kein Toast, kein State-Update (F-002)', async () => {
         const a = await inviteView(null);
-        const creating = a.component.createInvitation();
+        a.component.submitCostShare();
         a.fixture.destroy();
         await reply(last('create'), failed);
-        await creating;
 
         const b = await inviteView(invitation());
         const revoking = b.component.revokeInvitation();
@@ -1327,10 +1574,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await revoking;
 
         const c = await inviteView(null);
-        const created = c.component.createInvitation();
+        c.component.submitCostShare();
         c.fixture.destroy();
         await reply(last('create'), ok(invitation()));
-        await created;
 
         expect(toastKeys()).toEqual([]);
         expect(b.component.invitation()).toEqual(invitation());
@@ -1352,7 +1598,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       }
       const allein = () => wgMembers({ members: [] });
 
-      it('erstellt den Code erst, wenn die geladene Liste den Nutzer als Admin bestätigt – ohne Status-GET vorab', async () => {
+      it('lädt den Status erst, wenn die geladene Liste den Nutzer als Admin bestätigt; dann Code bzw. Auswahl, nie POST', async () => {
         const { fixture, component, el } = inviteEntry();
         expect(invitationCalls).withContext('vor der Mitgliederliste kein Einladungs-Request').toEqual([]);
         expect(el.querySelector('.invite-body ion-spinner')).not.toBeNull();
@@ -1361,12 +1607,24 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await settle();
         fixture.detectChanges();
 
-        expect(calls('create').map(call => call.groupId)).toEqual([WG]);
-        expect(calls('get')).toEqual([]);
-        await reply(last('create'), ok(invitation()), fixture);
+        expect(calls('get').map(call => call.groupId)).toEqual([WG]);
+        await reply(last('get'), ok(invitation()), fixture);
         expect(component.view()).toBe('invite');
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
         expect(el.querySelector('.member-list')).toBeNull();
+        expect(calls('create')).toEqual([]);
+      });
+
+      it('ohne aktive Einladung: Auswahl im Empty-State-Einstieg', async () => {
+        const { fixture, component, el } = inviteEntry();
+        answer(0, allein());
+        await settle();
+        fixture.detectChanges();
+        await reply(last('get'), ok(null), fixture);
+
+        expect(component.inviteStep()).toBe('settings');
+        expect(el.querySelector('app-invitation-cost-share-field')).not.toBeNull();
+        expect(calls('create')).toEqual([]);
       });
 
       it('Teilen lässt das Sheet offen und in der Einladungsansicht', async () => {
@@ -1374,7 +1632,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         answer(0, allein());
         await settle();
         fixture.detectChanges();
-        await reply(last('create'), ok(invitation()), fixture);
+        await reply(last('get'), ok(invitation()), fixture);
 
         await component.shareInvitation();
 
@@ -1388,7 +1646,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         answer(0, allein());
         await settle();
         fixture.detectChanges();
-        await reply(last('create'), ok(invitation()), fixture);
+        await reply(last('get'), ok(invitation()), fixture);
 
         const revoking = component.revokeInvitation();
         await settle();
@@ -1415,7 +1673,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         answer(0, allein());
         await settle();
         fixture.detectChanges();
-        await reply(last('create'), ok(invitation()), fixture);
+        await reply(last('get'), ok(invitation()), fixture);
 
         groupMembers.set(wgMembers({ ownerId: ben.id, ownerName: 'Ben', members: [{ id: anna.id, userName: 'Anna' }] }));
         fixture.detectChanges();
@@ -1423,7 +1681,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(modalCtrl.dismiss).toHaveBeenCalledOnceWith(undefined, MEMBERS_SHEET_INVITE_DONE_ROLE, MODAL_ID);
       });
 
-      it('Ladefehler der Mitglieder: „Erneut versuchen“ in der Einladungsansicht statt Dauer-Spinner; danach der Code', async () => {
+      it('Ladefehler der Mitglieder: „Erneut versuchen“ in der Einladungsansicht statt Dauer-Spinner; danach der Status', async () => {
         const { fixture, el } = inviteEntry();
         fail(0);
         await settle();
@@ -1439,7 +1697,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
         await settle();
         fixture.detectChanges();
         expect(el.querySelector('.members-load-error')).toBeNull();
-        expect(calls('create').length).toBe(1);
+        expect(calls('get').length).toBe(1);
+        expect(calls('create')).toEqual([]);
       });
 
       it('Einstieg manage bleibt unverändert: Admin-Liste lädt nur den Status, kein POST', async () => {
@@ -1468,12 +1727,11 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
       it('(b) älteres GET (204) nach erfolgreicher Erstellung überschreibt die neue Einladung nicht', async () => {
         const { fixture, component, el } = await inviteView(null);
-        component.loadInvitation(); // Neuladen läuft, während „Einladung erstellen“ getippt wird
+        component.loadInvitation(); // Neuladen läuft, während „Code erstellen“ getippt wird
         const olderGet = last('get');
 
-        const creating = component.createInvitation();
+        component.submitCostShare();
         await reply(last('create'), ok(invitation()), fixture);
-        await creating;
         await reply(olderGet, ok(null), fixture);
 
         expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
@@ -1503,9 +1761,9 @@ describe('MembersSheetComponent (DIV-80)', () => {
         const olderGet = last('get');
         expect(component.invitationState()).toBe('loading');
 
-        const creating = component.createInvitation();
+        // ohne UI-Weg (im Code-Schritt gibt es kein „Code erstellen“), prüft die Fehlerbehandlung jeder Mutation
+        component.submitCostShare();
         await reply(last('create'), failed, fixture);
-        await creating;
         await reply(olderGet, ok(invitation()), fixture);
 
         expect(component.invitationState()).toBe('error');
@@ -1524,7 +1782,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       /** Microtasks abarbeiten; `settle()` nutzt setTimeout und hängt mit installierter Uhr. */
       const flushMicrotasks = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
-      it('Restgültigkeit tickt; nach dem Ablauf „Neue Einladung erstellen“ statt Code (ersetzt per POST)', async () => {
+      it('Restgültigkeit tickt; nach dem Ablauf die Auswahl statt des Codes, „Code erstellen“ ersetzt per POST', async () => {
         // 61 min: „2 Stunden“ (aufgerundet), nach einem Tick genau 1 h, nach weiteren 60 min abgelaufen
         const expiresAt = new Date(REFERENCE_NOON.getTime() + 61 * INVITATION_TICK_MS).toISOString();
         const { fixture, component, el } = create();
@@ -1545,9 +1803,12 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
         jasmine.clock().tick(60 * INVITATION_TICK_MS);
         fixture.detectChanges();
+        fixture.detectChanges(); // der Effect wechselt in die Auswahl
         expect(el.querySelector('.invite-code')).toBeNull();
+        expect(component.inviteStep()).toBe('settings');
         expect(text(el, '.invite-expired')).toBe('groups.invitation.expired');
         expect(el.querySelector('.btn-revoke-invitation')).toBeNull();
+        expect(calls('create')).withContext('Ablauf allein sendet nichts').toEqual([]);
 
         (el.querySelector('.btn-create-invitation') as HTMLElement).click();
         expect(calls('create').length).toBe(1);
@@ -1577,7 +1838,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
       it('Einladung Sekunden nach dem Öffnen erstellt: „Noch 7 Tage“, nicht aufgerundet 8', async () => {
         const { fixture, component } = await inviteAtClock(null);
         jasmine.clock().tick(10_000);
-        component.createInvitation();
+        component.submitCostShare();
         jasmine.clock().tick(500); // Server erzeugt die Einladung nach dem Tipp
         const createdAt = Date.now();
         last('create').resolve(ok(invitation({
@@ -1873,6 +2134,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
           sheet.component.openInvite();
           answerGet(inv);
           await settle();
+          sheet.fixture.detectChanges(); // ohne Code: der Effect wechselt in die Auswahl (DIV-135)
           return sheet;
         }
 
@@ -1889,8 +2151,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
             const { fixture, el } = await invite(active);
             await at200(el, fixture);
 
-            withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity',
-              '.btn-share-invitation', '.invite-hint', '.btn-revoke-invitation']);
+            withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity', '.invite-setting',
+              '.btn-share-invitation', '.btn-change-cost-share', '.invite-hint', '.btn-revoke-invitation']);
             const code = el.querySelector('.invite-code') as HTMLElement;
             expect(code.textContent!.trim()).toBe('K7MX-9P4R');
             expect(code.scrollWidth).toBeLessThanOrEqual(code.clientWidth);
@@ -1916,11 +2178,27 @@ describe('MembersSheetComponent (DIV-80)', () => {
             expect(sheet.el.querySelector('.invitation-status-error')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
           });
 
-          it(`keine aktive Einladung (${lang}): Einleitung, „Einladung erstellen“ und Hinweis ohne Überlauf`, async () => {
+          it(`keine aktive Einladung (${lang}): Auswahl mit Hinweisen und „Code erstellen“ ohne Überlauf`, async () => {
             useLanguage(lang);
-            const { fixture, el } = await invite(null);
+            const { fixture, component, el } = await invite(null);
+            component.costShareForm.controls.mode.setValue('GROUP_START');
             await at200(el, fixture);
-            withinWidth(el, ['.invite-intro', '.btn-create-invitation', '.invite-hint']);
+            withinWidth(el, ['.option-join-date', '.option-group-start', '.option-custom', '.cost-share-date-item',
+              '.cost-share-hints', '.btn-create-invitation']);
+          });
+
+          it(`Konflikt (${lang}): Meldung und beide Buttons ohne Überlauf, Ersetzen-Text vollständig`, async () => {
+            useLanguage(lang);
+            const { fixture, component, el } = await invite(null);
+            component.submitCostShare();
+            invitationCalls.filter(c => c.kind === 'create').pop()!
+              .resolve({ status: 'conflict', active: { known: true, costShareStart: null } });
+            await settle();
+            await at200(el, fixture);
+            withinWidth(el, ['.invite-conflict', '.btn-replace-invitation', '.btn-keep-invitation']);
+            const replace = el.querySelector('.btn-replace-invitation') as HTMLElement;
+            expect(replace.textContent!.trim()).toBe({ de, en, es }[lang].groups.invitation.cost_share.btn_replace);
+            expect(replace.scrollWidth).toBeLessThanOrEqual(replace.clientWidth + 0.5);
           });
         }
 

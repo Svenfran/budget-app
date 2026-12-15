@@ -1,0 +1,63 @@
+// Beteiligungsbeginn (DIV-135): Abstände und Datumszeile wie group-start-date-field (DIV-133).
+.cost-share-label {
+  margin: 4px 0 6px 12px;
+  font-size: 0.75em;
+  color: var(--ion-color-medium);
+}
+
+.cost-share-modes {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.cost-share-option {
+  --padding-start: 12px;
+  --min-height: 44px;
+
+  ion-radio::part(label) {
+    white-space: normal;
+  }
+}
+
+.cost-share-date-item {
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --inner-padding-end: 8px;
+  margin-bottom: 8px;
+
+  > ion-icon[slot='start'] {
+    margin-inline-end: 12px;
+    color: var(--ion-color-medium);
+  }
+
+  ion-label {
+    margin: 10px 0;
+  }
+}
+
+.date-caption {
+  display: block;
+  font-size: 0.75em;
+  color: var(--ion-color-medium);
+}
+
+.date-value {
+  display: block;
+}
+
+.field-error {
+  margin: -4px 0 8px 12px;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+}
+
+.cost-share-hints {
+  margin: 0 0 8px 0;
+  padding-inline-start: 28px;
+  font-size: 0.9em;
+  color: var(--ion-color-medium);
+
+  li + li {
+    margin-top: 4px;
+  }
+}

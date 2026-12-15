@@ -10,6 +10,7 @@ import { GroupoverviewPage } from './groupoverview.page';
 import { TranslateModule } from '@ngx-translate/core';
 import { GroupFormSheetModule } from './group-form-sheet/group-form-sheet.module';
 import { MembersSheetComponent } from './members-sheet/members-sheet.component';
+import { InvitationCostShareFieldComponent } from './members-sheet/invitation-cost-share-field/invitation-cost-share-field.component';
 
 @NgModule({
   imports: [
@@ -19,7 +20,8 @@ import { MembersSheetComponent } from './members-sheet/members-sheet.component';
     IonicModule,
     GroupoverviewPageRoutingModule,
     TranslateModule,
-    GroupFormSheetModule
+    GroupFormSheetModule,
+    InvitationCostShareFieldComponent
   ],
   declarations: [GroupoverviewPage, MembersSheetComponent]
 })

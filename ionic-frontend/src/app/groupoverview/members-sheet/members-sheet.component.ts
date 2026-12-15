@@ -5,7 +5,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { AuthService } from 'src/app/auth/auth.service';
 import { UserDto } from 'src/app/model/user-dto';
 import { GroupMember } from 'src/app/groupmembers/model/groupmembers-dto';
-import { formatDisplayDate, isValidIsoDay } from 'src/app/domains/cartlist/iso-day';
+import { formatDisplayDate, groupMinDay, isValidIsoDay } from 'src/app/domains/cartlist/iso-day';
 import { GroupService } from 'src/app/service/group.service';
 import { memberActions, MemberActions } from '../group-permissions';
 import { GROUP_GONE_ROLE } from '../group-sheet-roles';
@@ -16,7 +16,10 @@ import { labelText, MemberLabel, memberLabels } from 'src/app/service/member-lab
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService } from 'src/app/service/group-invitation.service';
 import { ShareService } from 'src/app/service/share.service';
-import { GroupInvitationDto } from '../model/group-invitation-dto';
+import { ActiveCostShare, GroupInvitationDto } from '../model/group-invitation-dto';
+import {
+  costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, toCreateInvitationRequest,
+} from './invitation-cost-share';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
 export type MembersSheetView = 'list' | 'invite';
@@ -28,6 +31,13 @@ export type MembersSheetEntry = 'manage' | 'invite';
 export type MembersLoadState = 'loading' | 'loaded' | 'error';
 /** Einladungsstatus (DIV-126): `idle` = nicht geladen (kein Admin), `loaded` = bestätigter Stand (auch „keine“). */
 export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
+/**
+ * Unterschritt der Einladungsansicht (DIV-135, D1): `code` = Code anzeigen bzw. Status laden, `settings` = Auswahl des
+ * Beteiligungsbeginns mit „Code erstellen“, `conflict` = aktiver Code mit anderer Einstellung (409), ausdrücklich ersetzen.
+ */
+export type InviteStep = 'code' | 'settings' | 'conflict';
+/** Übersetzungsschlüssel mit Parametern für die Anzeige. */
+export interface I18nText { key: string; params?: Record<string, string> }
 
 /** Intervall, in dem die Restgültigkeit der Einladung neu berechnet wird, solange das Sheet offen ist. */
 export const INVITATION_TICK_MS = 60_000;
@@ -54,13 +64,15 @@ export const MEMBERS_SHEET_INVITE_DONE_ROLE = 'invite-done';
  * - Verschwindet die Gruppe (gelöscht, Nutzer entfernt), schließt das Sheet mit GROUP_GONE_ROLE; spätere Ergebnisse
  *   bewirken nichts mehr (Codex F-002).
  * - Einladungen (DIV-126, nur Admin): „Personen einladen“ ist die zweite Ansicht (`'invite'`); die Liste zeigt die aktive
- *   Einladung. Seit DIV-127 (Zusatzphase 6) zeigt die Ansicht direkt den Code (ohne gültige Einladung wird sie beim
- *   Öffnen erstellt); nach dem Deaktivieren geht es zurück zur Liste. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
+ *   Einladung. Seit DIV-135 (D1) erstellt das Öffnen keinen Code mehr: Mit bestätigtem gültigem Code zeigt die Ansicht ihn
+ *   samt Einstellung (Status wird frisch geladen), ohne gültigen Code die Auswahl des Beteiligungsbeginns
+ *   (`inviteStep`), bei unbekanntem Status erst nach dem Laden eins von beiden. Ein 409 führt in den Konfliktschritt; erst
+ *   „Neuen Code … erstellen“ sendet `replaceExisting`. Nach dem Deaktivieren geht es zurück zur Liste. Der Einladungsstatus lebt nur in diesem Sheet (nicht live synchronisiert). `invitationGeneration` ist die
  *   einzige Quelle für „Antwort noch gültig?“: erhöht beim Start jedes Ladens, jeder Mutation, bei Admin-Verlust und
  *   beim Schließen – ältere Antworten überschreiben so nie einen neueren Stand. Toasts zu Aktionsfehlern zeigt das Sheet,
  *   und nur für noch gültige Ergebnisse.
  * - Einstieg `invite` (Empty States der Tabs): Das Sheet startet in der Einladungsansicht und zeigt den Code, sobald die
- *   geladene Liste den Nutzer als Admin bestätigt (erst dann Abruf bzw. Erstellen – der Empty State selbst sendet nichts).
+ *   geladene Liste den Nutzer als Admin bestätigt (erst dann der Abruf – der Empty State selbst sendet nichts).
  *   Statt zur Liste zurückzukehren (Deaktivieren, Admin-Verlust) schließt es mit MEMBERS_SHEET_INVITE_DONE_ROLE; ein
  *   Ladefehler der Mitglieder zeigt „Erneut versuchen“ in der Ansicht.
  */
@@ -133,6 +145,37 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     const invitation = this.invitation();
     return invitation ? invitationValidity(invitation.expiresAt, this.now()) : null;
   });
+  /** Unterschritt der Einladungsansicht (DIV-135). */
+  readonly inviteStep = signal<InviteStep>('code');
+  /** Gruppenbeginn als ISO-Tag (Fallback Erstellungstag): Untergrenze der Auswahl und Vergleich „ab Gruppenbeginn“. */
+  readonly groupStartDay = computed(() => {
+    const group = this.groupService.groupOverviewList().find(entry => entry.id === this.groupId);
+    return group ? groupMinDay(group) : null;
+  });
+  /** Auswahl des Beteiligungsbeginns; geprüft gegen Gruppenbeginn und UTC-Tag. */
+  readonly costShareForm = costShareForm(undefined, costShareValidator(() => this.groupStartDay()));
+  /** „Code erstellen“ versucht: Feldfehler auch ohne Eingabe. */
+  readonly costShareSubmitted = signal(false);
+  /** Einstellung des aktiven Codes aus dem letzten 409 (Konfliktschritt). */
+  readonly conflictActive = signal<ActiveCostShare | null>(null);
+  /** Backend hat den festen Beginn nicht übernommen (R2 Kap. 17.2): Hinweis beim Code, bis zur nächsten Aktion. */
+  readonly rollbackNotice = signal(false);
+  /** Einstellung des angezeigten Codes. */
+  readonly activeSetting = computed(() => {
+    const active = this.activeInvitation();
+    return active ? this.settingText(active.costShareStart) : null;
+  });
+  /** Meldung im Konfliktschritt: mit Einstellung nur bei gültigen Details, sonst ohne (nie „ab Beitritt“, F-003). */
+  readonly conflictMessage = computed((): I18nText | null => {
+    const active = this.conflictActive();
+    if (!active) return null;
+    if (!active.known) return { key: 'groups.invitation.cost_share.conflict_message_unknown' };
+    const setting = this.settingText(active.costShareStart);
+    return {
+      key: 'groups.invitation.cost_share.conflict_message',
+      params: { setting: this.translate.instant(setting.key, setting.params) },
+    };
+  });
   private invitationGeneration = 0;
   /** Laden für diese Admin-Phase gestartet (Admin-Start-Effect lädt einmal; Admin-Verlust setzt zurück). */
   private invitationStarted = false;
@@ -192,6 +235,17 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
         } else if (!admin && this.invitationStarted) {
           this.onAdminLost();
         }
+      });
+    });
+    // DIV-135 (D1): Zeigt die Ansicht den Code-Schritt, aber der bestätigte Stand hat keinen gültigen Code (Abruf ohne
+    // Code, Ablauf während das Sheet offen ist), geht es zur Auswahl – vorbelegt mit der Einstellung des letzten Codes.
+    effect(() => {
+      const inInvite = this.view() === 'invite';
+      const loaded = this.invitationState() === 'loaded';
+      const active = !!this.activeInvitation();
+      const step = this.inviteStep();
+      untracked(() => {
+        if (!this.closed && inInvite && loaded && !active && step === 'code') this.enterSettings();
       });
     });
   }
@@ -328,35 +382,102 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.modalCtrl.dismiss(undefined, 'close', this.modalId);
   }
 
-  /**
-   * „Personen einladen“ bzw. Statuszeile: Einladungsansicht im selben Sheet (DIV-126) und direkt der Code (DIV-127,
-   * Zusatzphase 6): Ist eine gültige Einladung bestätigt, wird ihr Status frisch geladen; sonst wird sie gleich erstellt.
-   */
+  /** „Personen einladen“ bzw. Statuszeile: Einladungsansicht im selben Sheet (DIV-126), Einstieg nach D1 (DIV-135). */
   openInvite() {
     if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
     this.view.set('invite');
     this.showInvitationCode();
   }
 
-  /** „Erneut versuchen“ in der Einladungsansicht: wie beim Öffnen laden bzw. erstellen. */
+  /** „Erneut versuchen“ in der Einladungsansicht: wie beim Öffnen. */
   retryInvite() {
     if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
     this.showInvitationCode();
   }
 
   /**
-   * Zeigt den Code ohne Zwischenschritt „Einladung erstellen“: Mit bestätigter gültiger Einladung nur Status neu laden
-   * (sie bleibt dabei sichtbar). Sonst (keine, abgelaufen, Status unbekannt/fehlerhaft) per POST erstellen – der POST ist
-   * idempotent (liefert eine noch aktive Einladung unverändert, ersetzt eine abgelaufene). Bis zur Antwort Spinner statt
-   * des Zustands „keine aktive Einladung“; ein Fehler zeigt „Erneut versuchen“.
+   * Einstieg in die Einladungsansicht (DIV-135, D1), nie mit POST: bestätigter gültiger Code → Code zeigen und Status
+   * frisch laden (er bleibt dabei sichtbar); bestätigt keiner oder abgelaufen → Auswahl ohne Request; Status unbekannt
+   * oder fehlerhaft → laden, danach Code bzw. (über den Effect) Auswahl. Ein Ladefehler zeigt „Erneut versuchen“.
    */
   private showInvitationCode() {
-    if (this.activeInvitation()) {
-      this.loadInvitation();
+    this.rollbackNotice.set(false);
+    this.conflictActive.set(null);
+    if (this.invitationState() === 'loaded' && !this.activeInvitation()) {
+      this.enterSettings();
       return;
     }
-    this.invitationState.set('loading');
+    this.inviteStep.set('code');
+    this.loadInvitation();
+  }
+
+  /**
+   * „Andere Beteiligung wählen“ bzw. Einstieg ohne gültigen Code: Auswahl, vorbelegt mit der Einstellung des letzten
+   * bekannten Codes (sonst „Ab Beitritt“). Sendet nichts.
+   */
+  openSettings() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    this.enterSettings();
+  }
+
+  /** Auswahl ohne Sperrprüfung (auch aus dem Effect, während eine gerade beendete Aktion noch `saving` hält). */
+  private enterSettings() {
+    this.costShareForm.reset(initialCostShareValue(this.invitation(), this.groupStartDay()));
+    this.costShareSubmitted.set(false);
+    this.conflictActive.set(null);
+    this.rollbackNotice.set(false);
+    this.inviteStep.set('settings');
+  }
+
+  /** „Abbrechen“ in der Auswahl (nur mit gültigem Code): zurück zum Code, ohne Request. */
+  cancelSettings() {
+    if (this.closed || this.invitationBusy() || !this.activeInvitation()) return;
+    this.inviteStep.set('code');
+  }
+
+  /** „Code erstellen“ in der Auswahl: Formular revalidieren, dann POST mit Body ohne `replaceExisting`. */
+  submitCostShare() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    this.costShareSubmitted.set(true);
+    // Die Uhr allein löst keine Prüfung aus (Obergrenze UTC-Tag): vor dem Senden neu prüfen
+    this.costShareForm.updateValueAndValidity();
+    if (this.costShareForm.invalid) return;
+    this.createInvitation(false);
+  }
+
+  /** „Neuen Code mit dieser Einstellung erstellen (alter Code wird ungültig)“: erst hier `replaceExisting: true`. */
+  replaceInvitation() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin() || this.inviteStep() !== 'conflict') return;
+    this.costShareForm.updateValueAndValidity();
+    if (this.costShareForm.invalid) {
+      // Datum inzwischen außerhalb des Bereichs (Tageswechsel): zurück zur Auswahl mit Feldfehler
+      this.costShareSubmitted.set(true);
+      this.inviteStep.set('settings');
+      return;
+    }
     this.createInvitation(true);
+  }
+
+  /** „Aktuellen Code behalten“: Status laden und den aktiven Code zeigen; ein Fehler bleibt im Konfliktschritt (Toast). */
+  async keepCurrentInvitation() {
+    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+    const generation = ++this.invitationGeneration;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => this.invitationCurrent(generation, sameSession);
+    this.saving.set(true);
+    try {
+      const result = await this.invitationService.getActiveInvitation(this.groupId, { isCurrent });
+      if (result.status === 'stale' || !isCurrent()) return;
+      if (result.status === 'ok') {
+        this.conflictActive.set(null);
+        this.inviteStep.set('code');
+        this.applyInvitation(result.invitation);
+      } else {
+        this.showToast('groups.invitation.load_error');
+      }
+    } finally {
+      this.saving.set(false);
+    }
   }
 
   /**
@@ -380,23 +501,38 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * „Einladung erstellen“ / „Neue Einladung erstellen“ (ersetzt eine abgelaufene serverseitig). `onOpen`: Erstellen beim
-   * Öffnen der Ansicht – ein Fehler zeigt dort „Erneut versuchen“ in der Ansicht, ohne zusätzlichen Toast.
+   * POST mit der Auswahl als Body (DIV-135; ersetzt eine abgelaufene Einladung serverseitig). Ergebnisse: `ok` → Code mit
+   * Echo-Prüfung (fester Beginn angefordert, aber nicht übernommen → Hinweis, kein zweiter Request, R2 Kap. 17.2);
+   * `conflict` → Konfliktschritt ohne weiteren Request; `invalid_start` → Toast, Auswahl bleibt; sonst Toast.
    */
-  async createInvitation(onOpen = false) {
-    if (this.closed || this.invitationBusy() || !this.isAdmin()) return;
+  private async createInvitation(replaceExisting: boolean) {
     const generation = ++this.invitationGeneration;
     const sameSession = this.groupService.sessionGuard();
     const isCurrent = () => this.invitationCurrent(generation, sameSession);
+    const request = toCreateInvitationRequest(this.costShareForm.getRawValue(), replaceExisting);
+    this.rollbackNotice.set(false);
     this.saving.set(true);
     try {
-      const result = await this.invitationService.createInvitation(this.groupId, undefined, { isCurrent });
+      const result = await this.invitationService.createInvitation(this.groupId, request, { isCurrent });
       if (result.status === 'stale' || !isCurrent()) return;
-      if (result.status === 'ok') {
-        this.applyInvitation(result.invitation);
-      } else {
-        this.settleAfterFailedMutation();
-        if (!onOpen) this.showToast('groups.invitation.create_error');
+      switch (result.status) {
+        case 'ok':
+          this.conflictActive.set(null);
+          this.inviteStep.set('code');
+          this.applyInvitation(result.invitation);
+          this.rollbackNotice.set(costShareEchoMissing(request, result.invitation));
+          break;
+        case 'conflict':
+          this.conflictActive.set(result.active);
+          this.inviteStep.set('conflict');
+          break;
+        case 'invalid_start':
+          this.inviteStep.set('settings');
+          this.showToast('groups.invitation.cost_share.start_invalid_error');
+          break;
+        default:
+          this.settleAfterFailedMutation();
+          this.showToast('groups.invitation.create_error');
       }
     } finally {
       this.saving.set(false);
@@ -494,6 +630,7 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
    * aufgerundet als „Noch 8 Tage gültig“.
    */
   private applyInvitation(invitation: GroupInvitationDto | null) {
+    this.rollbackNotice.set(false);
     this.now.set(new Date());
     this.invitation.set(invitation);
     this.invitationState.set('loaded');
@@ -518,8 +655,23 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.invitationStarted = false;
     this.invitation.set(null);
     this.invitationState.set('idle');
+    this.inviteStep.set('code');
+    this.conflictActive.set(null);
+    this.rollbackNotice.set(false);
     if (this.view() === 'invite') this.view.set('list');
     if (this.revokePending()) this.dismissOpenAlert();
+  }
+
+  /** Anzeige einer Code-Einstellung (`costShareSetting`): ab Beitritt, ab Gruppenbeginn (Datum) oder ab Datum. */
+  private settingText(costShareStart: string | null | undefined): I18nText {
+    const setting = costShareSetting(costShareStart, this.groupStartDay());
+    switch (setting.kind) {
+      case 'join_date': return { key: 'groups.invitation.cost_share.setting_join_date' };
+      case 'group_start':
+        return { key: 'groups.invitation.cost_share.setting_group_start', params: { date: formatDisplayDate(setting.day) } };
+      case 'custom':
+        return { key: 'groups.invitation.cost_share.setting_custom', params: { date: formatDisplayDate(setting.day) } };
+    }
   }
 
   private showToast(key: string) {

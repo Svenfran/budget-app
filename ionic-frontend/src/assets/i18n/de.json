@@ -622,10 +622,7 @@
         "invitation": {
             "title": "Personen einladen",
             "intro_active": "Teile diesen Einladungscode mit Personen, die deiner Gruppe beitreten sollen.",
-            "intro_none": "Es gibt keine aktive Einladung. Erstelle einen Code, mit dem Personen deiner Gruppe beitreten können.",
             "code_label": "Einladungscode",
-            "btn_create": "Einladung erstellen",
-            "btn_create_new": "Neue Einladung erstellen",
             "create_error": "Die Einladung konnte nicht erstellt werden.",
             "expired": "Diese Einladung ist abgelaufen.",
             "hint": "Jede Person mit gültigem Code kann der Gruppe beitreten.",
@@ -647,6 +644,32 @@
                 "one_hour": "Noch 1 Stunde gültig",
                 "less_than_hour": "Läuft in weniger als einer Stunde ab",
                 "expired": "Abgelaufen"
+            },
+            "cost_share": {
+                "label": "Kostenbeteiligung neuer Mitglieder",
+                "join_date": "Ab Beitritt",
+                "group_start": "Ab Gruppenbeginn ({{date}})",
+                "custom": "Ab Datum",
+                "date_label": "Beteiligt ab",
+                "date_placeholder": "Datum wählen",
+                "date_required": "Bitte wähle ein Datum.",
+                "date_out_of_range": "Das Datum muss zwischen Gruppenbeginn und heute liegen.",
+                "hint_redistribute": "Bestehende Ausgaben ab diesem Tag werden neu aufgeteilt, Salden können sich ändern.",
+                "hint_settled": "Bereits ausgeglichene Salden können wieder offen sein.",
+                "hint_anyone": "Jede Person mit diesem Code kann beitreten.",
+                "hint_removal": "Ein späteres Entfernen macht die Beteiligung nicht rückgängig.",
+                "setting_join_date": "Kostenbeteiligung ab Beitritt",
+                "setting_group_start": "Kostenbeteiligung ab Gruppenbeginn ({{date}})",
+                "setting_custom": "Kostenbeteiligung ab {{date}}",
+                "btn_create": "Code erstellen",
+                "btn_change": "Andere Beteiligung wählen",
+                "btn_cancel_change": "Abbrechen",
+                "conflict_message": "Es gibt bereits einen aktiven Code mit einer anderen Einstellung ({{setting}}).",
+                "conflict_message_unknown": "Es gibt bereits einen aktiven Code mit einer anderen Einstellung.",
+                "btn_replace": "Neuen Code mit dieser Einstellung erstellen (alter Code wird ungültig)",
+                "btn_keep": "Aktuellen Code behalten",
+                "start_invalid_error": "Das gewählte Datum ist nicht zulässig. Bitte wähle ein anderes.",
+                "rollback_notice": "Der Code wurde erstellt, das gewählte Beteiligungsdatum konnte jedoch nicht gespeichert werden; er gilt ab Beitritt."
             }
         },
         "join": {

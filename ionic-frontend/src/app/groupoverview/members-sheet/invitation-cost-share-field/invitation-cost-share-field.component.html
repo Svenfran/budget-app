@@ -1,0 +1,63 @@
+<!-- Beteiligungsbeginn der Einladung (DIV-135): drei Optionen als Radioliste, Datumszeile, Hinweise bei festem Datum -->
+<div class="cost-share-field">
+  <p class="cost-share-label" id="cost-share-label">{{ 'groups.invitation.cost_share.label' | translate }}</p>
+  <ion-radio-group class="cost-share-modes" [value]="mode" (ionChange)="changeMode($event.detail.value)"
+                   aria-labelledby="cost-share-label">
+    <ion-item lines="none" class="cost-share-option option-join-date" [disabled]="disabled">
+      <ion-radio value="JOIN_DATE" justify="start" labelPlacement="end">
+        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.join_date' | translate }}</span>
+      </ion-radio>
+    </ion-item>
+    <ion-item lines="none" class="cost-share-option option-group-start" [disabled]="disabled">
+      <ion-radio value="GROUP_START" justify="start" labelPlacement="end">
+        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.group_start' | translate: { date: groupStartText } }}</span>
+      </ion-radio>
+    </ion-item>
+    <ion-item lines="none" class="cost-share-option option-custom" [disabled]="disabled">
+      <ion-radio value="CUSTOM" justify="start" labelPlacement="end">
+        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.custom' | translate }}</span>
+      </ion-radio>
+    </ion-item>
+  </ion-radio-group>
+
+  <!-- Datumszeile immer sichtbar (außer bei „Ab Datum“ gesperrt): Die Höhe des Sheets bleibt beim Umschalten stabil (DIV-133) -->
+  <ion-item lines="none" class="cost-share-date-item" [button]="true" [detail]="false"
+            [disabled]="disabled || mode !== 'CUSTOM'" (click)="openDatePicker()">
+    <ion-icon name="calendar-outline" slot="start" aria-hidden="true"></ion-icon>
+    <ion-label class="ion-text-wrap">
+      <span class="date-caption">{{ 'groups.invitation.cost_share.date_label' | translate }}</span>
+      <span class="date-value">{{ dateValueText() | translate }}</span>
+    </ion-label>
+  </ion-item>
+  <p class="field-error error-cost-share-date" *ngIf="errorKey() as key" role="alert">{{ key | translate }}</p>
+
+  <!-- Hinweise nur bei festem Beginn, ohne Zahlen (E18) -->
+  <ul class="cost-share-hints" *ngIf="fixed">
+    <li class="hint-redistribute">{{ 'groups.invitation.cost_share.hint_redistribute' | translate }}</li>
+    <li class="hint-settled">{{ 'groups.invitation.cost_share.hint_settled' | translate }}</li>
+    <li class="hint-anyone">{{ 'groups.invitation.cost_share.hint_anyone' | translate }}</li>
+    <li class="hint-removal">{{ 'groups.invitation.cost_share.hint_removal' | translate }}</li>
+  </ul>
+
+  <!-- Inline-Picker; Inhalt bei jedem Öffnen neu erzeugt. Grenzen: Gruppenbeginn bis UTC-Tag. -->
+  <ion-modal class="cost-share-date-picker date-picker-modal" [isOpen]="openPicker()" (didDismiss)="closeDatePicker()">
+    <ng-template>
+      <ion-content>
+        <ion-datetime #datetime
+                      [locale]="currentLang()"
+                      size="cover"
+                      presentation="date"
+                      [firstDayOfWeek]="1"
+                      [preferWheel]="false"
+                      [value]="pickerValue()"
+                      [min]="groupStartDay"
+                      [max]="maxDay()">
+          <ion-buttons slot="buttons">
+            <ion-button color="primary" class="btn-picker-cancel" (click)="closeDatePicker()">{{ 'global.date_picker.btn_cancel' | translate }}</ion-button>
+            <ion-button color="primary" class="btn-picker-ok" (click)="pickDate(datetime)">{{ 'global.date_picker.btn_ok' | translate }}</ion-button>
+          </ion-buttons>
+        </ion-datetime>
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+</div>

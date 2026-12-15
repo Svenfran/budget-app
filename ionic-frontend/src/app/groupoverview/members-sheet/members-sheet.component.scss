@@ -107,8 +107,15 @@
 
 // Einladungsansicht (DIV-126)
 .invite-intro,
-.invite-expired {
+.invite-expired,
+.invite-conflict,
+.invite-rollback-notice {
   margin: 0 0 12px;
+}
+
+// DIV-135: Backend hat den festen Beginn nicht übernommen
+.invite-rollback-notice {
+  color: var(--ion-color-warning);
 }
 
 .invite-expired {
@@ -170,15 +177,20 @@
   }
 }
 
-.btn-create-invitation,
-.btn-revoke-invitation,
-.btn-share-invitation,
-.btn-retry-invite {
+// Buttons der Einladungsansicht: lange Übersetzungen umbrechen
+.invite-body ion-button {
   white-space: normal;
 }
 
+// Ersetzen-Button: langer Text darf umbrechen
+.btn-replace-invitation {
+  height: auto;
+  min-height: 44px;
+}
+
 .btn-create-invitation ion-spinner,
-.btn-revoke-invitation ion-spinner {
+.btn-revoke-invitation ion-spinner,
+.btn-replace-invitation ion-spinner {
   width: 1.2em;
   height: 1.2em;
   margin-inline-end: 8px;
