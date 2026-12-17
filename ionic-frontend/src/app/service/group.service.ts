@@ -17,7 +17,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
 import {
   applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, membershipStartsChanged,
-  shouldRefetchAfterMemberAdded, startDateField,
+  shouldRefetchAfterMembershipEvent, startDateField,
 } from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
@@ -654,7 +654,17 @@ export class GroupService {
       this.getGroupsForOverview({ silent: true });
       return;
     }
-    if (shouldRefetchAfterMemberAdded(data, user, this.activeGroupId())) this.triggerUpdate();
+    if (shouldRefetchAfterMembershipEvent(data, user, this.activeGroupId())) this.triggerUpdate();
+  }
+
+  /**
+   * Nach dem `remove-group-member`-Event (DIV-135, Phase 6b): Wurde jemand anderes aus der aktiven Gruppe entfernt, einmal
+   * `triggerUpdate()`, damit Übersicht und Ausgaben (still, Phase 6a) den neuen Stand laden. Die Mitgliederliste hat der
+   * Handler schon übernommen, ein späterer Resync sieht dort keinen Unterschied mehr. Eigene Entfernung und andere
+   * Gruppen lösen nichts aus.
+   */
+  refreshAfterMemberRemoved(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
+    if (shouldRefetchAfterMembershipEvent(data, user, this.activeGroupId())) this.triggerUpdate();
   }
 
   /**

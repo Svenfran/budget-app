@@ -1114,6 +1114,39 @@ describe('GroupService', () => {
     });
   });
 
+  // DIV-135, Phase 6b: fremdes Entfernen in der aktiven Gruppe → genau ein Refetch über memberUpdated
+  describe('refreshAfterMemberRemoved', () => {
+    const wg = aGroup({ id: 7, name: 'WG' });
+    beforeEach(() => service.activeGroup.set(wg));
+
+    it('anderes Mitglied aus der aktiven Gruppe entfernt: memberUpdated genau +1, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: wg.id, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before + 1);
+      http.expectNone(() => true);
+    });
+
+    it('Entfernen in einer anderen Gruppe: kein Trigger, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: 8, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectNone(() => true);
+    });
+
+    it('eigene Entfernung aus der aktiven Gruppe: kein Trigger, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: wg.id, updatedMember: aUser({ id: me.id }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectNone(() => true);
+    });
+  });
+
   // DIV-135 (T27, AK 8): Resync vergleicht die Mitgliedschaftsbeginne der Liste der aktiven Gruppe
   describe('Resync der Mitgliederliste', () => {
     const wg = aGroup({ id: 1, name: 'WG' });

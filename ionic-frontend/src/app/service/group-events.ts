@@ -71,12 +71,13 @@ export function isOwnMembershipEvent(data: Pick<GroupMembersEvent, 'updatedMembe
 }
 
 /**
- * Soll ein `add-group-member`-Event Übersicht und Ausgaben über `memberUpdated` neu laden (DIV-135, R2 Kap. 15)? Nur für
- * die aktive Gruppe und nicht bei der eigenen Aufnahme (die lädt Seitenleiste und Übersicht still, D8). Ein Beitritt kann
- * rückwirkend sein und damit die Aufteilung bestehender Ausgaben ändern.
+ * Soll ein `add-group-member`- oder `remove-group-member`-Event Übersicht und Ausgaben über `memberUpdated` neu laden
+ * (DIV-135, R2 Kap. 15; Entfernen: Phase 6b)? Nur für die aktive Gruppe und nicht beim eigenen Event (die eigene Aufnahme
+ * lädt Seitenleiste und Übersicht still, D8; die eigene Entfernung bestimmt die aktive Gruppe neu). Ein Beitritt kann
+ * rückwirkend sein, ein Entfernen beendet eine Mitgliedschaft – beides ändert die Aufteilung bzw. Anzeige der Ausgaben.
  */
-export function shouldRefetchAfterMemberAdded(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>,
-                                              user: Pick<User, 'id'> | undefined, activeGroupId: number): boolean {
+export function shouldRefetchAfterMembershipEvent(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>,
+                                                  user: Pick<User, 'id'> | undefined, activeGroupId: number): boolean {
   return !isOwnMembershipEvent(data, user) && data.id === activeGroupId;
 }
 

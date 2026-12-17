@@ -3,7 +3,7 @@ import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import {
   applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChange,
   applyOwnerChangeToOverview, applyGroupUpdate, GroupMembersEvent, isOwnMembershipEvent, membershipStartsChanged,
-  shouldRefetchAfterMemberAdded,
+  shouldRefetchAfterMembershipEvent,
 } from './group-events';
 
 describe('group-events', () => {
@@ -257,26 +257,26 @@ describe('group-events', () => {
     });
   });
 
-  // DIV-135 (T26): fremder Beitritt in der aktiven Gruppe → genau ein Refetch über memberUpdated
-  describe('shouldRefetchAfterMemberAdded', () => {
+  // DIV-135 (T26; 6b: auch Entfernen): fremdes Mitgliedschafts-Event in der aktiven Gruppe → ein Refetch über memberUpdated
+  describe('shouldRefetchAfterMembershipEvent', () => {
     const ACTIVE = 10;
     const event = (id: number, memberId: number) => ({ id, updatedMember: aUser({ id: memberId }) });
 
-    it('aktive Gruppe, jemand anderes ist beigetreten → true', () => {
-      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 31), { id: 50 }, ACTIVE)).toBeTrue();
+    it('aktive Gruppe, jemand anderes ist beigetreten oder wurde entfernt → true', () => {
+      expect(shouldRefetchAfterMembershipEvent(event(ACTIVE, 31), { id: 50 }, ACTIVE)).toBeTrue();
     });
 
     it('andere Gruppe → false', () => {
-      expect(shouldRefetchAfterMemberAdded(event(11, 31), { id: 50 }, ACTIVE)).toBeFalse();
+      expect(shouldRefetchAfterMembershipEvent(event(11, 31), { id: 50 }, ACTIVE)).toBeFalse();
     });
 
-    it('eigene Aufnahme → false (die lädt Seitenleiste und Übersicht still)', () => {
-      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 50), { id: 50 }, ACTIVE)).toBeFalse();
+    it('eigenes Event → false (Aufnahme lädt Seitenleiste und Übersicht still, Entfernung bestimmt die aktive Gruppe neu)', () => {
+      expect(shouldRefetchAfterMembershipEvent(event(ACTIVE, 50), { id: 50 }, ACTIVE)).toBeFalse();
     });
 
     it('ohne angemeldeten Nutzer nur für die aktive Gruppe', () => {
-      expect(shouldRefetchAfterMemberAdded(event(ACTIVE, 50), undefined, ACTIVE)).toBeTrue();
-      expect(shouldRefetchAfterMemberAdded(event(11, 50), undefined, ACTIVE)).toBeFalse();
+      expect(shouldRefetchAfterMembershipEvent(event(ACTIVE, 50), undefined, ACTIVE)).toBeTrue();
+      expect(shouldRefetchAfterMembershipEvent(event(11, 50), undefined, ACTIVE)).toBeFalse();
     });
   });
 
