@@ -54,6 +54,12 @@ describe('join-start (DIV-135)', () => {
     });
 
     // Codex-Implementierungsreview F-002: Server- und Geräte-UTC-Tag weichen ab (z. B. Geräteuhr geht am Tageswechsel nach)
+    it('ab Beitritt mit anderem Server-Tag als dem Tag der Geräteuhr: nicht „heute“, nicht rückwirkend (Review 4 F-001)', () => {
+      const joinOn = (day: string) => preview({ costShareStart: day, confirmationRequired: false, startResult: 'JOIN_DATE' });
+      expect(previewStartInfo(joinOn('2026-12-15'), TODAY)).toEqual({ kind: 'join_date', start: '2026-12-15', retroactive: false, onToday: false });
+      expect(previewStartInfo(joinOn('2026-12-13'), TODAY)).toEqual({ kind: 'join_date', start: '2026-12-13', retroactive: false, onToday: false });
+    });
+
     it('fester Tag oder Konflikt-Alternative nach dem Tag der Geräteuhr: weder rückwirkend noch „heute“', () => {
       expect(previewStartInfo(fixed('2026-12-15'), TODAY)).toEqual({ kind: 'fixed', start: '2026-12-15', retroactive: false, onToday: false });
       expect(previewStartInfo(conflict({ costShareStart: '2026-12-15' }), TODAY)).toEqual(jasmine.objectContaining({
@@ -100,6 +106,7 @@ describe('join-start (DIV-135)', () => {
 
     it('Beginn nach dem Tag der Geräteuhr (F-002): Datum statt „heute“', () => {
       const laterLine = { key: 'groups.join.start_from', params: { date: '15.12.2026' } };
+      expect(line(preview({ costShareStart: '2026-12-15', confirmationRequired: false, startResult: 'JOIN_DATE' }))).toEqual(laterLine);
       expect(line(fixed('2026-12-15'))).toEqual(laterLine);
       expect(line(conflict({ costShareStart: '2026-12-15' }))).toEqual(laterLine);
     });

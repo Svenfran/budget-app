@@ -14,7 +14,7 @@ import { GroupInvitationPreviewDto } from 'src/app/groupoverview/model/group-inv
  */
 export type PreviewStartInfo =
   | { kind: 'none' }
-  | { kind: 'join_date'; start: string; retroactive: false; onToday: true }
+  | { kind: 'join_date'; start: string; retroactive: false; onToday: boolean }
   | { kind: 'fixed'; start: string; retroactive: boolean; onToday: boolean }
   | { kind: 'conflict'; start: string; retroactive: boolean; onToday: boolean; requested: string | null;
       previousEnd: string | null };
@@ -31,7 +31,7 @@ export function previewStartInfo(preview: GroupInvitationPreviewDto, today: stri
   if (preview.alreadyMember || !isValidIsoDay(start)) return { kind: 'none' };
   switch (preview.startResult) {
     case 'JOIN_DATE':
-      return { kind: 'join_date', start, retroactive: false, onToday: true };
+      return { kind: 'join_date', start, retroactive: false, onToday: start === today };
     case 'FIXED_DATE':
       return { kind: 'fixed', start, retroactive: start < today, onToday: start === today };
     case 'CONFLICT_EARLIER_MEMBERSHIP':
@@ -59,7 +59,8 @@ export function confirmedStartFor(preview: GroupInvitationPreviewDto): string | 
 
 /**
  * Zeile „Kostenbeteiligung ab …“ der Vorschau: „ab heute (Datum)“ für ab Beitritt und einen Beginn genau heute (fester
- * Tag, Konflikt-Alternative), sonst das Datum. `null` ohne anzeigbaren Beginn (z. B. bereits Mitglied, D5).
+ * Tag, Konflikt-Alternative; auch ab Beitritt nur, wenn der Server-Tag dem Gerätetag entspricht – Codex-Review 4 F-001),
+ * sonst das Datum. `null` ohne anzeigbaren Beginn (z. B. bereits Mitglied, D5).
  */
 export function startLineLabel(info: PreviewStartInfo, displayDate: (isoDay: string) => string): I18nLabel | null {
   if (info.kind === 'none') return null;
