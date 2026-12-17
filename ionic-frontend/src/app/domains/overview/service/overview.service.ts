@@ -66,7 +66,8 @@ export class OverviewService {
   /**
    * Monatsübersicht eines Jahres. `onComplete(ok)` meldet nur das HTTP-Ergebnis (Erfolg `true`, Fehler `false`), auch für
    * verworfene Antworten (DIV-115). `options.isCurrent`: liefert es `false`, wird die Antwort verworfen und kein Signal
-   * geändert (Gruppen-/Sitzungswechsel, überholte Seitenladung).
+   * geändert (Gruppen-/Sitzungswechsel, überholte Seitenladung). `options.silent`: ein Fehler lässt den bisherigen Stand
+   * stehen (stilles Neuladen nach einer Mitgliederänderung, DIV-135).
    */
   getSpendingsOverview(year: number, group: Group, refresh?: boolean, onComplete?: (ok: boolean) => void,
                        options: LoadOptions = {}): void {
@@ -89,13 +90,13 @@ export class OverviewService {
         },
         error: (err) => {
           console.log('Error fetching spendings:', err);
-          if (isCurrent()) this.spendingsOverview.set(null);
+          if (isCurrent() && !options.silent) this.spendingsOverview.set(null);
           onComplete?.(false);
         }
       })
   };
 
-  /** Jahresübersicht aller Jahre; Vertrag von `onComplete` und `options.isCurrent` wie bei `getSpendingsOverview`. */
+  /** Jahresübersicht aller Jahre; Vertrag von `onComplete` und `options` wie bei `getSpendingsOverview`. */
   getSpendingsOverviewYearly(group: Group, refresh?: boolean, onComplete?: (ok: boolean) => void,
                              options: LoadOptions = {}): void {
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
@@ -118,7 +119,7 @@ export class OverviewService {
         },
         error: (err) => {
           console.log('Error fetching yearly spendings:', err);
-          if (isCurrent()) {
+          if (isCurrent() && !options.silent) {
             this.spendingsOverviewYearly.set(null);
             this.availableYears.set([]);
           }

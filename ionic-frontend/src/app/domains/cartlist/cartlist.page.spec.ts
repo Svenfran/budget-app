@@ -2346,4 +2346,86 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     expect(emptyState()).toBeNull();
     expect(spinner()).not.toBeNull();
   });
+
+  // DIV-135, Phase 6a: Mitgliederänderung (fremder Beitritt live oder nach Resync) lädt still – kein Leeren, kein Spinner
+  describe('stilles Neuladen nach Mitgliederänderung (memberUpdated)', () => {
+    it('Liste bleibt bis zur Antwort stehen, kein Ladezustand; danach die neue Liste', () => {
+      http.expectOne(url(1)).flush([cart(1), cart(2)]);
+      render();
+
+      groupService.triggerUpdate();
+      render();
+      const req = http.expectOne(url(1));
+      expect(ids()).toEqual([1, 2]);
+      expect(page.isLoading).toBeFalse();
+      expect(spinner()).toBeNull();
+      expect(page.viewState).toBe('content');
+
+      req.flush([cart(1), cart(2), cart(3)]);
+      render();
+      expect(ids()).toEqual([1, 2, 3]);
+      expect(page.viewState).toBe('content');
+    });
+
+    it('aktiver Filter bleibt und wird auf die neue Liste angewendet', () => {
+      const ben = aUser({ userName: 'Ben' });
+      const clara = aUser({ userName: 'Clara' });
+      const of = (id: number, user: typeof ben) =>
+        aCart({ id, userDto: user, categoryDto: aCategory({ name: 'Lebensmittel' }) });
+      http.expectOne(url(1)).flush([of(1, ben), of(2, clara)]);
+      render();
+      page.filterCarts({ userId: [ben.id] });
+      render();
+      expect(ids()).toEqual([1]);
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(url(1)).flush([of(1, ben), of(2, clara), of(3, ben)]);
+      render();
+
+      expect(page.filterMode()).toBeTrue();
+      expect(ids()).toEqual([1, 3]);
+      expect(page.initCartList().map(c => c.id)).toEqual([1, 2, 3]);
+    });
+
+    it('Fehler: Liste bleibt stehen, kein Fehlerzustand', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([1]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('andere Auslöser unverändert: categoryUpdate leert und zeigt den Ladezustand', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      (TestBed.inject(CategoryService).categoryUpdate as WritableSignal<number>).update(n => n + 1);
+      render();
+
+      expect(page.cartList()).toEqual([]);
+      expect(spinner()).not.toBeNull();
+      http.expectOne(url(1)).flush([cart(1)]);
+    });
+
+    it('Gruppenwechsel unverändert: leert und zeigt den Ladezustand, auch wenn memberUpdated gleichzeitig steigt', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      groupService.triggerUpdate();
+      render();
+
+      expect(page.cartList()).toEqual([]);
+      expect(spinner()).not.toBeNull();
+      http.expectOne(url(2)).flush([]);
+    });
+  });
 });

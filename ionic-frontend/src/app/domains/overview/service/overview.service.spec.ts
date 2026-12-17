@@ -108,6 +108,19 @@ describe('OverviewService – Laden der Übersicht (DIV-115)', () => {
       expect(done).toHaveBeenCalledOnceWith(false);
     });
 
+    it('Fehler still (DIV-135): Signals unverändert, onComplete(false)', () => {
+      const current = yearly([2025]);
+      service.spendingsOverviewYearly.set(current);
+      service.availableYears.set([2025]);
+      const done = jasmine.createSpy('done');
+      service.getSpendingsOverviewYearly(aGroup({ id: 7 }), false, done, { silent: true });
+      http.expectOne(yearlyUrl).flush('kaputt', serverError);
+
+      expect(service.spendingsOverviewYearly()).toBe(current);
+      expect(service.availableYears()).toEqual([2025]);
+      expect(done).toHaveBeenCalledOnceWith(false);
+    });
+
     it('verworfene Antwort (Erfolg und Fehler): Signals unverändert, kein triggerUpdate, onComplete meldet das HTTP-Ergebnis', () => {
       const current = yearly([2024]);
       service.spendingsOverviewYearly.set(current);
@@ -145,6 +158,17 @@ describe('OverviewService – Laden der Übersicht (DIV-115)', () => {
       http.expectOne(monthlyUrl).flush('kaputt', serverError);
 
       expect(service.spendingsOverview()).toBeNull();
+      expect(done).toHaveBeenCalledOnceWith(false);
+    });
+
+    it('Fehler still (DIV-135): Signal unverändert, onComplete(false)', () => {
+      const current = monthly([6]);
+      service.spendingsOverview.set(current);
+      const done = jasmine.createSpy('done');
+      service.getSpendingsOverview(2025, aGroup({ id: 7 }), false, done, { silent: true });
+      http.expectOne(monthlyUrl).flush('kaputt', serverError);
+
+      expect(service.spendingsOverview()).toBe(current);
       expect(done).toHaveBeenCalledOnceWith(false);
     });
 

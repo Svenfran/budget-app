@@ -613,6 +613,80 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     expect(page.viewState).toBe('content');
   });
 
+  // DIV-135, Phase 6a: Mitgliederänderung (fremder Beitritt live oder nach Resync) lädt still – kein Leeren, kein Spinner
+  describe('stilles Neuladen nach Mitgliederänderung (memberUpdated)', () => {
+    const years = () => page.spendingsPerYear().map(y => y.year);
+
+    it('Anzeige bleibt bis zur Antwort stehen, kein Ladezustand; danach die neuen Daten', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.triggerUpdate();
+      render();
+      expect(page.isLoading).toBeFalse();
+      expect(spinner()).toBeNull();
+      expect(years()).toEqual([2025]);
+      expect(page.viewState).toBe('content');
+
+      answer(1, yearly([2024, 2025]), monthly([5, 6], [2024, 2025]));
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(page.isLoading).toBeFalse();
+    });
+
+    it('gewähltes Jahr und Segment bleiben', () => {
+      answer(1, yearly([2024, 2025]), monthly([6], [2024, 2025]));
+      page.getSpendingsOverview(2024);
+      answer(1, yearly([2024, 2025]), monthly([3], [2024, 2025], 2024), 2024);
+
+      groupService.triggerUpdate();
+      render();
+      answer(1, yearly([2024, 2025]), monthly([3, 4], [2024, 2025], 2024), 2024);
+
+      expect(page.segment).toBe('month');
+      expect(page.year()).toBe(2024);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([3, 4]);
+    });
+
+    it('Fehler beider Anfragen: Anzeige bleibt stehen, kein Fehlerzustand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(1)).error(new ProgressEvent('error'));
+      render();
+
+      expect(years()).toEqual([2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([6]);
+      expect(page.availableYears()).toEqual([2025]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('andere Auslöser unverändert: cartUpdated leert und zeigt den Ladezustand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      cartUpdated.update(n => n + 1);
+      render();
+
+      expect(spinner()).not.toBeNull();
+      expect(page.spendingsOverviewYearly()).toBeNull();
+      answer(1, yearly([2025]), monthly([6], [2025]));
+    });
+
+    it('Gruppenwechsel unverändert: leert und zeigt den Ladezustand, auch wenn memberUpdated gleichzeitig steigt', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      groupService.triggerUpdate();
+      render();
+
+      expect(spinner()).not.toBeNull();
+      expect(page.spendingsOverviewYearly()).toBeNull();
+      answer(2, yearly([]), monthly([], []));
+    });
+  });
+
   it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {
     answer(1, yearly([]), monthly([], []));
     groupService.setActiveGroup(Init.DEFAULT_GROUP);

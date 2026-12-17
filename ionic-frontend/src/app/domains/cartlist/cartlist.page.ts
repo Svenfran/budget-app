@@ -25,6 +25,7 @@ import { categoryLabel } from 'src/app/service/category-label';
 import { memberLabels, membersOfGroup, NamedUser } from 'src/app/service/member-label';
 import { userDisplayName } from '../overview/overview-display';
 import { Group } from 'src/app/model/group';
+import { TabReloadTriggers, tabReloadMode } from '../tab-reload';
 import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
 import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
 
@@ -126,14 +127,24 @@ export class CartlistPage implements OnInit {
       this.activeGroup = this.groupService.activeGroup();
     });
     // Laden: nur bei echtem Gruppenwechsel (activeGroupId), neuer Anmelde-Sitzung (session, auch bei gleicher Gruppe
-    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung
+    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung. Nur `memberUpdated` (Mitgliederänderung):
+    // still, die Liste bleibt bis zur Antwort stehen (DIV-135, Phase 6a)
+    let previousTriggers: TabReloadTriggers | null = null;
     effect(() => {
-      this.groupService.activeGroupId();
-      this.groupService.session();
-      this.overviewService.overviewRefresh();
-      this.categoryService.categoryUpdate();
-      this.groupService.memberUpdated();
+      const triggers: TabReloadTriggers = {
+        groupId: this.groupService.activeGroupId(),
+        session: this.groupService.session(),
+        overviewRefresh: this.overviewService.overviewRefresh(),
+        categoryUpdate: this.categoryService.categoryUpdate(),
+        memberUpdated: this.groupService.memberUpdated(),
+      };
+      const mode = tabReloadMode(previousTriggers, triggers);
+      previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
+      if (mode === 'silent' && !activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
+        untracked(() => this.reloadCartListSilently(activeGroup));
+        return;
+      }
       if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
         this.cartList.set([]);
       }
@@ -214,6 +225,24 @@ export class CartlistPage implements OnInit {
       this.isLoading = false;
       this.resetFilterParams();
     }, { isCurrent });
+  }
+
+  /**
+   * Stilles Neuladen nach einer Mitgliederänderung (DIV-135, Phase 6a): kein Leeren, kein Ladezustand, ein Fehler lässt
+   * die Liste stehen. Ein aktiver Filter bleibt und wird auf die neue Liste angewendet (wie nach `cartUpdated`).
+   */
+  private reloadCartListSilently(group: Group) {
+    const generation = ++this.loadGeneration;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => generation === this.loadGeneration
+      && this.groupService.activeGroupId() === group.id && sameSession();
+    this.cartService.getCartListByGroupId(group, false, () => {
+      if (generation !== this.loadGeneration) return;
+      this.isLoading = false;
+      if (this.filterMode()) {
+        this.cartList.set(applyCartFilter(this.initCartList(), this.cartFilter));
+      }
+    }, { silent: true, isCurrent });
   }
 
   /** Anzeigezustand der Seite (DIV-115): Laden, Inhalt, keine Filtertreffer, Empty State oder Ladefehler. */
