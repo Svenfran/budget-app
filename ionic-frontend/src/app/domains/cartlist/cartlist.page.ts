@@ -106,7 +106,7 @@ export class CartlistPage implements OnInit {
   private loadInFlight = false;
   /**
    * Ein `memberUpdated` kam, während ein Ladevorgang lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
-   * dessen Ende, statt ihn zu verdrängen, und läuft nur nach Erfolg (ein Fehler behält dessen Ergebnis bzw. Fehlerzustand).
+   * dessen Ende, statt ihn zu verdrängen (Details: `finishLoad`).
    */
   private silentReloadPending = false;
   public user: User | undefined;
@@ -235,16 +235,21 @@ export class CartlistPage implements OnInit {
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       this.resetFilterParams();
-      this.finishLoad(group, ok);
+      this.finishLoad(group, ok, false);
     }, { isCurrent });
   }
 
-  /** Ende des aktuellen Ladevorgangs: ein zurückgestelltes stilles Neuladen folgt nur nach Erfolg (DIV-135). */
-  private finishLoad(group: Group, ok: boolean) {
+  /**
+   * Ende des aktuellen Ladevorgangs (DIV-135): ein zurückgestelltes stilles Neuladen folgt nach Erfolg und nach einem
+   * fehlgeschlagenen *stillen* Ladevorgang (dessen Fehler ließ die Anzeige stehen; das spätere Ereignis soll nicht verloren
+   * gehen, Codex-Review 3 F-002). Nach einem fehlgeschlagenen sichtbaren Ladevorgang bleibt der Fehlerzustand. Keine
+   * Endlosschleife: jeder weitere Versuch braucht ein neues `memberUpdated`.
+   */
+  private finishLoad(group: Group, ok: boolean, silent: boolean) {
     this.loadInFlight = false;
     if (!this.silentReloadPending) return;
     this.silentReloadPending = false;
-    if (ok) this.reloadCartListSilently(group);
+    if (ok || silent) this.reloadCartListSilently(group);
   }
 
   /**
@@ -263,7 +268,7 @@ export class CartlistPage implements OnInit {
       if (this.filterMode()) {
         this.cartList.set(applyCartFilter(this.initCartList(), this.cartFilter));
       }
-      this.finishLoad(group, ok);
+      this.finishLoad(group, ok, true);
     }, { silent: true, isCurrent });
   }
 

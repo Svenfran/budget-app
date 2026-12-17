@@ -2473,6 +2473,28 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
       http.expectNone(url(1));
     });
 
+    // Codex-Implementierungsreview 3, F-002: ein späteres Ereignis darf nach einem stillen Fehler nicht verloren gehen
+    it('memberUpdated während eines stillen Neuladens, das fehlschlägt: das spätere Ereignis lädt danach still nach', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      groupService.triggerUpdate();
+      render();
+      const first = http.expectOne(url(1));
+      groupService.triggerUpdate();
+      render();
+
+      first.flush('Server error', serverError);
+      render();
+      expect(ids()).toEqual([1]);
+      http.expectOne(url(1)).flush([cart(1), cart(2)]);
+      render();
+
+      expect(ids()).toEqual([1, 2]);
+      expect(errorState()).toBeNull();
+      http.expectNone(url(1));
+    });
+
     it('laufende Voll-Ladung schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Request', () => {
       http.expectOne(url(1)).flush([cart(1)]);
       groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));

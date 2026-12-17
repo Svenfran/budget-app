@@ -60,7 +60,7 @@ export class OverviewPage implements OnInit {
   private loadInFlight = false;
   /**
    * Ein `memberUpdated` kam, während ein Ladezyklus lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
-   * dessen Ende, statt ihn zu verdrängen, und läuft nur, wenn beide Anfragen erfolgreich waren.
+   * dessen Ende, statt ihn zu verdrängen, und läuft, wenn beide Anfragen erfolgreich waren oder der Zyklus selbst still war.
    */
   private silentReloadPending = false;
   /** Jahr der Monatsansicht des letzten Ladezyklus (für „Erneut versuchen“) */
@@ -269,7 +269,8 @@ export class OverviewPage implements OnInit {
       this.loadInFlight = false;
       if (this.silentReloadPending) {
         this.silentReloadPending = false;
-        if (allOk) this.loadOverview(group, year, { silent: true });
+        // nach Erfolg oder nach einem fehlgeschlagenen stillen Zyklus (Anzeige blieb stehen; Codex-Review 3 F-002)
+        if (allOk || options.silent) this.loadOverview(group, year, { silent: true });
       }
     };
     const loadOptions = options.silent ? { isCurrent, silent: true } : { isCurrent };

@@ -733,6 +733,28 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
       expect(page.viewState).toBe('content');
     });
 
+    // Codex-Implementierungsreview 3, F-002: ein späteres Ereignis darf nach einem stillen Fehler nicht verloren gehen
+    it('memberUpdated während eines stillen Zyklus, der teilweise fehlschlägt: das spätere Ereignis lädt danach still nach', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.triggerUpdate();
+      render();
+      const firstYearly = http.expectOne(yearlyUrl(1));
+      const firstMonthly = http.expectOne(monthlyUrl(1));
+      groupService.triggerUpdate();
+      render();
+
+      firstYearly.flush(yearly([2025]));
+      firstMonthly.flush('kaputt', serverError);
+      render();
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([6]);
+      answer(1, yearly([2024, 2025]), monthly([5, 6], [2024, 2025]));
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(errorState()).toBeNull();
+      http.expectNone(yearlyUrl(1));
+    });
+
     it('laufender Ladezyklus schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Zyklus', () => {
       answer(1, yearly([2025]), monthly([6], [2025]));
       groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
