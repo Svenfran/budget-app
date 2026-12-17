@@ -706,6 +706,33 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
       expect(page.spendingsPerMonth().map(m => m.month)).toEqual([3, 4]);
     });
 
+    // Codex-Implementierungsreview 2, F-001: Pull-to-Refresh mit sichtbaren Daten zeigt keinen Ladezustand
+    it('während Pull-to-Refresh mit sichtbaren Daten: wartet, verdrängt ihn nicht; ein Fehler danach behält dessen Stand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      const refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshSpendings({ target: refresher } as unknown as CustomEvent);
+      const refreshYearly = http.expectOne(yearlyUrl(1));
+      const refreshMonthly = http.expectOne(monthlyUrl(1));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(yearlyUrl(1));
+
+      refreshYearly.flush(yearly([2024, 2025]));
+      refreshMonthly.flush(monthly([5, 6], [2024, 2025]));
+      render();
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      expect(years()).toEqual([2024, 2025]);
+      http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);
+      render();
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
     it('laufender Ladezyklus schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Zyklus', () => {
       answer(1, yearly([2025]), monthly([6], [2025]));
       groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));

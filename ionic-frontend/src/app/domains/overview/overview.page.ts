@@ -56,9 +56,11 @@ export class OverviewPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladezyklen: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /** Ein seiteninitiierter Ladezyklus (Tab-Laden, Jahresauswahl, Retry, Pull-to-Refresh, still) wartet auf Antworten. */
+  private loadInFlight = false;
   /**
-   * Ein `memberUpdated` kam, während ein Ladezyklus mit Ladezustand lief (DIV-135, Codex-Review F-001): das stille Neuladen
-   * wartet auf dessen Ende, statt ihn zu verdrängen, und läuft nur, wenn beide Anfragen erfolgreich waren.
+   * Ein `memberUpdated` kam, während ein Ladezyklus lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
+   * dessen Ende, statt ihn zu verdrängen, und läuft nur, wenn beide Anfragen erfolgreich waren.
    */
   private silentReloadPending = false;
   /** Jahr der Monatsansicht des letzten Ladezyklus (für „Erneut versuchen“) */
@@ -99,7 +101,7 @@ export class OverviewPage implements OnInit {
       previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
       if (mode === 'silent') {
-        if (this.isLoading) this.silentReloadPending = true;
+        if (this.loadInFlight) this.silentReloadPending = true;
         else untracked(() => this.loadOverview(activeGroup, this.selectedYear, { silent: true }));
         return;
       }
@@ -243,9 +245,11 @@ export class OverviewPage implements OnInit {
     this.selectedYear = year;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      this.loadInFlight = false;
       options.onDone?.();
       return;
     }
+    this.loadInFlight = true;
     if (options.showSpinner) {
       this.isLoading = true;
       this.spendingsOverviewMonthly.set(null);
@@ -262,6 +266,7 @@ export class OverviewPage implements OnInit {
       options.onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
+      this.loadInFlight = false;
       if (this.silentReloadPending) {
         this.silentReloadPending = false;
         if (allOk) this.loadOverview(group, year, { silent: true });

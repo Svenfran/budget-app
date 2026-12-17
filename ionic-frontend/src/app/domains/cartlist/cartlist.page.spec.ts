@@ -2427,6 +2427,52 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
       expect(page.viewState).toBe('content');
     });
 
+    // Codex-Implementierungsreview 2, F-001: Pull-to-Refresh mit sichtbaren Daten zeigt keinen Ladezustand
+    it('während Pull-to-Refresh mit sichtbaren Daten: wartet, verdrängt ihn nicht; ein Fehler danach behält dessen Stand', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      const refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+      const refresh = http.expectOne(url(1));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(1));
+
+      refresh.flush([cart(1), cart(2)]);
+      render();
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      expect(ids()).toEqual([1, 2]);
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([1, 2]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('mehrere memberUpdated während eines stillen Neuladens: genau ein weiteres stilles Neuladen danach', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      groupService.triggerUpdate();
+      render();
+      const first = http.expectOne(url(1));
+
+      groupService.triggerUpdate();
+      render();
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(1));
+
+      first.flush([cart(1), cart(2)]);
+      http.expectOne(url(1)).flush([cart(1), cart(2), cart(3)]);
+      render();
+
+      expect(ids()).toEqual([1, 2, 3]);
+      http.expectNone(url(1));
+    });
+
     it('laufende Voll-Ladung schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Request', () => {
       http.expectOne(url(1)).flush([cart(1)]);
       groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));

@@ -102,9 +102,11 @@ export class CartlistPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladevorgänge: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /** Ein seiteninitiierter Ladevorgang (Tab-Laden, Retry, Pull-to-Refresh, stilles Neuladen) wartet auf seine Antwort. */
+  private loadInFlight = false;
   /**
-   * Ein `memberUpdated` kam, während ein Ladevorgang mit Ladezustand lief (DIV-135, Codex-Review F-001): das stille Neuladen
-   * wartet auf dessen Ende, statt ihn zu verdrängen, und läuft nur nach Erfolg (ein Fehler zeigt den Fehlerzustand).
+   * Ein `memberUpdated` kam, während ein Ladevorgang lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
+   * dessen Ende, statt ihn zu verdrängen, und läuft nur nach Erfolg (ein Fehler behält dessen Ergebnis bzw. Fehlerzustand).
    */
   private silentReloadPending = false;
   public user: User | undefined;
@@ -147,7 +149,7 @@ export class CartlistPage implements OnInit {
       previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
       if (mode === 'silent' && !activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
-        if (this.isLoading) this.silentReloadPending = true;
+        if (this.loadInFlight) this.silentReloadPending = true;
         else untracked(() => this.reloadCartListSilently(activeGroup));
         return;
       }
@@ -219,10 +221,12 @@ export class CartlistPage implements OnInit {
     const generation = ++this.loadGeneration;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      this.loadInFlight = false;
       onDone?.();
       return;
     }
     if (showSpinner) this.isLoading = true;
+    this.loadInFlight = true;
     const sameSession = this.groupService.sessionGuard();
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
@@ -231,11 +235,16 @@ export class CartlistPage implements OnInit {
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       this.resetFilterParams();
-      if (this.silentReloadPending) {
-        this.silentReloadPending = false;
-        if (ok) this.reloadCartListSilently(group);
-      }
+      this.finishLoad(group, ok);
     }, { isCurrent });
+  }
+
+  /** Ende des aktuellen Ladevorgangs: ein zurückgestelltes stilles Neuladen folgt nur nach Erfolg (DIV-135). */
+  private finishLoad(group: Group, ok: boolean) {
+    this.loadInFlight = false;
+    if (!this.silentReloadPending) return;
+    this.silentReloadPending = false;
+    if (ok) this.reloadCartListSilently(group);
   }
 
   /**
@@ -244,15 +253,17 @@ export class CartlistPage implements OnInit {
    */
   private reloadCartListSilently(group: Group) {
     const generation = ++this.loadGeneration;
+    this.loadInFlight = true;
     const sameSession = this.groupService.sessionGuard();
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
-    this.cartService.getCartListByGroupId(group, false, () => {
+    this.cartService.getCartListByGroupId(group, false, ok => {
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       if (this.filterMode()) {
         this.cartList.set(applyCartFilter(this.initCartList(), this.cartFilter));
       }
+      this.finishLoad(group, ok);
     }, { silent: true, isCurrent });
   }
 
