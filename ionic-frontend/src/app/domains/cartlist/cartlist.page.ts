@@ -102,6 +102,11 @@ export class CartlistPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladevorgänge: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /**
+   * Ein `memberUpdated` kam, während ein Ladevorgang mit Ladezustand lief (DIV-135, Codex-Review F-001): das stille Neuladen
+   * wartet auf dessen Ende, statt ihn zu verdrängen, und läuft nur nach Erfolg (ein Fehler zeigt den Fehlerzustand).
+   */
+  private silentReloadPending = false;
   public user: User | undefined;
   public visibleItems: Set<number> = new Set<number>();
   public hidden: boolean = true;
@@ -142,9 +147,11 @@ export class CartlistPage implements OnInit {
       previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
       if (mode === 'silent' && !activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
-        untracked(() => this.reloadCartListSilently(activeGroup));
+        if (this.isLoading) this.silentReloadPending = true;
+        else untracked(() => this.reloadCartListSilently(activeGroup));
         return;
       }
+      this.silentReloadPending = false;
       if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
         this.cartList.set([]);
       }
@@ -219,11 +226,15 @@ export class CartlistPage implements OnInit {
     const sameSession = this.groupService.sessionGuard();
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
-    this.cartService.getCartListByGroupId(group, refresh, () => {
+    this.cartService.getCartListByGroupId(group, refresh, ok => {
       onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       this.resetFilterParams();
+      if (this.silentReloadPending) {
+        this.silentReloadPending = false;
+        if (ok) this.reloadCartListSilently(group);
+      }
     }, { isCurrent });
   }
 

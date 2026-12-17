@@ -56,6 +56,11 @@ export class OverviewPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladezyklen: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /**
+   * Ein `memberUpdated` kam, während ein Ladezyklus mit Ladezustand lief (DIV-135, Codex-Review F-001): das stille Neuladen
+   * wartet auf dessen Ende, statt ihn zu verdrängen, und läuft nur, wenn beide Anfragen erfolgreich waren.
+   */
+  private silentReloadPending = false;
   /** Jahr der Monatsansicht des letzten Ladezyklus (für „Erneut versuchen“) */
   private selectedYear = new Date().getFullYear();
   public currentYear = new Date().getFullYear();
@@ -93,9 +98,13 @@ export class OverviewPage implements OnInit {
       const mode = tabReloadMode(previousTriggers, triggers);
       previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
-      untracked(() => mode === 'silent'
-        ? this.loadOverview(activeGroup, this.selectedYear, { silent: true })
-        : this.loadOverview(activeGroup, this.currentYear, { showSpinner: true }));
+      if (mode === 'silent') {
+        if (this.isLoading) this.silentReloadPending = true;
+        else untracked(() => this.loadOverview(activeGroup, this.selectedYear, { silent: true }));
+        return;
+      }
+      this.silentReloadPending = false;
+      untracked(() => this.loadOverview(activeGroup, this.currentYear, { showSpinner: true }));
     });
   }
 
@@ -246,11 +255,17 @@ export class OverviewPage implements OnInit {
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
     let pending = 2;
-    const done = () => {
+    let allOk = true;
+    const done = (ok: boolean) => {
+      allOk &&= ok;
       if (--pending > 0) return;
       options.onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
+      if (this.silentReloadPending) {
+        this.silentReloadPending = false;
+        if (allOk) this.loadOverview(group, year, { silent: true });
+      }
     };
     const loadOptions = options.silent ? { isCurrent, silent: true } : { isCurrent };
     this.overviewService.getSpendingsOverviewYearly(group, options.refresh, done, loadOptions);

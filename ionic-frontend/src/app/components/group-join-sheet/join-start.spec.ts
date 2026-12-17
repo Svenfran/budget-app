@@ -17,26 +17,26 @@ describe('join-start (DIV-135)', () => {
 
   describe('previewStartInfo', () => {
     it('Erstbeitritt ab Beitritt: Beginn heute, nicht rückwirkend', () => {
-      expect(previewStartInfo(firstJoin(), TODAY)).toEqual({ kind: 'join_date', start: TODAY, retroactive: false });
+      expect(previewStartInfo(firstJoin(), TODAY)).toEqual({ kind: 'join_date', start: TODAY, retroactive: false, onToday: true });
     });
 
     it('fester Tag in der Vergangenheit (Erstbeitritt oder Wiedereintritt): rückwirkend', () => {
-      expect(previewStartInfo(fixed('2026-10-01'), TODAY)).toEqual({ kind: 'fixed', start: '2026-10-01', retroactive: true });
+      expect(previewStartInfo(fixed('2026-10-01'), TODAY)).toEqual({ kind: 'fixed', start: '2026-10-01', retroactive: true, onToday: false });
     });
 
     it('fester Tag heute: nicht rückwirkend', () => {
-      expect(previewStartInfo(fixed(TODAY), TODAY)).toEqual({ kind: 'fixed', start: TODAY, retroactive: false });
+      expect(previewStartInfo(fixed(TODAY), TODAY)).toEqual({ kind: 'fixed', start: TODAY, retroactive: false, onToday: true });
     });
 
     it('Konflikt mit früherer Mitgliedschaft: Beginn heute, Grund mit beiden Tagen', () => {
       expect(previewStartInfo(conflict(), TODAY)).toEqual({
-        kind: 'conflict', start: TODAY, retroactive: false, requested: '2026-10-01', previousEnd: '2026-11-30',
+        kind: 'conflict', start: TODAY, retroactive: false, onToday: true, requested: '2026-10-01', previousEnd: '2026-11-30',
       });
     });
 
     it('Konflikt mit unlesbaren Grund-Tagen: Tage null, Beginn bleibt', () => {
       const info = previewStartInfo(conflict({ requestedCostShareStart: null, previousMembershipEnd: '2026-02-31' }), TODAY);
-      expect(info).toEqual({ kind: 'conflict', start: TODAY, retroactive: false, requested: null, previousEnd: null });
+      expect(info).toEqual({ kind: 'conflict', start: TODAY, retroactive: false, onToday: true, requested: null, previousEnd: null });
     });
 
     // D5: bereits Mitglied ohne Beginn (Backend liefert keinen)
@@ -53,9 +53,17 @@ describe('join-start (DIV-135)', () => {
       expect(previewStartInfo(preview({ costShareStart: TODAY, startResult: 'OTHER' as never }), TODAY)).toEqual({ kind: 'none' });
     });
 
+    // Codex-Implementierungsreview F-002: Server- und Geräte-UTC-Tag weichen ab (z. B. Geräteuhr geht am Tageswechsel nach)
+    it('fester Tag oder Konflikt-Alternative nach dem Tag der Geräteuhr: weder rückwirkend noch „heute“', () => {
+      expect(previewStartInfo(fixed('2026-12-15'), TODAY)).toEqual({ kind: 'fixed', start: '2026-12-15', retroactive: false, onToday: false });
+      expect(previewStartInfo(conflict({ costShareStart: '2026-12-15' }), TODAY)).toEqual(jasmine.objectContaining({
+        kind: 'conflict', start: '2026-12-15', retroactive: false, onToday: false,
+      }));
+    });
+
     it('UTC-Tag als Grenze: derselbe feste Tag ist vor bzw. nach UTC-Mitternacht unterschiedlich rückwirkend', () => {
-      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-13')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: false });
-      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-14')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: true });
+      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-13')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: false, onToday: true });
+      expect(previewStartInfo(fixed('2026-12-13'), '2026-12-14')).toEqual({ kind: 'fixed', start: '2026-12-13', retroactive: true, onToday: false });
     });
   });
 
@@ -90,6 +98,12 @@ describe('join-start (DIV-135)', () => {
       expect(line(conflict())).toEqual(todayLine);
     });
 
+    it('Beginn nach dem Tag der Geräteuhr (F-002): Datum statt „heute“', () => {
+      const laterLine = { key: 'groups.join.start_from', params: { date: '15.12.2026' } };
+      expect(line(fixed('2026-12-15'))).toEqual(laterLine);
+      expect(line(conflict({ costShareStart: '2026-12-15' }))).toEqual(laterLine);
+    });
+
     it('ohne anzeigbaren Beginn (bereits Mitglied, alte Antwort) → null', () => {
       expect(line(preview({ alreadyMember: true }))).toBeNull();
       expect(line(preview())).toBeNull();
@@ -106,6 +120,12 @@ describe('join-start (DIV-135)', () => {
     it('fester Tag heute und Konflikt-Alternative: „Ab heute beitreten“', () => {
       expect(label(fixed(TODAY))).toEqual({ key: 'groups.join.btn_join_today' });
       expect(label(conflict())).toEqual({ key: 'groups.join.btn_join_today' });
+    });
+
+    it('Beginn nach dem Tag der Geräteuhr (F-002): der Button nennt das gesendete Datum, nicht „heute“', () => {
+      const later = { key: 'groups.join.btn_join_from', params: { date: '15.12.2026' } };
+      expect(label(fixed('2026-12-15'))).toEqual(later);
+      expect(label(conflict({ costShareStart: '2026-12-15' }))).toEqual(later);
     });
 
     it('ohne Bestätigungspflicht unverändert „Beitreten“', () => {

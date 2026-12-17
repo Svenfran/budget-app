@@ -2403,6 +2403,45 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
       expect(page.viewState).toBe('content');
     });
 
+    // Codex-Implementierungsreview F-001: der stille Reload verdrängte eine laufende Voll-Ladung
+    it('während einer laufenden Voll-Ladung: wartet, verdrängt sie nicht, lädt nach ihrem Erfolg still', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const full = http.expectOne(url(2));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(2));
+      expect(spinner()).not.toBeNull();
+
+      full.flush([cart(5)]);
+      render();
+      expect(ids()).toEqual([5]);
+      http.expectOne(url(2)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([5]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('laufende Voll-Ladung schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Request', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const full = http.expectOne(url(2));
+      groupService.triggerUpdate();
+      render();
+
+      full.flush('Server error', serverError);
+      render();
+
+      expect(errorState()).not.toBeNull();
+      http.expectNone(url(2));
+    });
+
     it('andere Auslöser unverändert: categoryUpdate leert und zeigt den Ladezustand', () => {
       http.expectOne(url(1)).flush([cart(1)]);
       render();

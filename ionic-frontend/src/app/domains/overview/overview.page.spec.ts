@@ -663,6 +663,67 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
       expect(page.viewState).toBe('content');
     });
 
+    // Codex-Implementierungsreview F-001: der stille Reload verdrängte einen laufenden Ladezyklus mit Ladezustand
+    it('während eines laufenden Ladezyklus (Gruppenwechsel): wartet, verdrängt ihn nicht, lädt nach seinem Erfolg still', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const fullYearly = http.expectOne(yearlyUrl(2));
+      const fullMonthly = http.expectOne(monthlyUrl(2));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(yearlyUrl(2));
+      expect(spinner()).not.toBeNull();
+
+      fullYearly.flush(yearly([2024, 2025]));
+      fullMonthly.flush(monthly([4], [2024, 2025]));
+      render();
+      expect(years()).toEqual([2024, 2025]);
+      http.expectOne(yearlyUrl(2)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(2)).flush('kaputt', serverError);
+      render();
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([4]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('während einer Jahresauswahl: das stille Neuladen folgt mit dem gewählten Jahr', () => {
+      answer(1, yearly([2024, 2025]), monthly([6], [2024, 2025]));
+      page.getSpendingsOverview(2024);
+      const fullYearly = http.expectOne(yearlyUrl(1));
+      const fullMonthly = http.expectOne(monthlyUrl(1, 2024));
+
+      groupService.triggerUpdate();
+      render();
+      fullYearly.flush(yearly([2024, 2025]));
+      fullMonthly.flush(monthly([3], [2024, 2025], 2024));
+      answer(1, yearly([2024, 2025]), monthly([3, 4], [2024, 2025], 2024), 2024);
+
+      expect(page.year()).toBe(2024);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([3, 4]);
+    });
+
+    it('laufender Ladezyklus schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Zyklus', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const fullYearly = http.expectOne(yearlyUrl(2));
+      const fullMonthly = http.expectOne(monthlyUrl(2));
+      groupService.triggerUpdate();
+      render();
+
+      fullYearly.flush('kaputt', serverError);
+      fullMonthly.flush('kaputt', serverError);
+      render();
+
+      expect(errorState()).not.toBeNull();
+      http.expectNone(yearlyUrl(2));
+      http.expectNone(monthlyUrl(2));
+    });
+
     it('andere Auslöser unverändert: cartUpdated leert und zeigt den Ladezustand', () => {
       answer(1, yearly([2025]), monthly([6], [2025]));
 

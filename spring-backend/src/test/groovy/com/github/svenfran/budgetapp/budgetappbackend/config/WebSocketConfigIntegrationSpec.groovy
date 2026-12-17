@@ -1,6 +1,7 @@
 package com.github.svenfran.budgetapp.budgetappbackend.config
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.github.svenfran.budgetapp.budgetappbackend.dto.AddEditShoppingItemDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.GroupMembersDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
@@ -22,7 +23,9 @@ import java.time.LocalDate
  * JSR-310-Modul scheiterte jede Gruppen-Benachrichtigung ({@code update-group}, {@code delete-group},
  * {@code add-group-member}, {@code remove-group-member}) mit einer {@code MessageConversionException}; der
  * NotificationService loggte sie nur. Der NotificationService ist in den Integration-Specs gemockt, daher prüft diese Spec
- * den echten Konverter des Kontexts direkt.
+ * den echten Konverter des Kontexts direkt. Der Konverter gilt für alle Broker-Payloads: {@code Date} (z. B.
+ * {@code dateCreated}) kommt jetzt wie bei REST als ISO-String statt Millisekunden, und die Shopping-Payloads müssen ihre
+ * bisherigen Feldnamen behalten (Codex-Implementierungsreview F-003).
  */
 class WebSocketConfigIntegrationSpec extends IntegrationSpec {
 
@@ -74,6 +77,23 @@ class WebSocketConfigIntegrationSpec extends IntegrationSpec {
 
         then:
         body.startDate == '2025-03-01'
+        body.dateCreated instanceof String
+        (body.dateCreated as String) ==~ /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*/
+        json == objectMapper.writeValueAsString(dto)
+    }
+
+    def "update-item: Shopping-Payload mit unveränderten Feldnamen, gleich wie REST"() {
+        given:
+        def dto = new AddEditShoppingItemDto(id: 11L, name: 'Milch', completed: true, shoppingListId: 5L, groupId: 3L)
+        LOG.info('Szenario: Eintrag {} der Liste {} in Gruppe {}, erledigt', dto.id, dto.shoppingListId, dto.groupId)
+
+        when:
+        def json = payloadJson(dto)
+        def body = objectMapper.readValue(json, Map)
+        LOG.info('Broker-Payload: {}', body)
+
+        then: 'die Felder, die die App liest (completed, nicht isCompleted)'
+        body == [id: 11, name: 'Milch', completed: true, shoppingListId: 5, groupId: 3]
         json == objectMapper.writeValueAsString(dto)
     }
 }
