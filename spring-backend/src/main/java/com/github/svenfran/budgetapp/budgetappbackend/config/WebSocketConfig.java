@@ -36,15 +36,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final TaskScheduler messageBrokerTaskScheduler;
 
+    private final ObjectMapper objectMapper;
+
     // @Lazy: the broker's own scheduler is created by this configuration (Spring reference, "Heartbeats")
     public WebSocketConfig(@Value("${websocket.url}") String websocketEndpoint,
                            @Value("${app.cors.allowed-origins}") List<String> allowedOrigins,
                            WebSocketAuthInterceptor webSocketAuthInterceptor,
-                           @Lazy @Qualifier("messageBrokerTaskScheduler") TaskScheduler messageBrokerTaskScheduler) {
+                           @Lazy @Qualifier("messageBrokerTaskScheduler") TaskScheduler messageBrokerTaskScheduler,
+                           ObjectMapper objectMapper) {
         this.websocketEndpoint = websocketEndpoint;
         this.allowedOrigins = allowedOrigins;
         this.webSocketAuthInterceptor = webSocketAuthInterceptor;
         this.messageBrokerTaskScheduler = messageBrokerTaskScheduler;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -75,12 +79,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .withSockJS();
     }
 
+    /**
+     * Payloads mit dem ObjectMapper von Spring Boot schreiben, wie REST (DIV-135): Kalendertage ({@code LocalDate}) als
+     * {@code "YYYY-MM-DD"}, Zeitpunkte als ISO-String. Ein eigener {@code new ObjectMapper()} ohne JSR-310-Modul ließ seit
+     * DIV-132 jede Gruppen-Benachrichtigung scheitern ({@code WebSocketConfigIntegrationSpec}).
+     */
     @Override
     public boolean configureMessageConverters(List<MessageConverter> messageConverters) {
         DefaultContentTypeResolver resolver = new DefaultContentTypeResolver();
         resolver.setDefaultMimeType(APPLICATION_JSON);
         MappingJackson2MessageConverter converter = new MappingJackson2MessageConverter();
-        converter.setObjectMapper(new ObjectMapper());
+        converter.setObjectMapper(objectMapper);
         converter.setContentTypeResolver(resolver);
         messageConverters.add(converter);
         return false;
