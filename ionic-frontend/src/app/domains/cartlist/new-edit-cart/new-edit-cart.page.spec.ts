@@ -11,7 +11,8 @@ import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { LanguageService } from 'src/app/service/language.service';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testing/test-data';
-import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { AlertService } from 'src/app/service/alert.service';
 import { Group } from 'src/app/model/group';
 import { Cart } from '../model/cart';
 import { Zeitraum } from './model/gmh-zeitraum';
@@ -45,7 +46,8 @@ describe('NewEditCartPage', () => {
   let loadingCreate: jasmine.Spy;
   let pendingLoadings: ((el: unknown) => void)[];
   /** Die an die Seite gegebenen Ladedialoge, in Reihenfolge (DIV-136 Phase 6: werden angezeigt). */
-  let loadingEls: { present: jasmine.Spy; dismiss: jasmine.Spy }[];
+  let loadingEls: { present: jasmine.Spy; dismiss: jasmine.Spy; remove: jasmine.Spy }[];
+  let alerts: jasmine.SpyObj<AlertService>;
   let navigate: jasmine.Spy;
 
   function createPage(route: { id?: string; duplicateOf?: string } = {}, carts: Cart[] = [vorlage, fremde],
@@ -53,6 +55,7 @@ describe('NewEditCartPage', () => {
     categoryCallbacks = [];
     pendingLoadings = [];
     loadingEls = [];
+    alerts = alertServiceSpy();
     sharedCategories = signal<CategoryDto[]>([]);
     cartService = {
       cartList: signal<Cart[]>(carts),
@@ -85,6 +88,7 @@ describe('NewEditCartPage', () => {
         } },
         { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: LoadingController, useValue: { create: loadingCreate } },
+        { provide: AlertService, useValue: alerts },
         { provide: MenuController, useValue: { enable: jasmine.createSpy('enable').and.resolveTo(true) } },
         { provide: LanguageService, useValue: { currentLang: signal('de') } },
       ],
@@ -104,9 +108,15 @@ describe('NewEditCartPage', () => {
   }
 
   /** Löst alle offenen `loadingCtrl.create()`-Promises auf und wartet die `.then`-Callbacks ab. */
-  async function resolveLoadings() {
+  async function resolveLoadings(options: { presentFails?: boolean } = {}) {
     pendingLoadings.splice(0).forEach(resolve => {
-      const el = { present: jasmine.createSpy('present').and.resolveTo(), dismiss: jasmine.createSpy('dismiss').and.resolveTo(true) };
+      const el = {
+        present: options.presentFails
+          ? jasmine.createSpy('present').and.rejectWith(new Error('present'))
+          : jasmine.createSpy('present').and.resolveTo(),
+        dismiss: jasmine.createSpy('dismiss').and.resolveTo(true),
+        remove: jasmine.createSpy('remove'),
+      };
       loadingEls.push(el);
       resolve(el);
     });
@@ -393,18 +403,38 @@ describe('NewEditCartPage', () => {
     });
 
     // Codex-Implementierungsreview 2, F-003: ohne Ladedialog wird trotzdem gespeichert und die Sperre wieder aufgehoben
-    it('Ladedialog lässt sich nicht erzeugen: speichert trotzdem, nach einem Fehler ist Speichern wieder möglich', async () => {
+    // Codex-Implementierungsreview 3: ohne Ladedialog wäre das Formular während des Speicherns bearbeitbar –
+    // daher nicht speichern, aufräumen und den allgemeinen Hinweis zeigen; die Eingaben bleiben.
+    it('Ladedialog lässt sich nicht erzeugen: kein Request, Hinweis, Eingaben bleiben, Speichern wieder möglich', async () => {
       createPage({ duplicateOf: '1' });
       holdSaves();
       loadingCreate.and.rejectWith(new Error('overlay'));
       fillAndSubmit();
       await settle();
 
-      expect(cartService.addCart).toHaveBeenCalledTimes(1);
-      saveResults[0](false);
+      expect(cartService.addCart).not.toHaveBeenCalled();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith('alerts.cart.add_failed.header', 'alerts.cart.add_failed.message');
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('Ladedialog lässt sich nicht anzeigen (Bearbeiten): Element entfernt, kein Request, Hinweis, Speichern wieder möglich', async () => {
+      createPage({ id: '1' });
+      holdSaves();
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza neu' });
+      page.onSubmit();
+      await resolveLoadings({ presentFails: true });
       await settle();
 
+      expect(loadingEls[0].remove).toHaveBeenCalledTimes(1);
+      expect(cartService.updateCart).not.toHaveBeenCalled();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+        'alerts.cart.update_failed.header', 'alerts.cart.update_failed.message');
       expect(page.saving).toBeFalse();
+      expect(page.form.value.title).toBe('Pizza neu');
       expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
     });
 

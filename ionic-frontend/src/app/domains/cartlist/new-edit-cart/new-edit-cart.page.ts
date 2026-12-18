@@ -13,6 +13,7 @@ import { CategoryDto } from 'src/app/model/category-dto';
 import { INIT_VALUES } from 'src/app/constants/default-values';
 import { RECURRENCE_TYPE } from 'src/app/constants/recurrence-type';
 import { TranslateService } from '@ngx-translate/core';
+import { AlertService } from 'src/app/service/alert.service';
 import { LanguageService } from 'src/app/service/language.service';
 import { calculateNextExecutionDate } from './next-execution-date';
 import { duplicateFormValues, duplicateSource } from './duplicate-cart';
@@ -98,7 +99,8 @@ export class NewEditCartPage implements OnInit {
     private router: Router,
     private translate: TranslateService,
     private langService: LanguageService,
-    private platform: Platform
+    private platform: Platform,
+    private alertService: AlertService
   ) {
     effect(() => {
       const activeGroup = this.groupService.activeGroup();
@@ -230,7 +232,7 @@ export class NewEditCartPage implements OnInit {
       categoryDto: categoryDto,
       recurrenceType: this.form.value.recurrenceType
     }
-    this.save(() => this.cartService.addCart(newCart), "carts.loading_add");
+    this.save(() => this.cartService.addCart(newCart), "carts.loading_add", "alerts.cart.add_failed");
   }
 
   onUpdateCart(categoryDto: CategoryDto) {
@@ -248,15 +250,16 @@ export class NewEditCartPage implements OnInit {
       hasActiveTemplate: this.hasActiveTemplate,
       templateUpdateSelected: this.form.value.templateUpdateSelected
     }
-    this.save(() => this.cartService.updateCart(updatedCart), "carts.loading_update");
+    this.save(() => this.cartService.updateCart(updatedCart), "carts.loading_update", "alerts.cart.update_failed");
   }
 
   /**
    * Speicherablauf (DIV-136): Android-Zurück ist bis zur Antwort gesperrt (sonst verließe der App-Handler die Seite
-   * unter dem Ladedialog); der Ladedialog überdeckt das Formular. Lässt sich der Dialog nicht anzeigen, wird trotzdem
-   * gespeichert. Der CartService weist nie zurück; nach der Antwort werden Dialog und Zurück-Taste immer freigegeben.
+   * unter dem Ladedialog); der Ladedialog überdeckt das Formular, damit es nicht mehr geändert wird. Lässt sich der
+   * Dialog nicht erzeugen oder anzeigen, wird nicht gespeichert: Element entfernen, Sperren freigeben, Hinweis
+   * `failedKey` – die Eingaben bleiben. Der CartService weist nie zurück; nach der Antwort wird alles freigegeben.
    */
-  private async save(send: () => Promise<boolean>, loadingKey: string): Promise<void> {
+  private async save(send: () => Promise<boolean>, loadingKey: string, failedKey: string): Promise<void> {
     const visit = this.startSave();
     const backGuard = this.platform.backButton.subscribeWithPriority(SAVE_BACK_BUTTON_PRIORITY, () => {
       // bewusst nichts: während des Speicherns nicht zurück
@@ -266,7 +269,16 @@ export class NewEditCartPage implements OnInit {
       loadingEl = await this.loadingCtrl.create({ message: this.translate.instant(loadingKey) });
       await loadingEl.present();
     } catch (err) {
-      console.error('Ladedialog konnte nicht angezeigt werden:', err);
+      console.error('Ladedialog konnte nicht angezeigt werden, nicht gespeichert:', err);
+      // dismiss() greift bei einem nie angezeigten Overlay nicht; das Element direkt entfernen
+      loadingEl?.remove();
+      backGuard.unsubscribe();
+      this.alertService.showErrorAlert(
+        this.translate.instant(failedKey + '.header'),
+        this.translate.instant(failedKey + '.message')
+      );
+      this.afterSave(false, visit);
+      return;
     }
     const saved = await send();
     backGuard.unsubscribe();
