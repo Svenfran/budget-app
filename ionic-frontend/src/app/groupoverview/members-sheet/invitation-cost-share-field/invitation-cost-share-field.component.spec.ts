@@ -97,6 +97,35 @@ describe('InvitationCostShareFieldComponent (DIV-135, DIV-156)', () => {
     jasmine.clock().install();
   });
 
+  // Codex-Implementierungsreview (AK2.4): auch ein Tipp nahe am Kartenrand (alle vier Seiten; Ecken sind abgerundet) wählt die Karte
+  [
+    { name: 'links mittig', at: (box: DOMRect) => [box.left + 3, box.top + box.height / 2] },
+    { name: 'oben mittig', at: (box: DOMRect) => [box.left + box.width / 2, box.top + 3] },
+    { name: 'rechts mittig', at: (box: DOMRect) => [box.right - 3, box.top + box.height / 2] },
+    { name: 'unten mittig', at: (box: DOMRect) => [box.left + box.width / 2, box.bottom - 3] },
+  ].forEach(({ name, at }) => {
+    it(`gesamte Optionsfläche: Tipp auf den Kartenrand (${name}) wählt die Karte aus`, async () => {
+      jasmine.clock().uninstall();
+      // feste Lage im Viewport (wie die Layouttests), sonst liefert elementFromPoint in der vollen Suite nichts
+      Object.assign(el().style, { position: 'fixed', top: '0', left: '0', width: '360px', zIndex: '10000', display: 'block' });
+      detect();
+      await ionicReady(el());
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const card = el().querySelector('.option-group-start') as HTMLElement;
+      const [x, y] = at(card.getBoundingClientRect());
+      const target = document.elementFromPoint(x, y) as HTMLElement | null;
+      expect(target && card.contains(target)).withContext('Punkt gehört zur Karte').toBeTrue();
+
+      target!.click();
+      await ionicReady(el());
+      detect();
+
+      expect(form.controls.mode.value).toBe('GROUP_START');
+      expect(selected()).toEqual(['option-group-start']);
+      jasmine.clock().install();
+    });
+  });
+
   it('Radiogruppe ist mit der Frage beschriftet (Screenreader)', () => {
     const group = el().querySelector('ion-radio-group') as HTMLElement;
     const labelId = group.getAttribute('aria-labelledby');
