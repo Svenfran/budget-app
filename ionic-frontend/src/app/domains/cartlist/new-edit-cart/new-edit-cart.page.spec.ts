@@ -44,12 +44,15 @@ describe('NewEditCartPage', () => {
   let cartService: { cartList: ReturnType<typeof signal<Cart[]>>; addCart: jasmine.Spy; updateCart: jasmine.Spy };
   let loadingCreate: jasmine.Spy;
   let pendingLoadings: ((el: unknown) => void)[];
+  /** Die an die Seite gegebenen Ladedialoge, in Reihenfolge (DIV-136 Phase 6: werden angezeigt). */
+  let loadingEls: { present: jasmine.Spy; dismiss: jasmine.Spy }[];
   let navigate: jasmine.Spy;
 
   function createPage(route: { id?: string; duplicateOf?: string } = {}, carts: Cart[] = [vorlage, fremde],
                       context: { group?: Group; history?: Zeitraum[] } = {}) {
     categoryCallbacks = [];
     pendingLoadings = [];
+    loadingEls = [];
     sharedCategories = signal<CategoryDto[]>([]);
     cartService = {
       cartList: signal<Cart[]>(carts),
@@ -102,7 +105,11 @@ describe('NewEditCartPage', () => {
 
   /** Löst alle offenen `loadingCtrl.create()`-Promises auf und wartet die `.then`-Callbacks ab. */
   async function resolveLoadings() {
-    pendingLoadings.splice(0).forEach(resolve => resolve({ present: jasmine.createSpy(), dismiss: jasmine.createSpy() }));
+    pendingLoadings.splice(0).forEach(resolve => {
+      const el = { present: jasmine.createSpy('present').and.resolveTo(), dismiss: jasmine.createSpy('dismiss').and.resolveTo(true) };
+      loadingEls.push(el);
+      resolve(el);
+    });
     for (let i = 0; i < 5; i++) await Promise.resolve();
     fixture.detectChanges();
   }
@@ -297,6 +304,46 @@ describe('NewEditCartPage', () => {
       expect(cartService.updateCart).toHaveBeenCalledTimes(2);
       expect(cartService.updateCart.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
         id: 1, title: 'Pizza neu', datePurchased: '2025-06-10' }));
+    });
+
+    // Codex-Implementierungsreview F-001: Der Ladedialog überdeckt das Formular, solange die Antwort aussteht
+    it('zeigt den Ladedialog vor dem Request an und schließt ihn erst nach der Antwort', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      expect(loadingEls.length).toBe(1);
+      expect(loadingEls[0].present).toHaveBeenCalledBefore(cartService.addCart);
+      expect(loadingEls[0].dismiss).not.toHaveBeenCalled();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(loadingEls[0].dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    // Codex-Implementierungsreview F-002: Antwort und Sperre gehören zum Seitenbesuch, in dem gespeichert wurde
+    it('verlassen und erneut betreten bei laufendem Request: Sperre bleibt, alte Antwort ändert das Formular nicht', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.ionViewWillLeave();
+      page.ionViewWillEnter();
+      expect(page.saving).toBeTrue();
+      page.onSubmit();
+      await resolveLoadings();
+      expect(cartService.addCart).toHaveBeenCalledTimes(1);
+
+      page.form.patchValue({ title: 'Neuer Besuch' });
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.form.value.title).toBe('Neuer Besuch');
+      expect(page.saving).toBeFalse();
     });
 
     it('Seite vor der Antwort verlassen: ein späterer Erfolg navigiert nicht erneut', async () => {

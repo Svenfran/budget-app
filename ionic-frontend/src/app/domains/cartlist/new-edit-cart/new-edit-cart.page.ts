@@ -38,8 +38,12 @@ export class NewEditCartPage implements OnInit {
    * Speichern. Nach einem Fehler ist erneutes Speichern möglich (DIV-136).
    */
   public saving: boolean = false;
-  /** Seite angezeigt: eine späte Speicherantwort navigiert nur dann zur Liste (DIV-136). */
+  /** Seite angezeigt: eine Antwort aus einem früheren Besuch hebt dann nur die Sperre auf (DIV-136). */
   private visible = false;
+  /** Ein Speicher-Request läuft: `ionViewWillEnter` hebt die Sperre dann nicht auf (DIV-136). */
+  private savePending = false;
+  /** Seitenbesuch; `ionViewWillLeave` erhöht ihn, sodass eine spätere Antwort das Formular nicht mehr ändert (DIV-136). */
+  private visit = 0;
   public cartId: string | null = null;
   public form!: FormGroup;
   public showPicker = false;
@@ -126,11 +130,12 @@ export class NewEditCartPage implements OnInit {
   ionViewWillLeave() {
     this.menuCtrl.enable(true, 'm1');
     this.visible = false;
+    this.visit++;
   }
 
   ionViewWillEnter() {
     this.menuCtrl.enable(false, 'm1');
-    this.saving = false;
+    this.saving = this.savePending;
     this.visible = true;
   }
 
@@ -205,9 +210,12 @@ export class NewEditCartPage implements OnInit {
   }
 
   onCreateCart(categoryDto: CategoryDto) {
+    const visit = this.startSave();
     this.loadingCtrl.create({
       message: this.translate.instant("carts.loading_add")
     }).then(async loadingEl => {
+      // Der Dialog überdeckt das Formular, damit es während des Speicherns nicht mehr geändert wird (DIV-136)
+      await loadingEl.present();
       const newCart: Cart = {
         id: null,
         title: this.form.value.title.trim(),
@@ -222,14 +230,17 @@ export class NewEditCartPage implements OnInit {
       }
       const saved = await this.cartService.addCart(newCart);
       loadingEl.dismiss();
-      this.afterSave(saved);
+      this.afterSave(saved, visit);
     })
   }
 
   onUpdateCart(categoryDto: CategoryDto) {
+    const visit = this.startSave();
     this.loadingCtrl.create({
       message: this.translate.instant("carts.loading_update")
     }).then(async loadingEl => {
+      // Der Dialog überdeckt das Formular, damit es während des Speicherns nicht mehr geändert wird (DIV-136)
+      await loadingEl.present();
       const updatedCart: Cart = {
         id: this.form.value.id,
         title: this.form.value.title.trim(),
@@ -245,21 +256,33 @@ export class NewEditCartPage implements OnInit {
       }
       const saved = await this.cartService.updateCart(updatedCart);
       loadingEl.dismiss();
-      this.afterSave(saved);
+      this.afterSave(saved, visit);
     })
   }
 
+  /** Merkt den laufenden Request und liefert den Besuch, zu dem seine Antwort gehört (DIV-136). */
+  private startSave(): number {
+    this.savePending = true;
+    return this.visit;
+  }
+
   /**
-   * Nach der Serverantwort (DIV-136): Erfolg → zurücksetzen und zur Liste (nur wenn die Seite noch angezeigt wird);
-   * Fehler → Eingaben bleiben, Speichern ist wieder möglich. Den Hinweis zum Fehler zeigt der CartService.
+   * Nach der Serverantwort (DIV-136): Erfolg → zurücksetzen und zur Liste; Fehler → Eingaben bleiben, Speichern ist
+   * wieder möglich. Den Hinweis zum Fehler zeigt der CartService. Wurde die Seite seit dem Absenden verlassen, ändert die
+   * Antwort weder Formular noch Navigation; ist die Seite wieder angezeigt, wird nur die Sperre aufgehoben.
    */
-  private afterSave(saved: boolean) {
+  private afterSave(saved: boolean, visit: number) {
+    this.savePending = false;
+    if (visit !== this.visit) {
+      if (this.visible) this.saving = false;
+      return;
+    }
     if (!saved) {
       this.saving = false;
       return;
     }
     this.form.reset();
-    if (this.visible) this.router.navigate(["domains", "tabs", "cartlist"]);
+    this.router.navigate(["domains", "tabs", "cartlist"]);
   }
 
   setInitialFormValues() {
