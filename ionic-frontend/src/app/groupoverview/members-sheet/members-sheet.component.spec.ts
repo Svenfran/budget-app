@@ -25,8 +25,9 @@ import { AlertService } from 'src/app/service/alert.service';
 import { GroupInvitationService, InvitationRequestOptions } from 'src/app/service/group-invitation.service';
 import { ShareService } from 'src/app/service/share.service';
 import { LanguageService } from 'src/app/service/language.service';
-import { GroupInvitationDto } from '../model/group-invitation-dto';
+import { CreateInvitationRequest, GroupInvitationDto } from '../model/group-invitation-dto';
 import { InvitationCostShareFieldComponent } from './invitation-cost-share-field/invitation-cost-share-field.component';
+import { CostShareValue } from './invitation-cost-share';
 import de from 'src/assets/i18n/de.json';
 import en from 'src/assets/i18n/en.json';
 import es from 'src/assets/i18n/es.json';
@@ -192,6 +193,22 @@ describe('MembersSheetComponent (DIV-80)', () => {
       const badges = Array.from(el.querySelectorAll('.member-row')).map(row => !!row.querySelector('.admin-badge'));
       expect(badges).toEqual([true, false, false]);
       expect(el.querySelector('.admin-badge')!.textContent!.trim()).toBe('groups.members_sheet.admin_badge');
+    });
+
+    it('Überschrift „Mitglieder · n“ zählt den Admin mit; nur der Admin → 1 (DIV-156, F2)', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', { groups: { members_sheet: { section_members_count: 'MITGLIEDER · {{count}}' } } }, true);
+      translate.use('de');
+      const header = (el: HTMLElement) => el.querySelector('.member-list ion-list-header')!.textContent!.trim();
+      const sheet = await loaded();
+      expect(header(sheet.el)).toBe('MITGLIEDER · 3');
+
+      groupMembers.set(wgMembers({ members: [] }));
+      sheet.fixture.detectChanges();
+      expect(header(sheet.el)).toBe('MITGLIEDER · 1');
+      expect(names(sheet.el)).toEqual(['Anna']);
+      expect(sheet.el.querySelector('.admin-badge')).not.toBeNull();
+      expect(sheet.el.querySelector('.admin-hint')).not.toBeNull();
     });
 
     it('zeigt Mitglieder einer vorher geöffneten Gruppe nicht: Ladezustand ohne Zeilen und Aktionen (Codex F-003)', () => {
@@ -951,8 +968,18 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
         expect(el.querySelector('.btn-revoke-invitation')).not.toBeNull();
         expect(el.querySelector('.btn-create-invitation')).toBeNull();
-        expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+        expect(text(el, '.invite-setting-label')).toBe('groups.invitation.cost_share.label');
+        expect(text(el, '.invite-setting-mode')).toBe('groups.invitation.cost_share.join_date');
+        expect(el.querySelector('.invite-setting-date')).toBeNull();
+        // Gültigkeit in der Code-Karte; „Teilen“ Primär-, „Einstellungen ändern“ Textlink (DIV-156, F4)
+        expect(el.querySelector('.invite-code-card .invite-validity')).not.toBeNull();
+        expect(el.querySelector('.btn-share-invitation')!.getAttribute('fill')).toBeNull();
         expect(text(el, '.btn-change-cost-share')).toBe('groups.invitation.cost_share.btn_change');
+        expect(el.querySelector('.btn-change-cost-share')!.getAttribute('fill')).toBe('clear');
+        // Deaktivieren destruktiv und abgegrenzt: rot, hinter dem Trenner, als letzte Aktion
+        const revoke = el.querySelector('.btn-revoke-invitation')!;
+        expect(revoke.getAttribute('color')).toBe('danger');
+        expect(revoke.previousElementSibling?.classList).toContain('sheet-divider');
         expect(el.querySelector('.invite-rollback-notice')).toBeNull();
         expect(el.querySelector('a, [href], img, canvas, [class*="qr"]')).toBeNull();
         expect(el.textContent).not.toContain('http');
@@ -1086,27 +1113,31 @@ describe('MembersSheetComponent (DIV-80)', () => {
       });
 
       [
-        { name: 'null → ab Beitritt', start: null, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
-        { name: 'fehlend (altes Backend) → ab Beitritt', start: undefined, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
+        { name: 'null → ab Beitritt', start: null, expected: { modeKey: 'groups.invitation.cost_share.join_date', date: null } },
+        {
+          name: 'fehlend (altes Backend) → ab Beitritt', start: undefined,
+          expected: { modeKey: 'groups.invitation.cost_share.join_date', date: null },
+        },
         {
           name: 'Gruppenbeginn → ab Gruppenbeginn', start: GROUP_START,
-          expected: { key: 'groups.invitation.cost_share.setting_group_start', params: { date: '01.03.2025' } },
+          expected: { modeKey: 'groups.invitation.cost_share.group_start', date: '01.03.2025' },
         },
         {
-          name: 'anderer Tag → ab Datum', start: '2025-04-20',
-          expected: { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } },
+          name: 'anderer Tag → ab einem bestimmten Datum', start: '2025-04-20',
+          expected: { modeKey: 'groups.invitation.cost_share.custom', date: '20.04.2025' },
         },
       ].forEach(({ name, start, expected }) => {
-        it(`Einstellung des aktiven Codes: ${name} (AK 1)`, async () => {
+        it(`Einstellung des aktiven Codes als eigene Karte: ${name} (AK 1; DIV-156 AK3.2)`, async () => {
           const active = invitation(start === undefined ? {} : { costShareStart: start });
           const { el, component } = await inviteView(active);
 
           expect(component.activeSetting()).toEqual(expected);
-          expect(text(el, '.invite-setting span')).toBe(expected.key);
+          expect(text(el, '.invite-setting-mode')).toBe(expected.modeKey);
+          expect(text(el, '.invite-setting-date') ?? null).toBe(expected.date);
         });
       });
 
-      it('„Andere Beteiligung wählen“: Auswahl mit der aktuellen Einstellung; „Abbrechen“ zurück ohne Request', async () => {
+      it('„Einladungseinstellungen ändern“: Auswahl mit der aktuellen Einstellung; „Abbrechen“ zurück ohne Request', async () => {
         const { fixture, component, el } = await inviteView(invitation({ costShareStart: GROUP_START }));
         const before = invitationCalls.length;
 
@@ -1122,48 +1153,93 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(invitationCalls.length).toBe(before);
       });
 
-      describe('409 Konflikt (AK 2)', () => {
-        async function inConflict(active: unknown) {
+      describe('409 Konflikt (AK 2; DIV-156 AK4)', () => {
+        async function inConflict(active: unknown,
+                                  value: CostShareValue = { mode: 'CUSTOM', customDate: '2025-04-20' }) {
           const sheet = await inviteView(invitation());
           sheet.component.openSettings();
-          sheet.component.costShareForm.setValue({ mode: 'CUSTOM', customDate: '2025-04-20' });
+          sheet.component.costShareForm.setValue(value);
           sheet.component.submitCostShare();
           await answerCall(last('create'), conflict(active), sheet.fixture);
           return sheet;
         }
+        const row = (el: HTMLElement, which: 'previous' | 'new') =>
+          el.querySelector(`.replace-${which} .replace-setting`)!.textContent!.replace(/\s+/g, ' ').trim();
 
-        it('aktueller Code ab Beitritt: Meldung nennt die Einstellung; ohne Tipp kein weiterer Request', async () => {
-          const translate = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+        it('Bestätigungsfrage „Einladung ersetzen?“: Kopf ohne Gruppennamen, Intro, Warnung, kurze Buttons; ohne Tipp kein weiterer Request', async () => {
           const { component, el } = await inConflict({ known: true, costShareStart: null });
 
           expect(component.inviteStep()).toBe('conflict');
-          expect(text(el, '.invite-conflict')).toBe('groups.invitation.cost_share.conflict_message');
-          expect(component.conflictMessage()).toEqual({
-            key: 'groups.invitation.cost_share.conflict_message',
-            params: { setting: 'groups.invitation.cost_share.setting_join_date' },
-          });
-          expect(translate).toHaveBeenCalledWith('groups.invitation.cost_share.setting_join_date', undefined);
+          expect(component.replaceHeader()).toBeTrue();
+          expect(text(el, '.sheet-header h2')).toBe('groups.invitation.cost_share.replace_title');
+          expect((el.querySelector('.sheet-header > ion-icon') as HTMLIonIconElement).name).toBe('sync-outline');
+          expect(el.querySelector('.sheet-subtitle')).withContext('F3: kein Gruppenname').toBeNull();
+          expect(text(el, '.invite-conflict')).toBe('groups.invitation.cost_share.replace_intro');
+          expect(el.querySelector('.invite-conflict')!.getAttribute('role')).toBe('alert');
+          expect(text(el, '.replace-previous .replace-caption')).toBe('groups.invitation.cost_share.replace_previous');
+          expect(text(el, '.replace-new .replace-caption')).toBe('groups.invitation.cost_share.replace_new');
+          expect(text(el, '.replace-warning span')).toBe('groups.invitation.cost_share.replace_warning');
           expect(text(el, '.btn-replace-invitation')).toBe('groups.invitation.cost_share.btn_replace');
           expect(text(el, '.btn-keep-invitation')).toBe('groups.invitation.cost_share.btn_keep');
+          expect(el.querySelector('.btn-keep-invitation')!.getAttribute('fill')).toBe('outline');
           expect(calls('create').length).toBe(1);
+          expect(calls('create')[0].request).toEqual({ costShareMode: 'CUSTOM', costShareStart: '2025-04-20' });
           expect(calls('revoke')).toEqual([]);
         });
 
-        it('aktueller Code ab Gruppenbeginn: Einstellung „ab Gruppenbeginn“', async () => {
-          spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
-          const { component } = await inConflict({ known: true, costShareStart: GROUP_START });
+        [
+          {
+            name: 'ab Beitritt → eigenes Datum', active: { known: true, costShareStart: null },
+            value: { mode: 'CUSTOM' as const, customDate: '2025-04-20' },
+            previous: 'groups.invitation.cost_share.join_date', next: 'groups.invitation.cost_share.custom (20.04.2025)',
+          },
+          {
+            name: 'ab Gruppenbeginn → ab Beitritt', active: { known: true, costShareStart: GROUP_START },
+            value: { mode: 'JOIN_DATE' as const, customDate: null },
+            previous: 'groups.invitation.cost_share.group_start (01.03.2025)', next: 'groups.invitation.cost_share.join_date',
+          },
+          {
+            name: 'eigenes Datum → ab Gruppenbeginn', active: { known: true, costShareStart: '2025-04-20' },
+            value: { mode: 'GROUP_START' as const, customDate: null },
+            previous: 'groups.invitation.cost_share.custom (20.04.2025)',
+            next: 'groups.invitation.cost_share.group_start (01.03.2025)',
+          },
+        ].forEach(({ name, active, value, previous, next }) => {
+          it(`Gegenüberstellung bisherig/neu: ${name}`, async () => {
+            const { el } = await inConflict(active, value);
 
-          expect(component.conflictMessage()!.params).toEqual({ setting: 'groups.invitation.cost_share.setting_group_start' });
+            expect(row(el, 'previous')).toBe(previous);
+            expect(row(el, 'new')).toBe(next);
+          });
         });
 
-        it('Details fehlen/ungültig: neutrale Meldung ohne Einstellung (nie „ab Beitritt“), beide Buttons (F-003)', async () => {
+        it('gewähltes Datum gleich dem Gruppenbeginn bleibt „Ab einem bestimmten Datum“ (gewählter Modus, Codex-Review 2)', async () => {
+          const { el, component } = await inConflict({ known: true, costShareStart: null },
+            { mode: 'CUSTOM', customDate: GROUP_START });
+
+          expect(component.conflictComparison()!.requested)
+            .toEqual({ modeKey: 'groups.invitation.cost_share.custom', date: '01.03.2025' });
+          expect(row(el, 'new')).toBe('groups.invitation.cost_share.custom (01.03.2025)');
+        });
+
+        it('Details fehlen/ungültig: bisherige Einladung neutral (nie „ab Beitritt“), beide Buttons (F-003)', async () => {
           const { el, component } = await inConflict({ known: false });
 
-          expect(component.conflictMessage()).toEqual({ key: 'groups.invitation.cost_share.conflict_message_unknown' });
-          expect(text(el, '.invite-conflict')).toBe('groups.invitation.cost_share.conflict_message_unknown');
-          expect(el.textContent).not.toContain('setting_join_date');
+          expect(component.conflictComparison()!.previous).toBeNull();
+          expect(row(el, 'previous')).toBe('groups.invitation.cost_share.replace_previous_unknown');
+          expect(el.querySelector('.replace-previous')!.textContent).not.toContain('cost_share.join_date');
           expect(el.querySelector('.btn-replace-invitation')).not.toBeNull();
           expect(el.querySelector('.btn-keep-invitation')).not.toBeNull();
+        });
+
+        it('Schließen im Konfliktschritt sendet keinen Replace-Request', async () => {
+          const { el } = await inConflict({ known: true, costShareStart: null });
+
+          click(el, '.btn-close');
+
+          expect(calls('create').length).toBe(1);
+          expect(calls('create').some(call => (call.request as CreateInvitationRequest).replaceExisting)).toBeFalse();
+          expect(calls('revoke')).toEqual([]);
         });
 
         it('„Neuen Code … erstellen“: POST mit gleicher Auswahl und replaceExisting; danach der neue Code', async () => {
@@ -1178,8 +1254,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
           expect(component.inviteStep()).toBe('code');
           expect(text(el, '.invite-code')).toBe('NEU1-CODE');
-          expect(component.activeSetting()).toEqual(
-            { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } });
+          expect(component.activeSetting()).toEqual({ modeKey: 'groups.invitation.cost_share.custom', date: '20.04.2025' });
           expect(el.querySelector('.invite-rollback-notice')).toBeNull();
         });
 
@@ -1194,6 +1269,11 @@ describe('MembersSheetComponent (DIV-80)', () => {
           expect(component.inviteStep()).toBe('code');
           expect(text(el, '.invite-code')).toBe('ALT1-CODE');
           expect(calls('create').length).toBe(1);
+          expect((calls('create')[0].request as CreateInvitationRequest).replaceExisting).toBeUndefined();
+          // Kopf wieder „Personen einladen“ mit Gruppennamen
+          expect(component.replaceHeader()).toBeFalse();
+          expect(text(el, '.sheet-header h2')).toBe('groups.invitation.title');
+          expect(text(el, '.sheet-subtitle')).toBe('WG');
         });
 
         it('„Aktuellen Code behalten“, GET schlägt fehl: Toast, Konflikt bleibt', async () => {
@@ -1230,7 +1310,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
             await answerCall(last('create'), ok(invitation({ costShareStart: null })), fixture);
 
             expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
-            expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+            expect(text(el, '.invite-setting-mode')).toBe('groups.invitation.cost_share.join_date');
+            expect(el.querySelector('.invite-setting-date')).toBeNull();
             expect(text(el, '.invite-rollback-notice')).toBe('groups.invitation.cost_share.rollback_notice');
             expect(calls('create').length).toBe(1);
             expect(calls('revoke')).toEqual([]);
@@ -1978,7 +2059,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
     it('kein Überlauf; langer Name per Ellipsis, voller Text im DOM; ⋮ mindestens 44 px; „Personen einladen“ über der Liste', async () => {
       // Ohne Loader zeigt die Pipe den Schlüssel; für die Breite zählen die echten (kurzen) Texte
       const translate = TestBed.inject(TranslateService);
-      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members: 'MITGLIEDER', btn_invite: 'Personen einladen' } } }, true);
+      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members_count: 'MITGLIEDER · {{count}}', btn_invite: 'Personen einladen' } } }, true);
       translate.use('de');
       const longName = 'Maximiliane-Alexandra von Hohenzollern-Sigmaringen';
       // langer Name an einem Mitglied: der Owner bin ich, mein Name kommt aus dem Profil (DIV-124: aktuellste Quelle)
@@ -2039,7 +2120,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         const translate = TestBed.inject(TranslateService);
         translate.setTranslation('de', { groups: { members_sheet: {
           title: 'Mitglieder verwalten', btn_invite: 'Personen einladen',
-          section_members: 'MITGLIEDER', admin_badge: 'Admin', admin_hint: 'Der Gruppenadmin kann Mitglieder entfernen.',
+          section_members_count: 'MITGLIEDER · {{count}}', admin_badge: 'Admin', admin_hint: 'Der Gruppenadmin kann Mitglieder entfernen.',
         } } }, true);
         translate.use('de');
       });
@@ -2152,6 +2233,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
             await at200(el, fixture);
 
             withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity', '.invite-setting',
+              '.invite-setting-label', '.invite-setting-mode',
               '.btn-share-invitation', '.btn-change-cost-share', '.invite-hint', '.btn-revoke-invitation']);
             const code = el.querySelector('.invite-code') as HTMLElement;
             expect(code.textContent!.trim()).toBe('K7MX-9P4R');
@@ -2178,13 +2260,24 @@ describe('MembersSheetComponent (DIV-80)', () => {
             expect(sheet.el.querySelector('.invitation-status-error')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
           });
 
-          it(`keine aktive Einladung (${lang}): Auswahl mit Hinweisen und „Code erstellen“ ohne Überlauf`, async () => {
+          // DIV-156: Datumszeile nur bei „Ab einem bestimmten Datum“ – beide Zustände bei kleiner Breite
+          it(`keine aktive Einladung, ab Gruppenbeginn (${lang}): Karten, Hinweisbox und „Code erstellen“ ohne Überlauf, keine Datumszeile`, async () => {
             useLanguage(lang);
             const { fixture, component, el } = await invite(null);
             component.costShareForm.controls.mode.setValue('GROUP_START');
             await at200(el, fixture);
-            withinWidth(el, ['.option-join-date', '.option-group-start', '.option-custom', '.cost-share-date-item',
-              '.cost-share-hints', '.btn-create-invitation']);
+            withinWidth(el, ['.cost-share-question', '.option-join-date', '.option-group-start', '.option-custom',
+              '.cost-share-hints', '.hints-toggle', '.btn-create-invitation']);
+            expect(el.querySelector('.cost-share-date-item')).toBeNull();
+            expect(el.querySelector('.hints-toggle')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`keine aktive Einladung, ab einem bestimmten Datum (${lang}): Datumszeile und Hinweisbox ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, component, el } = await invite(null);
+            component.costShareForm.setValue({ mode: 'CUSTOM', customDate: '2025-04-20' });
+            await at200(el, fixture);
+            withinWidth(el, ['.option-custom', '.cost-share-date-item', '.cost-share-hints', '.btn-create-invitation']);
           });
 
           it(`Konflikt (${lang}): Meldung und beide Buttons ohne Überlauf, Ersetzen-Text vollständig`, async () => {
@@ -2195,7 +2288,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
               .resolve({ status: 'conflict', active: { known: true, costShareStart: null } });
             await settle();
             await at200(el, fixture);
-            withinWidth(el, ['.invite-conflict', '.btn-replace-invitation', '.btn-keep-invitation']);
+            withinWidth(el, ['.invite-conflict', '.replace-comparison', '.replace-previous .replace-setting',
+              '.replace-new .replace-setting', '.replace-warning', '.btn-replace-invitation', '.btn-keep-invitation']);
             const replace = el.querySelector('.btn-replace-invitation') as HTMLElement;
             expect(replace.textContent!.trim()).toBe({ de, en, es }[lang].groups.invitation.cost_share.btn_replace);
             expect(replace.scrollWidth).toBeLessThanOrEqual(replace.clientWidth + 0.5);

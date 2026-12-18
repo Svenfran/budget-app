@@ -164,12 +164,14 @@
   }
 }
 
+// Gültigkeit in der Code-Karte (DIV-156)
 .invite-validity {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 12px 0;
+  margin-top: 4px;
   color: var(--ion-color-medium);
+  font-size: 0.9em;
 
   ion-icon {
     flex-shrink: 0;
@@ -177,9 +179,86 @@
   }
 }
 
+// Beteiligungsbeginn als eigene Karte (DIV-156): Fläche wie die Code-Karte
+.invite-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--ion-color-step-75, var(--ion-color-light));
+
+  .invite-setting-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ion-color-medium);
+    font-size: 0.9em;
+
+    ion-icon {
+      flex-shrink: 0;
+      font-size: 1.3em;
+    }
+  }
+
+  .invite-setting-mode {
+    font-weight: 600;
+  }
+
+  .invite-setting-date {
+    color: var(--ion-color-medium);
+  }
+}
+
 // Buttons der Einladungsansicht: lange Übersetzungen umbrechen
 .invite-body ion-button {
   white-space: normal;
+}
+
+// Konfliktschritt (DIV-156): Gegenüberstellung als Karte, Warnung getönt; Text in normaler Farbe für den Kontrast
+.replace-comparison {
+  margin: 0 0 12px;
+  padding: 4px 16px;
+  border-radius: 10px;
+  background: var(--ion-color-step-75, var(--ion-color-light));
+}
+
+.replace-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+
+  & + & {
+    border-top: 1px solid var(--ion-color-step-200, var(--ion-color-medium-tint));
+  }
+}
+
+.replace-caption {
+  color: var(--ion-color-medium);
+  font-size: 0.9em;
+}
+
+.replace-setting {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.replace-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(var(--ion-color-warning-rgb), 0.14);
+  font-size: 0.9em;
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.3em;
+  }
 }
 
 // Ersetzen-Button: langer Text darf umbrechen

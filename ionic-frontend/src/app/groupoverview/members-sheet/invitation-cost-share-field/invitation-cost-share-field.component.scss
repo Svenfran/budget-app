@@ -1,22 +1,57 @@
 // Beteiligungsbeginn (DIV-135): Abstände und Datumszeile wie group-start-date-field (DIV-133).
-.cost-share-label {
-  margin: 4px 0 6px 12px;
-  font-size: 0.75em;
-  color: var(--ion-color-medium);
+// DIV-156: Frage als Überschrift der Auswahl
+.cost-share-question {
+  margin: 4px 0 12px;
+  font-weight: 600;
 }
 
+// Abstand über die Karten selbst statt `gap`: ion-radio-group bringt eigene Display-Regeln mit (wie .use-cases, DIV-114)
 .cost-share-modes {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
+.cost-share-option + .cost-share-option {
+  margin-top: 10px;
+}
+
+// Auswahlkarte nach dem Muster `.use-case-card` (Onboarding): Rahmen, ausgewählt mit Primärrand und getöntem Hintergrund
 .cost-share-option {
-  --padding-start: 12px;
-  --min-height: 44px;
+  --background: var(--ion-color-step-75, var(--ion-color-light));
+  --border-radius: 12px;
+  // Innenabstand im Radio statt im Item: so gehört die ganze Karte bis zum Rand zur Tippfläche (AK2.4)
+  --padding-start: 0;
+  --inner-padding-end: 0;
+  --min-height: 64px;
+  border: 1px solid var(--ion-color-step-200, var(--ion-color-medium-tint));
+  border-radius: 12px;
+
+  &.selected {
+    border-color: var(--ion-color-primary);
+    --background: rgba(var(--ion-color-primary-rgb), 0.12);
+  }
+
+  ion-radio {
+    align-self: stretch;
+    padding-inline: 14px;
+  }
 
   ion-radio::part(label) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-inline-start: 12px;
     white-space: normal;
   }
+}
+
+.option-title {
+  font-weight: 600;
+}
+
+.option-description {
+  font-size: 0.85rem;
+  color: var(--ion-color-medium);
 }
 
 .cost-share-date-item {
@@ -51,13 +86,61 @@
   color: var(--ion-color-danger);
 }
 
+// Hinweisbox bei festem Beginn (DIV-156): Fläche wie .admin-hint im Members-Sheet, Titel mit Info-Icon
 .cost-share-hints {
-  margin: 0 0 8px 0;
-  padding-inline-start: 28px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ion-color-step-75, var(--ion-color-light));
   font-size: 0.9em;
+}
+
+.hints-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.3em;
+  }
+}
+
+.hints-list {
+  margin: 6px 0 0;
+  padding-inline-start: 28px;
   color: var(--ion-color-medium);
 
   li + li {
     margin-top: 4px;
+  }
+}
+
+// Aufklapper als echter Button (Tastatur, Fokus), Touch-Ziel ≥ 44 px
+.hints-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ion-color-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--ion-color-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ion-icon {
+    flex-shrink: 0;
   }
 }

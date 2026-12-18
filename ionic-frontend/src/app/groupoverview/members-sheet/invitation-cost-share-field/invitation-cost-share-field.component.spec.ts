@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { IonicModule } from '@ionic/angular';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { REFERENCE_NOON } from 'src/testing/test-data';
 import { provideServiceTesting } from 'src/testing/test-providers';
@@ -8,7 +8,7 @@ import { costShareForm, CostShareFormGroup, costShareValidator, toCreateInvitati
 import { CostSharePickerRef, InvitationCostShareFieldComponent } from './invitation-cost-share-field.component';
 
 // DIV-135 (E17/E18, T34): Auswahl des Beteiligungsbeginns beim Erstellen einer Einladung
-describe('InvitationCostShareFieldComponent (DIV-135)', () => {
+describe('InvitationCostShareFieldComponent (DIV-135, DIV-156)', () => {
   let fixture: ComponentFixture<InvitationCostShareFieldComponent>;
   let component: InvitationCostShareFieldComponent;
   let form: CostShareFormGroup;
@@ -55,57 +55,152 @@ describe('InvitationCostShareFieldComponent (DIV-135)', () => {
 
   afterEach(() => jasmine.clock().uninstall());
 
-  it('drei Optionen, Standard „Ab Beitritt“: Datumszeile gesperrt, keine Hinweise; Gruppenbeginn als dd.MM.yyyy', () => {
+  const selected = () => Array.from(el().querySelectorAll('.cost-share-option.selected')).map(item => item.classList[1]);
+  const hints = () => Array.from(el().querySelectorAll('.cost-share-hints li')) as HTMLElement[];
+
+  it('Frage und drei Karten mit Titel und Erklärung; Standard „Ab Beitritt“ ausgewählt, ohne Datumszeile und Hinweise (DIV-156)', () => {
+    expect(text('.cost-share-question')).toBe('groups.invitation.cost_share.question');
     expect(Array.from(el().querySelectorAll('ion-radio')).map(radio => radio.getAttribute('value') ?? (radio as HTMLIonRadioElement).value))
       .toEqual(['JOIN_DATE', 'GROUP_START', 'CUSTOM']);
-    expect(text('.option-join-date')).toBe('groups.invitation.cost_share.join_date');
-    expect(text('.option-group-start')).toBe('groups.invitation.cost_share.group_start');
+    expect(text('.option-join-date .option-title')).toBe('groups.invitation.cost_share.join_date');
+    expect(text('.option-join-date .option-description')).toBe('groups.invitation.cost_share.join_date_desc');
+    expect(text('.option-group-start .option-title')).toBe('groups.invitation.cost_share.group_start');
+    expect(text('.option-group-start .option-description')).toBe('groups.invitation.cost_share.group_start_desc');
+    expect(text('.option-custom .option-title')).toBe('groups.invitation.cost_share.custom');
+    expect(text('.option-custom .option-description')).toBe('groups.invitation.cost_share.custom_desc');
     expect(component.groupStartText).toBe('01.03.2025');
-    expect(dateItem().disabled).toBeTrue();
-    expect(text('.cost-share-date-item .date-value')).toBe('groups.invitation.cost_share.date_placeholder');
+    expect(selected()).toEqual(['option-join-date']);
+    expect(dateItem()).toBeNull();
     expect(el().querySelector('.cost-share-hints')).toBeNull();
 
     component.openDatePicker();
     expect(component.openPicker()).toBeFalse();
   });
 
-  it('fester Beginn (Gruppenbeginn oder Datum): die vier Hinweise ohne Zahlen', () => {
+  it('Gruppenbeginn in der Erklärung als dd.MM.yyyy', () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', { groups: { invitation: { cost_share: { group_start_desc: 'Seit {{date}}.' } } } });
+    translate.use('de');
+    detect();
+    expect(text('.option-group-start .option-description')).toBe('Seit 01.03.2025.');
+  });
+
+  it('Auswahl über die Karte: Klick auf das Radio der Karte wählt sie aus, Markierung folgt', async () => {
+    jasmine.clock().uninstall();
+    await ionicReady(el());
+    (el().querySelector('.option-custom ion-radio') as HTMLElement).click();
+    await ionicReady(el());
+    detect();
+
+    expect(form.controls.mode.value).toBe('CUSTOM');
+    expect(selected()).toEqual(['option-custom']);
+    jasmine.clock().install();
+  });
+
+  // Codex-Implementierungsreview (AK2.4): auch ein Tipp nahe am Kartenrand (alle vier Seiten; Ecken sind abgerundet) wählt die Karte
+  [
+    { name: 'links mittig', at: (box: DOMRect) => [box.left + 3, box.top + box.height / 2] },
+    { name: 'oben mittig', at: (box: DOMRect) => [box.left + box.width / 2, box.top + 3] },
+    { name: 'rechts mittig', at: (box: DOMRect) => [box.right - 3, box.top + box.height / 2] },
+    { name: 'unten mittig', at: (box: DOMRect) => [box.left + box.width / 2, box.bottom - 3] },
+  ].forEach(({ name, at }) => {
+    it(`gesamte Optionsfläche: Tipp auf den Kartenrand (${name}) wählt die Karte aus`, async () => {
+      jasmine.clock().uninstall();
+      // feste Lage im Viewport (wie die Layouttests), sonst liefert elementFromPoint in der vollen Suite nichts
+      Object.assign(el().style, { position: 'fixed', top: '0', left: '0', width: '360px', zIndex: '10000', display: 'block' });
+      detect();
+      await ionicReady(el());
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const card = el().querySelector('.option-group-start') as HTMLElement;
+      const [x, y] = at(card.getBoundingClientRect());
+      const target = document.elementFromPoint(x, y) as HTMLElement | null;
+      expect(target && card.contains(target)).withContext('Punkt gehört zur Karte').toBeTrue();
+
+      target!.click();
+      await ionicReady(el());
+      detect();
+
+      expect(form.controls.mode.value).toBe('GROUP_START');
+      expect(selected()).toEqual(['option-group-start']);
+      jasmine.clock().install();
+    });
+  });
+
+  it('Radiogruppe ist mit der Frage beschriftet (Screenreader)', () => {
+    const group = el().querySelector('ion-radio-group') as HTMLElement;
+    const labelId = group.getAttribute('aria-labelledby');
+    expect(labelId).toBe('cost-share-question');
+    expect(el().querySelector(`#${labelId}`)?.classList).toContain('cost-share-question');
+  });
+
+  it('fester Beginn (Gruppenbeginn oder Datum): Hinweisbox mit drei sichtbaren Schutzhinweisen, Wiederverwendbarkeit aufklappbar', () => {
     for (const mode of ['GROUP_START', 'CUSTOM'] as const) {
       component.changeMode(mode);
       detect();
-      expect(Array.from(el().querySelectorAll('.cost-share-hints li')).map(li => li.textContent!.trim())).toEqual([
+      expect(text('.cost-share-hints .hints-title')).toBe('groups.invitation.cost_share.hints_title');
+      expect(hints().map(li => li.textContent!.trim())).toEqual([
         'groups.invitation.cost_share.hint_redistribute', 'groups.invitation.cost_share.hint_settled',
-        'groups.invitation.cost_share.hint_anyone', 'groups.invitation.cost_share.hint_removal',
+        'groups.invitation.cost_share.hint_removal', 'groups.invitation.cost_share.hint_anyone',
       ]);
+      expect(hints().map(li => li.hidden)).withContext('nur „Code wiederverwendbar“ eingeklappt').toEqual([false, false, false, true]);
     }
     component.changeMode('JOIN_DATE');
     detect();
     expect(el().querySelector('.cost-share-hints')).toBeNull();
   });
 
-  it('„Ab Datum“ gibt die Datumszeile frei; unbekannter Wert ändert nichts', () => {
+  it('„Weitere Hinweise“: echter Button mit aria-expanded/aria-controls, blendet den Hinweis ein und aus', () => {
+    component.changeMode('GROUP_START');
+    detect();
+    const toggle = el().querySelector('.hints-toggle') as HTMLButtonElement;
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle.type).toBe('button');
+    expect(toggle.getAttribute('aria-controls')).toBe('cost-share-more-hints');
+    expect(el().querySelector('#cost-share-more-hints')?.classList).toContain('hint-anyone');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent!.trim()).toBe('groups.invitation.cost_share.hints_more');
+
+    toggle.click();
+    detect();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent!.trim()).toBe('groups.invitation.cost_share.hints_less');
+    expect(hints()[3].hidden).toBeFalse();
+
+    toggle.click();
+    detect();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(hints()[3].hidden).toBeTrue();
+  });
+
+  it('„Ab einem bestimmten Datum“ zeigt die Datumszeile; unbekannter Wert ändert nichts', () => {
     component.changeMode('CUSTOM');
     detect();
     expect(form.controls.mode.value).toBe('CUSTOM');
+    expect(dateItem()).not.toBeNull();
     expect(dateItem().disabled).toBeFalse();
+    expect(text('.cost-share-date-item .date-caption')).toBe('groups.invitation.cost_share.date_label');
+    expect(text('.cost-share-date-item .date-value')).toBe('groups.invitation.cost_share.date_placeholder');
     expect(el().querySelector('.error-cost-share-date')).withContext('Fehler erst nach Erstellversuch').toBeNull();
 
     component.changeMode('TODAY');
     expect(form.controls.mode.value).toBe('CUSTOM');
   });
 
-  it('Umschalten ändert die Höhe der Datumszeile nicht', async () => {
-    jasmine.clock().uninstall();
-    await ionicReady(el());
-    const before = dateItem().getBoundingClientRect().height;
+  it('Datumszeile nur bei „Ab einem bestimmten Datum“; das gewählte Datum bleibt beim Umschalten erhalten', () => {
+    component.changeMode('CUSTOM');
+    form.controls.customDate.setValue('2025-04-20');
+    detect();
+    expect(text('.cost-share-date-item .date-value')).toBe('20.04.2025');
+
+    component.changeMode('GROUP_START');
+    detect();
+    expect(dateItem()).toBeNull();
+    expect(form.controls.customDate.value).toBe('2025-04-20');
+    expect(toCreateInvitationRequest(form.getRawValue(), false)).toEqual({ costShareMode: 'GROUP_START' });
 
     component.changeMode('CUSTOM');
     detect();
-    await ionicReady(el());
-
-    expect(dateItem().getBoundingClientRect().height).toBe(before);
-    expect(component.openPicker()).toBeFalse();
-    jasmine.clock().install();
+    expect(text('.cost-share-date-item .date-value')).toBe('20.04.2025');
   });
 
   // T34: der UTC-Tag hängt nicht von der Zeitzone des Geräts ab (Instants kurz nach UTC-Mitternacht bzw. abends)

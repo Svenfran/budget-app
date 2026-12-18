@@ -18,7 +18,8 @@ import { GroupInvitationService } from 'src/app/service/group-invitation.service
 import { ShareService } from 'src/app/service/share.service';
 import { ActiveCostShare, GroupInvitationDto } from '../model/group-invitation-dto';
 import {
-  costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, toCreateInvitationRequest,
+  costShareDisplay, costShareEchoMissing, costShareForm, costShareModeKey, costShareSetting, costShareValidator,
+  initialCostShareValue, toCreateInvitationRequest,
 } from './invitation-cost-share';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
@@ -36,8 +37,20 @@ export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
  * Beteiligungsbeginns mit „Code erstellen“, `conflict` = aktiver Code mit anderer Einstellung (409), ausdrücklich ersetzen.
  */
 export type InviteStep = 'code' | 'settings' | 'conflict';
-/** Übersetzungsschlüssel mit Parametern für die Anzeige. */
-export interface I18nText { key: string; params?: Record<string, string> }
+
+/** Anzeige einer Einstellung (DIV-156): Modus als i18n-Key, Datum bereits als dd.MM.yyyy. */
+export interface SettingDisplay {
+  modeKey: string;
+  date: string | null;
+}
+/**
+ * Gegenüberstellung im Konfliktschritt (DIV-156): bisherige Einstellung des aktiven Codes (`null` = Details unbekannt)
+ * und die gewünschte aus der Auswahl.
+ */
+export interface ConflictComparison {
+  previous: SettingDisplay | null;
+  requested: SettingDisplay;
+}
 
 /** Intervall, in dem die Restgültigkeit der Einladung neu berechnet wird, solange das Sheet offen ist. */
 export const INVITATION_TICK_MS = 60_000;
@@ -160,22 +173,14 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   readonly conflictActive = signal<ActiveCostShare | null>(null);
   /** Backend hat den festen Beginn nicht übernommen (R2 Kap. 17.2): Hinweis beim Code, bis zur nächsten Aktion. */
   readonly rollbackNotice = signal(false);
-  /** Einstellung des angezeigten Codes. */
-  readonly activeSetting = computed(() => {
+  /** Einstellung des angezeigten Codes für die Einstellungskarte (DIV-156): Modus und – bei festem Beginn – Datum. */
+  readonly activeSetting = computed((): SettingDisplay | null => {
     const active = this.activeInvitation();
-    return active ? this.settingText(active.costShareStart) : null;
+    return active ? this.settingDisplay(active.costShareStart) : null;
   });
-  /** Meldung im Konfliktschritt: mit Einstellung nur bei gültigen Details, sonst ohne (nie „ab Beitritt“, F-003). */
-  readonly conflictMessage = computed((): I18nText | null => {
-    const active = this.conflictActive();
-    if (!active) return null;
-    if (!active.known) return { key: 'groups.invitation.cost_share.conflict_message_unknown' };
-    const setting = this.settingText(active.costShareStart);
-    return {
-      key: 'groups.invitation.cost_share.conflict_message',
-      params: { setting: this.translate.instant(setting.key, setting.params) },
-    };
-  });
+  /** Konfliktschritt sichtbar: Kopf „Einladung ersetzen?“ mit Sync-Icon, ohne Gruppennamen (DIV-156, F3). */
+  readonly replaceHeader = computed(() => this.view() === 'invite' && this.invitationState() === 'loaded'
+    && this.inviteStep() === 'conflict' && !!this.conflictActive());
   private invitationGeneration = 0;
   /** Laden für diese Admin-Phase gestartet (Admin-Start-Effect lädt einmal; Admin-Verlust setzt zurück). */
   private invitationStarted = false;
@@ -445,7 +450,21 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     this.createInvitation(false);
   }
 
-  /** „Neuen Code mit dieser Einstellung erstellen (alter Code wird ungültig)“: erst hier `replaceExisting: true`. */
+  /**
+   * Gegenüberstellung im Konfliktschritt (DIV-156, AK4.2): bisherige Einstellung aus dem 409 – unbekannte Details als
+   * `null`, angezeigt neutral, nie als „ab Beitritt“ (F-003) – und die gewünschte aus der Auswahl. Bewusst eine Methode,
+   * kein `computed`: die Auswahl ist ein FormGroup ohne Signal; im Konfliktschritt ist sie nicht änderbar.
+   */
+  conflictComparison(): ConflictComparison | null {
+    const active = this.conflictActive();
+    if (!active) return null;
+    return {
+      previous: active.known ? this.settingDisplay(active.costShareStart) : null,
+      requested: this.requestedDisplay(),
+    };
+  }
+
+  /** „Neuen Code erstellen“ im Konfliktschritt (DIV-156): erst hier `replaceExisting: true`. */
   replaceInvitation() {
     if (this.closed || this.invitationBusy() || !this.isAdmin() || this.inviteStep() !== 'conflict') return;
     this.costShareForm.updateValueAndValidity();
@@ -662,16 +681,20 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
     if (this.revokePending()) this.dismissOpenAlert();
   }
 
-  /** Anzeige einer Code-Einstellung (`costShareSetting`): ab Beitritt, ab Gruppenbeginn (Datum) oder ab Datum. */
-  private settingText(costShareStart: string | null | undefined): I18nText {
-    const setting = costShareSetting(costShareStart, this.groupStartDay());
-    switch (setting.kind) {
-      case 'join_date': return { key: 'groups.invitation.cost_share.setting_join_date' };
-      case 'group_start':
-        return { key: 'groups.invitation.cost_share.setting_group_start', params: { date: formatDisplayDate(setting.day) } };
-      case 'custom':
-        return { key: 'groups.invitation.cost_share.setting_custom', params: { date: formatDisplayDate(setting.day) } };
-    }
+  /** Modus-Key und Datum (dd.MM.yyyy) einer bekannten Code-Einstellung (`costShareSetting`, DIV-156). */
+  private settingDisplay(costShareStart: string | null | undefined): SettingDisplay {
+    const display = costShareDisplay(costShareSetting(costShareStart, this.groupStartDay()));
+    return { modeKey: display.modeKey, date: display.day ? formatDisplayDate(display.day) : null };
+  }
+
+  /**
+   * Gewünschte Einstellung aus der Auswahl, wie sie gesendet wurde: der gewählte Modus, bei festem Beginn mit Datum
+   * (Gruppenbeginn bzw. eigener Tag). Ein eigener Tag gleich dem Gruppenbeginn bleibt „Ab einem bestimmten Datum“.
+   */
+  private requestedDisplay(): SettingDisplay {
+    const { mode, customDate } = this.costShareForm.getRawValue();
+    const day = mode === 'GROUP_START' ? this.groupStartDay() : mode === 'CUSTOM' ? customDate : null;
+    return { modeKey: costShareModeKey(mode), date: day ? formatDisplayDate(day) : null };
   }
 
   private showToast(key: string) {
