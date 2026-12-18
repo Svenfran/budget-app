@@ -1,7 +1,7 @@
 import { Component, computed, effect, OnInit, signal, ViewChild } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { IonDatetime, LoadingController, MenuController } from '@ionic/angular';
+import { IonDatetime, LoadingController, MenuController, Platform } from '@ionic/angular';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { CartService } from '../service/cart.service';
@@ -20,6 +20,12 @@ import { formatDisplayDate, groupMinDay, utcToday } from '../iso-day';
 import { amountFromInput, amountInputText, formattedAmountInput } from 'src/app/service/amount';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 
+
+/**
+ * Priorität des Zurück-Handlers während des Speicherns (DIV-136): über dem App-Handler (10, navigiert zurück), unter
+ * Ionic-Overlays (100), damit z. B. ein Hinweis-Dialog weiterhin per Zurück schließt.
+ */
+const SAVE_BACK_BUTTON_PRIORITY = 50;
 
 @Component({
   selector: 'app-new-edit-cart',
@@ -91,7 +97,8 @@ export class NewEditCartPage implements OnInit {
     private loadingCtrl: LoadingController,
     private router: Router,
     private translate: TranslateService,
-    private langService: LanguageService
+    private langService: LanguageService,
+    private platform: Platform
   ) {
     effect(() => {
       const activeGroup = this.groupService.activeGroup();
@@ -210,54 +217,61 @@ export class NewEditCartPage implements OnInit {
   }
 
   onCreateCart(categoryDto: CategoryDto) {
-    const visit = this.startSave();
-    this.loadingCtrl.create({
-      message: this.translate.instant("carts.loading_add")
-    }).then(async loadingEl => {
-      // Der Dialog überdeckt das Formular, damit es während des Speicherns nicht mehr geändert wird (DIV-136)
-      await loadingEl.present();
-      const newCart: Cart = {
-        id: null,
-        title: this.form.value.title.trim(),
-        description: this.form.value.description.trim(),
-        // Feld zeigt „42,45“ (Komma), der Request braucht die Zahl
-        amount: amountFromInput(this.form.value.amount)!,
-        datePurchased: this.getDateFromString(this.form.value.datePurchased),
-        groupId: this.activeGroup.id,
-        userDto: null!,
-        categoryDto: categoryDto,
-        recurrenceType: this.form.value.recurrenceType
-      }
-      const saved = await this.cartService.addCart(newCart);
-      loadingEl.dismiss();
-      this.afterSave(saved, visit);
-    })
+    // Request sofort aus dem eben geprüften Formular, nicht erst nach dem Ladedialog (DIV-136)
+    const newCart: Cart = {
+      id: null,
+      title: this.form.value.title.trim(),
+      description: this.form.value.description.trim(),
+      // Feld zeigt „42,45“ (Komma), der Request braucht die Zahl
+      amount: amountFromInput(this.form.value.amount)!,
+      datePurchased: this.getDateFromString(this.form.value.datePurchased),
+      groupId: this.activeGroup.id,
+      userDto: null!,
+      categoryDto: categoryDto,
+      recurrenceType: this.form.value.recurrenceType
+    }
+    this.save(() => this.cartService.addCart(newCart), "carts.loading_add");
   }
 
   onUpdateCart(categoryDto: CategoryDto) {
+    // Request sofort aus dem eben geprüften Formular, nicht erst nach dem Ladedialog (DIV-136)
+    const updatedCart: Cart = {
+      id: this.form.value.id,
+      title: this.form.value.title.trim(),
+      description: this.form.value.description.trim(),
+      amount: amountFromInput(this.form.value.amount)!,
+      datePurchased: this.getDateFromString(this.form.value.datePurchased),
+      groupId: this.activeGroup.id,
+      userDto: null!,
+      categoryDto: categoryDto,
+      recurrenceType: this.form.value.recurrenceType,
+      hasActiveTemplate: this.hasActiveTemplate,
+      templateUpdateSelected: this.form.value.templateUpdateSelected
+    }
+    this.save(() => this.cartService.updateCart(updatedCart), "carts.loading_update");
+  }
+
+  /**
+   * Speicherablauf (DIV-136): Android-Zurück ist bis zur Antwort gesperrt (sonst verließe der App-Handler die Seite
+   * unter dem Ladedialog); der Ladedialog überdeckt das Formular. Lässt sich der Dialog nicht anzeigen, wird trotzdem
+   * gespeichert. Der CartService weist nie zurück; nach der Antwort werden Dialog und Zurück-Taste immer freigegeben.
+   */
+  private async save(send: () => Promise<boolean>, loadingKey: string): Promise<void> {
     const visit = this.startSave();
-    this.loadingCtrl.create({
-      message: this.translate.instant("carts.loading_update")
-    }).then(async loadingEl => {
-      // Der Dialog überdeckt das Formular, damit es während des Speicherns nicht mehr geändert wird (DIV-136)
+    const backGuard = this.platform.backButton.subscribeWithPriority(SAVE_BACK_BUTTON_PRIORITY, () => {
+      // bewusst nichts: während des Speicherns nicht zurück
+    });
+    let loadingEl: HTMLIonLoadingElement | undefined;
+    try {
+      loadingEl = await this.loadingCtrl.create({ message: this.translate.instant(loadingKey) });
       await loadingEl.present();
-      const updatedCart: Cart = {
-        id: this.form.value.id,
-        title: this.form.value.title.trim(),
-        description: this.form.value.description.trim(),
-        amount: amountFromInput(this.form.value.amount)!,
-        datePurchased: this.getDateFromString(this.form.value.datePurchased),
-        groupId: this.activeGroup.id,
-        userDto: null!,
-        categoryDto: categoryDto,
-        recurrenceType: this.form.value.recurrenceType,
-        hasActiveTemplate: this.hasActiveTemplate,
-        templateUpdateSelected: this.form.value.templateUpdateSelected
-      }
-      const saved = await this.cartService.updateCart(updatedCart);
-      loadingEl.dismiss();
-      this.afterSave(saved, visit);
-    })
+    } catch (err) {
+      console.error('Ladedialog konnte nicht angezeigt werden:', err);
+    }
+    const saved = await send();
+    backGuard.unsubscribe();
+    loadingEl?.dismiss();
+    this.afterSave(saved, visit);
   }
 
   /** Merkt den laufenden Request und liefert den Besuch, zu dem seine Antwort gehört (DIV-136). */

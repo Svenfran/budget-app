@@ -216,6 +216,14 @@ describe('NewEditCartPage', () => {
   describe('Speichern wartet auf die Antwort (DIV-136)', () => {
     let saveResults: ((saved: boolean) => void)[];
 
+    beforeEach(() => saveResults = []);
+    // Offene Speicherungen beenden: sonst bleibt ihr Zurück-Handler am (globalen) document registriert und stört
+    // spätere Tests, die `ionBackButton` auslösen.
+    afterEach(async () => {
+      saveResults.forEach(resolve => resolve(false));
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+
     /** addCart/updateCart bleiben offen, bis der Test `saveResults[i](…)` aufruft. */
     function holdSaves() {
       saveResults = [];
@@ -344,6 +352,60 @@ describe('NewEditCartPage', () => {
       expect(navigate).not.toHaveBeenCalled();
       expect(page.form.value.title).toBe('Neuer Besuch');
       expect(page.saving).toBeFalse();
+    });
+
+    /** Simuliert Android-Zurück wie Ionic (`ionBackButton`) und liefert die registrierten Handler-Prioritäten. */
+    function backButtonPriorities(): { priority: number; handler: () => void }[] {
+      const registered: { priority: number; handler: () => void }[] = [];
+      document.dispatchEvent(new CustomEvent('ionBackButton', {
+        detail: { register: (priority: number, handler: () => void) => registered.push({ priority, handler }) },
+      }));
+      return registered;
+    }
+
+    // Codex-Implementierungsreview 2, F-001: Android-Zurück verlässt die Seite nicht, solange gespeichert wird
+    it('fängt Android-Zurück während des Speicherns über dem App-Handler (10) ab und gibt es danach frei', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      const waehrend = backButtonPriorities().filter(r => r.priority > 10);
+      expect(waehrend.length).toBe(1);
+      waehrend[0].handler();
+      expect(navigate).not.toHaveBeenCalled();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
+    });
+
+    // Codex-Implementierungsreview 2, F-002: gesendet wird, was beim Absenden geprüft wurde
+    it('eine Änderung zwischen Absenden und Anzeigen des Ladedialogs wird nicht mitgesendet', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      page.form.patchValue({ title: 'Später geändert' });
+      await resolveLoadings();
+
+      expect(cartService.addCart).toHaveBeenCalledOnceWith(jasmine.objectContaining({ title: 'Pizza groß', amount: 15 }));
+    });
+
+    // Codex-Implementierungsreview 2, F-003: ohne Ladedialog wird trotzdem gespeichert und die Sperre wieder aufgehoben
+    it('Ladedialog lässt sich nicht erzeugen: speichert trotzdem, nach einem Fehler ist Speichern wieder möglich', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      loadingCreate.and.rejectWith(new Error('overlay'));
+      fillAndSubmit();
+      await settle();
+
+      expect(cartService.addCart).toHaveBeenCalledTimes(1);
+      saveResults[0](false);
+      await settle();
+
+      expect(page.saving).toBeFalse();
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
     });
 
     it('Seite vor der Antwort verlassen: ein späterer Erfolg navigiert nicht erneut', async () => {
