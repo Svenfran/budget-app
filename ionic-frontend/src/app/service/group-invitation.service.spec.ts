@@ -124,10 +124,12 @@ describe('GroupInvitationService (DIV-126)', () => {
 
     it('Erfolg und Fehler nach isCurrent = false → stale', async () => {
       let current = true;
-      const ok = service.createInvitation(groupId, { isCurrent: () => current });
-      const failed = service.createInvitation(groupId, { isCurrent: () => current });
+      const ok = service.createInvitation(groupId, undefined, { isCurrent: () => current });
+      const failed = service.createInvitation(groupId, undefined, { isCurrent: () => current });
       current = false;
       const [first, second] = http.match(url);
+      // DIV-135: ohne Request weiterhin der Legacy-POST ohne Body, auch mit Options an dritter Stelle
+      expect([first.request.body, second.request.body]).toEqual([null, null]);
       first.flush(invitation, { status: 201, statusText: 'Created' });
       second.flush(null, serverError);
       expect(await ok).toEqual({ status: 'stale' });
@@ -138,6 +140,87 @@ describe('GroupInvitationService (DIV-126)', () => {
       const result = service.createInvitation(groupId);
       session++;
       http.expectOne(url).flush(null, serverError);
+      expect(await result).toEqual({ status: 'stale' });
+    });
+  });
+
+  // DIV-135 (T24): Einladung mit Beteiligungsbeginn
+  describe('createInvitation mit Request', () => {
+    const conflict = (details?: unknown) => http.expectOne(url).flush(
+      { code: 'INVITATION_SETTINGS_CONFLICT', message: 'x', ...(details === undefined ? {} : { details }) },
+      { status: 409, statusText: 'Conflict' });
+
+    [
+      { name: 'ab Beitritt', request: { costShareMode: 'JOIN_DATE' as const } },
+      { name: 'ab Gruppenbeginn', request: { costShareMode: 'GROUP_START' as const } },
+      { name: 'eigenes Datum', request: { costShareMode: 'CUSTOM' as const, costShareStart: '2026-10-01' } },
+      { name: 'Ersetzen nach Bestätigung', request: { costShareMode: 'CUSTOM' as const, costShareStart: '2026-10-01', replaceExisting: true as const } },
+    ].forEach(({ name, request }) => {
+      it(`sendet den Request unverändert als Body (${name})`, async () => {
+        const result = service.createInvitation(groupId, request);
+        const req = http.expectOne(url);
+        expect(req.request.method).toBe('POST');
+        expect(req.request.body).toEqual(request);
+        req.flush({ ...invitation, costShareStart: '2026-10-01' }, { status: 201, statusText: 'Created' });
+        expect(await result).toEqual({ status: 'ok', invitation: { ...invitation, costShareStart: '2026-10-01' } });
+      });
+    });
+
+    it('409 INVITATION_SETTINGS_CONFLICT mit Datum → conflict, Einstellung bekannt', async () => {
+      const result = service.createInvitation(groupId, { costShareMode: 'JOIN_DATE' });
+      conflict({ costShareStart: '2026-01-15' });
+      expect(await result).toEqual({ status: 'conflict', active: { known: true, costShareStart: '2026-01-15' } });
+    });
+
+    it('409 mit costShareStart null → conflict, aktiver Code ab Beitritt', async () => {
+      const result = service.createInvitation(groupId, { costShareMode: 'GROUP_START' });
+      conflict({ costShareStart: null });
+      expect(await result).toEqual({ status: 'conflict', active: { known: true, costShareStart: null } });
+    });
+
+    // F-003: fehlende oder kaputte Details nie als „ab Beitritt“ deuten
+    [
+      { name: 'details fehlt', details: undefined },
+      { name: 'details ist kein Objekt', details: 'egal' },
+      { name: 'details ist ein Array', details: ['2026-01-15'] },
+      { name: 'Key fehlt', details: { other: 1 } },
+      { name: 'Wert ist eine Zahl', details: { costShareStart: 20260115 } },
+      { name: 'Wert ist leer', details: { costShareStart: '' } },
+      { name: 'Wert ist kein ISO-Tag', details: { costShareStart: '15.01.2026' } },
+      { name: 'unmöglicher Tag', details: { costShareStart: '2026-02-31' } },
+    ].forEach(({ name, details }) => {
+      it(`409 mit ungültigen Details (${name}) → conflict, Einstellung unbekannt`, async () => {
+        const result = service.createInvitation(groupId, { costShareMode: 'JOIN_DATE' });
+        conflict(details);
+        expect(await result).toEqual({ status: 'conflict', active: { known: false } });
+      });
+    });
+
+    it('400 INVITATION_COST_SHARE_START_INVALID → invalid_start', async () => {
+      const result = service.createInvitation(groupId, { costShareMode: 'CUSTOM', costShareStart: '2026-12-31' });
+      http.expectOne(url).flush({ code: 'INVITATION_COST_SHARE_START_INVALID', message: 'x' },
+        { status: 400, statusText: 'Bad Request' });
+      expect(await result).toEqual({ status: 'invalid_start' });
+    });
+
+    [
+      { name: '409 ohne Code', body: 'Conflict', status: 409 },
+      { name: '409 mit anderem Code', body: { code: 'INVITATION_START_INVALID', message: 'x' }, status: 409 },
+      { name: '400 ohne Code', body: null, status: 400 },
+      { name: 'Konflikt-Code mit falschem Status', body: { code: 'INVITATION_SETTINGS_CONFLICT', message: 'x' }, status: 500 },
+    ].forEach(({ name, body, status }) => {
+      it(`${name} → error`, async () => {
+        const result = service.createInvitation(groupId, { costShareMode: 'JOIN_DATE' });
+        http.expectOne(url).flush(body, { status, statusText: 'x' });
+        expect(await result).toEqual({ status: 'error' });
+      });
+    });
+
+    it('Konflikt nach isCurrent = false → stale', async () => {
+      let current = true;
+      const result = service.createInvitation(groupId, { costShareMode: 'JOIN_DATE' }, { isCurrent: () => current });
+      current = false;
+      conflict({ costShareStart: null });
       expect(await result).toEqual({ status: 'stale' });
     });
   });
@@ -285,6 +368,25 @@ describe('GroupInvitationService – Beitreten (DIV-127)', () => {
       expect(group.userDto).toEqual(jasmine.objectContaining({ id: 9, userName: 'Montse' }));
     });
 
+    // DIV-135 (T25): Bestätigung des angezeigten Beginns
+    it('mit confirmedCostShareStart → Code und Bestätigung im Body, Tag unverändert', async () => {
+      const result = service.acceptInvitation('K7MX-9P4R', '2026-10-01');
+      const req = http.expectOne(acceptUrl);
+      expect(req.request.body).toEqual({ code: 'K7MX-9P4R', confirmedCostShareStart: '2026-10-01' });
+      req.flush(joinedResponse);
+      expect((await result).status).toBe('ok');
+    });
+
+    it('409 INVITATION_START_CONFIRMATION_REQUIRED → error mit der Fehlerantwort (Auswertung im Flow)', async () => {
+      const result = service.acceptInvitation('K7MX-9P4R', '2026-10-01');
+      http.expectOne(acceptUrl).flush(
+        { code: 'INVITATION_START_CONFIRMATION_REQUIRED', message: 'x', details: { costShareStart: '2026-12-14', startResult: 'CONFLICT_EARLIER_MEMBERSHIP' } },
+        { status: 409, statusText: 'Conflict' });
+      const outcome = await result;
+      expect(outcome.status).toBe('error');
+      expect((outcome as { error: HttpErrorResponse }).error.error.code).toBe('INVITATION_START_CONFIRMATION_REQUIRED');
+    });
+
     it('403 MEMBER_ALREADY_EXISTS → error mit der Fehlerantwort', async () => {
       const result = service.acceptInvitation('K7MX-9P4R');
       http.expectOne(acceptUrl).flush({ code: 'MEMBER_ALREADY_EXISTS', message: 'Member already exists' },
@@ -296,10 +398,12 @@ describe('GroupInvitationService – Beitreten (DIV-127)', () => {
 
     it('Erfolg und Fehler nach isCurrent = false → stale', async () => {
       let current = true;
-      const ok = service.acceptInvitation('K7MX-9P4R', { isCurrent: () => current });
-      const failed = service.acceptInvitation('K7MX-9P4R', { isCurrent: () => current });
+      const ok = service.acceptInvitation('K7MX-9P4R', undefined, { isCurrent: () => current });
+      const failed = service.acceptInvitation('K7MX-9P4R', undefined, { isCurrent: () => current });
       current = false;
       const [first, second] = http.match(acceptUrl);
+      // DIV-135: ohne Bestätigung weiterhin nur der Code, auch mit Options an dritter Stelle
+      expect([first.request.body, second.request.body]).toEqual([{ code: 'K7MX-9P4R' }, { code: 'K7MX-9P4R' }]);
       first.flush(joinedResponse);
       second.flush(invalid, notFound);
       expect(await ok).toEqual({ status: 'stale' });

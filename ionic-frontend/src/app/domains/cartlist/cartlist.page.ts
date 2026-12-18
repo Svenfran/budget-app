@@ -25,6 +25,7 @@ import { categoryLabel } from 'src/app/service/category-label';
 import { memberLabels, membersOfGroup, NamedUser } from 'src/app/service/member-label';
 import { userDisplayName } from '../overview/overview-display';
 import { Group } from 'src/app/model/group';
+import { TabReloadTriggers, tabReloadMode } from '../tab-reload';
 import { TabViewState, tabViewState } from 'src/app/components/empty-state/tab-view-state';
 import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
 
@@ -101,6 +102,13 @@ export class CartlistPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladevorgänge: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /** Ein seiteninitiierter Ladevorgang (Tab-Laden, Retry, Pull-to-Refresh, stilles Neuladen) wartet auf seine Antwort. */
+  private loadInFlight = false;
+  /**
+   * Ein `memberUpdated` kam, während ein Ladevorgang lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
+   * dessen Ende, statt ihn zu verdrängen (Details: `finishLoad`).
+   */
+  private silentReloadPending = false;
   public user: User | undefined;
   public visibleItems: Set<number> = new Set<number>();
   public hidden: boolean = true;
@@ -126,14 +134,26 @@ export class CartlistPage implements OnInit {
       this.activeGroup = this.groupService.activeGroup();
     });
     // Laden: nur bei echtem Gruppenwechsel (activeGroupId), neuer Anmelde-Sitzung (session, auch bei gleicher Gruppe
-    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung
+    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung. Nur `memberUpdated` (Mitgliederänderung):
+    // still, die Liste bleibt bis zur Antwort stehen (DIV-135, Phase 6a)
+    let previousTriggers: TabReloadTriggers | null = null;
     effect(() => {
-      this.groupService.activeGroupId();
-      this.groupService.session();
-      this.overviewService.overviewRefresh();
-      this.categoryService.categoryUpdate();
-      this.groupService.memberUpdated();
+      const triggers: TabReloadTriggers = {
+        groupId: this.groupService.activeGroupId(),
+        session: this.groupService.session(),
+        overviewRefresh: this.overviewService.overviewRefresh(),
+        categoryUpdate: this.categoryService.categoryUpdate(),
+        memberUpdated: this.groupService.memberUpdated(),
+      };
+      const mode = tabReloadMode(previousTriggers, triggers);
+      previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
+      if (mode === 'silent' && !activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
+        if (this.loadInFlight) this.silentReloadPending = true;
+        else untracked(() => this.reloadCartListSilently(activeGroup));
+        return;
+      }
+      this.silentReloadPending = false;
       if (!activeGroup.flag?.includes(INIT_VALUES.DEFAULT)) {
         this.cartList.set([]);
       }
@@ -201,19 +221,55 @@ export class CartlistPage implements OnInit {
     const generation = ++this.loadGeneration;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      this.loadInFlight = false;
       onDone?.();
       return;
     }
     if (showSpinner) this.isLoading = true;
+    this.loadInFlight = true;
     const sameSession = this.groupService.sessionGuard();
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
-    this.cartService.getCartListByGroupId(group, refresh, () => {
+    this.cartService.getCartListByGroupId(group, refresh, ok => {
       onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
       this.resetFilterParams();
+      this.finishLoad(group, ok, false);
     }, { isCurrent });
+  }
+
+  /**
+   * Ende des aktuellen Ladevorgangs (DIV-135): ein zurückgestelltes stilles Neuladen folgt nach Erfolg und nach einem
+   * fehlgeschlagenen *stillen* Ladevorgang (dessen Fehler ließ die Anzeige stehen; das spätere Ereignis soll nicht verloren
+   * gehen, Codex-Review 3 F-002). Nach einem fehlgeschlagenen sichtbaren Ladevorgang bleibt der Fehlerzustand. Keine
+   * Endlosschleife: jeder weitere Versuch braucht ein neues `memberUpdated`.
+   */
+  private finishLoad(group: Group, ok: boolean, silent: boolean) {
+    this.loadInFlight = false;
+    if (!this.silentReloadPending) return;
+    this.silentReloadPending = false;
+    if (ok || silent) this.reloadCartListSilently(group);
+  }
+
+  /**
+   * Stilles Neuladen nach einer Mitgliederänderung (DIV-135, Phase 6a): kein Leeren, kein Ladezustand, ein Fehler lässt
+   * die Liste stehen. Ein aktiver Filter bleibt und wird auf die neue Liste angewendet (wie nach `cartUpdated`).
+   */
+  private reloadCartListSilently(group: Group) {
+    const generation = ++this.loadGeneration;
+    this.loadInFlight = true;
+    const sameSession = this.groupService.sessionGuard();
+    const isCurrent = () => generation === this.loadGeneration
+      && this.groupService.activeGroupId() === group.id && sameSession();
+    this.cartService.getCartListByGroupId(group, false, ok => {
+      if (generation !== this.loadGeneration) return;
+      this.isLoading = false;
+      if (this.filterMode()) {
+        this.cartList.set(applyCartFilter(this.initCartList(), this.cartFilter));
+      }
+      this.finishLoad(group, ok, true);
+    }, { silent: true, isCurrent });
   }
 
   /** Anzeigezustand der Seite (DIV-115): Laden, Inhalt, keine Filtertreffer, Empty State oder Ladefehler. */

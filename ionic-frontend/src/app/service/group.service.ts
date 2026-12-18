@@ -9,13 +9,16 @@ import { GroupOverview } from '../groupoverview/model/group-overview';
 import { User } from '../auth/user';
 import { AuthService } from '../auth/auth.service';
 import { AlertService } from './alert.service';
-import { GroupMembers } from '../groupmembers/model/groupmembers-dto';
+import { GroupMember, GroupMembers } from '../groupmembers/model/groupmembers-dto';
 import { RemoveMemberDto } from '../groupoverview/model/remove-member';
 import { ChangeGroupOwnerDto } from '../groupmembers/model/change-group-owner-dto';
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { LoadOptions } from '../model/load-options';
-import { applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, startDateField } from './group-events';
+import {
+  applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview, GroupMembersEvent, isOwnMembershipEvent, membershipStartsChanged,
+  shouldRefetchAfterMembershipEvent, startDateField,
+} from './group-events';
 import { DEFAULT_CURRENCY } from '../constants/currency';
 import { API_ERROR_CODES, apiErrorCode } from './api-error';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
@@ -54,7 +57,13 @@ export class GroupService {
     groupIcon(this.groupOverviewList().find(group => group.id === this.activeGroupId())?.memberCount));
   public groupMembershipHistory: WritableSignal<Zeitraum[]> = signal<Zeitraum[]>([]);
   public groupMembers: WritableSignal<GroupMembers> = signal<GroupMembers>(Init.DEFAULT_GROUP_MEMBERS);
-  public groupMembersWithOwner = computed(() => [{id: this.groupMembers().ownerId, userName: this.groupMembers().ownerName }, ...this.groupMembers().members]);
+  public groupMembersWithOwner = computed<GroupMember[]>(() => {
+    const groupMembers = this.groupMembers();
+    return [
+      { id: groupMembers.ownerId, userName: groupMembers.ownerName, membershipStart: groupMembers.ownerMembershipStart },
+      ...groupMembers.members,
+    ];
+  });
   public memberUpdated = signal(0);
   public hasNoGroups = signal<boolean>(false);
   /**
@@ -636,11 +645,38 @@ export class GroupService {
    * Übersicht still neu laden (bestehende `LoadOptions`; Fehler behalten den Stand, kein Toast). Holt eine Währung nach,
    * die das Event veraltet trug oder deren `update-group` vor der Aufnahme kam. Läuft bewusst nicht über den
    * Resync-Throttle (einmaliges, ereignisgebundenes Laden).
+   * DIV-135: Ist jemand anderes der aktiven Gruppe beigetreten (ggf. rückwirkend), einmal `triggerUpdate()`, damit
+   * Übersicht und Ausgaben die neue Aufteilung laden; andere Gruppen lösen nichts aus.
    */
-  refreshAfterMembershipEvent(data: Pick<GroupMembersEvent, 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
-    if (!isOwnMembershipEvent(data, user)) return;
-    this.getGroupsForSideNav({ silent: true });
-    this.getGroupsForOverview({ silent: true });
+  refreshAfterMembershipEvent(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
+    if (isOwnMembershipEvent(data, user)) {
+      this.getGroupsForSideNav({ silent: true });
+      this.getGroupsForOverview({ silent: true });
+      return;
+    }
+    if (shouldRefetchAfterMembershipEvent(data, user, this.activeGroupId())) this.triggerUpdate();
+  }
+
+  /**
+   * Nach dem `remove-group-member`-Event (DIV-135, Phase 6b): Wurde jemand anderes aus der aktiven Gruppe entfernt, einmal
+   * `triggerUpdate()`, damit Übersicht und Ausgaben (still, Phase 6a) den neuen Stand laden. Die Mitgliederliste hat der
+   * Handler schon übernommen, ein späterer Resync sieht dort keinen Unterschied mehr. Eigene Entfernung und andere
+   * Gruppen lösen nichts aus.
+   */
+  refreshAfterMemberRemoved(data: Pick<GroupMembersEvent, 'id' | 'updatedMember'>, user: Pick<User, 'id'> | undefined): void {
+    if (shouldRefetchAfterMembershipEvent(data, user, this.activeGroupId())) this.triggerUpdate();
+  }
+
+  /**
+   * Mitgliederliste beim Resync still neu laden (DIV-36; DIV-135): Platzhalter → kein Request; Liste der aktiven Gruppe →
+   * mit `detectMembershipChange` (Änderung von Menge oder Beginn löst einmal `memberUpdated` aus); Liste einer anderen
+   * Gruppe → wie bisher ohne Vergleich.
+   */
+  resyncGroupMembers(isCurrent: () => boolean): void {
+    const members = this.groupMembers();
+    if (members.flag?.includes(INIT_VALUES.DEFAULT)) return;
+    const detectMembershipChange = members.id === this.activeGroupId();
+    this.getGroupMembers(members.id, { silent: true, isCurrent, ...(detectMembershipChange ? { detectMembershipChange } : {}) });
   }
 
   /**
@@ -680,10 +716,13 @@ export class GroupService {
   /**
    * Lädt die Mitglieder der Gruppe. Das Promise meldet, ob die Antwort übernommen wurde (DIV-80, Ladezustand des
    * Mitglieder-Sheets): `false` bei Fehler und bei verworfener Antwort; weist nie zurück. Bisherige Aufrufer ignorieren es.
+   * Mit `discardIfChanged` wird die Antwort auch verworfen, wenn sich die Liste seit dem Start geändert hat (DIV-135);
+   * `detectMembershipChange` schließt das ein und löst bei fachlicher Änderung einmal `triggerUpdate()` aus (siehe Option).
    */
   getGroupMembers(groupId: number, options: LoadOptions = {}): Promise<boolean> {
     // Antworten aus einer inzwischen beendeten Anmelde-Sitzung verwerfen (DIV-60)
     const isCurrent = options.isCurrent ?? this.sessionGuard();
+    const atStart = this.groupMembers();
     return new Promise(resolve => this.http
       .get<GroupMembers>(`${this.groupMembersUrl}/${groupId}`)
       .subscribe({
@@ -693,7 +732,16 @@ export class GroupService {
             resolve(false);
             return;
           }
+          const detect = !!options.detectMembershipChange;
+          if ((options.discardIfChanged || detect) && this.groupMembers() !== atStart) {
+            // Überholt (Live-Event o. Ä.): neuerer Stand bleibt; eine verpasste Änderung trotzdem melden
+            if (detect && this.membershipChangedInActiveGroup(groupId, atStart, result)) this.triggerUpdate();
+            resolve(false);
+            return;
+          }
+          const changed = detect && this.membershipChangedInActiveGroup(groupId, this.groupMembers(), result);
           this.groupMembers.set(result);
+          if (changed) this.triggerUpdate();
           resolve(true);
         },
         error: (err) => {
@@ -707,6 +755,10 @@ export class GroupService {
           this.groupMembers.set(Init.DEFAULT_GROUP_MEMBERS);
         }
       }));
+  }
+
+  private membershipChangedInActiveGroup(groupId: number, previous: GroupMembers, next: GroupMembers): boolean {
+    return this.activeGroupId() === groupId && membershipStartsChanged(previous, next);
   }
 
   /**

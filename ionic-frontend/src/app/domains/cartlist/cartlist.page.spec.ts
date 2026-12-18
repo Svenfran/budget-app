@@ -2346,4 +2346,193 @@ describe('CartlistPage – Empty States (DIV-115)', () => {
     expect(emptyState()).toBeNull();
     expect(spinner()).not.toBeNull();
   });
+
+  // DIV-135, Phase 6a: Mitgliederänderung (fremder Beitritt live oder nach Resync) lädt still – kein Leeren, kein Spinner
+  describe('stilles Neuladen nach Mitgliederänderung (memberUpdated)', () => {
+    it('Liste bleibt bis zur Antwort stehen, kein Ladezustand; danach die neue Liste', () => {
+      http.expectOne(url(1)).flush([cart(1), cart(2)]);
+      render();
+
+      groupService.triggerUpdate();
+      render();
+      const req = http.expectOne(url(1));
+      expect(ids()).toEqual([1, 2]);
+      expect(page.isLoading).toBeFalse();
+      expect(spinner()).toBeNull();
+      expect(page.viewState).toBe('content');
+
+      req.flush([cart(1), cart(2), cart(3)]);
+      render();
+      expect(ids()).toEqual([1, 2, 3]);
+      expect(page.viewState).toBe('content');
+    });
+
+    it('aktiver Filter bleibt und wird auf die neue Liste angewendet', () => {
+      const ben = aUser({ userName: 'Ben' });
+      const clara = aUser({ userName: 'Clara' });
+      const of = (id: number, user: typeof ben) =>
+        aCart({ id, userDto: user, categoryDto: aCategory({ name: 'Lebensmittel' }) });
+      http.expectOne(url(1)).flush([of(1, ben), of(2, clara)]);
+      render();
+      page.filterCarts({ userId: [ben.id] });
+      render();
+      expect(ids()).toEqual([1]);
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(url(1)).flush([of(1, ben), of(2, clara), of(3, ben)]);
+      render();
+
+      expect(page.filterMode()).toBeTrue();
+      expect(ids()).toEqual([1, 3]);
+      expect(page.initCartList().map(c => c.id)).toEqual([1, 2, 3]);
+    });
+
+    it('Fehler: Liste bleibt stehen, kein Fehlerzustand', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([1]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    // Codex-Implementierungsreview F-001: der stille Reload verdrängte eine laufende Voll-Ladung
+    it('während einer laufenden Voll-Ladung: wartet, verdrängt sie nicht, lädt nach ihrem Erfolg still', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const full = http.expectOne(url(2));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(2));
+      expect(spinner()).not.toBeNull();
+
+      full.flush([cart(5)]);
+      render();
+      expect(ids()).toEqual([5]);
+      http.expectOne(url(2)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([5]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    // Codex-Implementierungsreview 2, F-001: Pull-to-Refresh mit sichtbaren Daten zeigt keinen Ladezustand
+    it('während Pull-to-Refresh mit sichtbaren Daten: wartet, verdrängt ihn nicht; ein Fehler danach behält dessen Stand', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      const refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshCartList({ target: refresher } as unknown as CustomEvent);
+      const refresh = http.expectOne(url(1));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(1));
+
+      refresh.flush([cart(1), cart(2)]);
+      render();
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      expect(ids()).toEqual([1, 2]);
+      http.expectOne(url(1)).flush('Server error', serverError);
+      render();
+
+      expect(ids()).toEqual([1, 2]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('mehrere memberUpdated während eines stillen Neuladens: genau ein weiteres stilles Neuladen danach', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      groupService.triggerUpdate();
+      render();
+      const first = http.expectOne(url(1));
+
+      groupService.triggerUpdate();
+      render();
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(url(1));
+
+      first.flush([cart(1), cart(2)]);
+      http.expectOne(url(1)).flush([cart(1), cart(2), cart(3)]);
+      render();
+
+      expect(ids()).toEqual([1, 2, 3]);
+      http.expectNone(url(1));
+    });
+
+    // Codex-Implementierungsreview 3, F-002: ein späteres Ereignis darf nach einem stillen Fehler nicht verloren gehen
+    it('memberUpdated während eines stillen Neuladens, das fehlschlägt: das spätere Ereignis lädt danach still nach', () => {
+      spyOn(console, 'warn');
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+      groupService.triggerUpdate();
+      render();
+      const first = http.expectOne(url(1));
+      groupService.triggerUpdate();
+      render();
+
+      first.flush('Server error', serverError);
+      render();
+      expect(ids()).toEqual([1]);
+      http.expectOne(url(1)).flush([cart(1), cart(2)]);
+      render();
+
+      expect(ids()).toEqual([1, 2]);
+      expect(errorState()).toBeNull();
+      http.expectNone(url(1));
+    });
+
+    it('laufende Voll-Ladung schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Request', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const full = http.expectOne(url(2));
+      groupService.triggerUpdate();
+      render();
+
+      full.flush('Server error', serverError);
+      render();
+
+      expect(errorState()).not.toBeNull();
+      http.expectNone(url(2));
+    });
+
+    it('andere Auslöser unverändert: categoryUpdate leert und zeigt den Ladezustand', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      (TestBed.inject(CategoryService).categoryUpdate as WritableSignal<number>).update(n => n + 1);
+      render();
+
+      expect(page.cartList()).toEqual([]);
+      expect(spinner()).not.toBeNull();
+      http.expectOne(url(1)).flush([cart(1)]);
+    });
+
+    it('Gruppenwechsel unverändert: leert und zeigt den Ladezustand, auch wenn memberUpdated gleichzeitig steigt', () => {
+      http.expectOne(url(1)).flush([cart(1)]);
+      render();
+
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      groupService.triggerUpdate();
+      render();
+
+      expect(page.cartList()).toEqual([]);
+      expect(spinner()).not.toBeNull();
+      http.expectOne(url(2)).flush([]);
+    });
+  });
 });

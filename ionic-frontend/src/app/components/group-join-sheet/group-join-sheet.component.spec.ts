@@ -12,6 +12,8 @@ import {
 import { GroupService } from 'src/app/service/group.service';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { alertServiceSpy, provideServiceTesting } from 'src/testing/test-providers';
+import { formatDisplayDate, utcToday } from 'src/app/domains/cartlist/iso-day';
+import de from 'src/assets/i18n/de.json';
 import { groupSelectGuard } from '../group-select-sheet/group-select-sheet-options';
 import { JOIN_CONTEXT_LOST_ROLE, JOIN_SUCCESS_ROLE } from './group-join-sheet-roles';
 import { GroupJoinSheetComponent } from './group-join-sheet.component';
@@ -316,7 +318,7 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
 
       await join({ status: 'ok', group: joined });
 
-      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', { isCurrent: component.isCurrent });
+      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, { isCurrent: component.isCurrent });
       expect(service.addJoinedGroup).toHaveBeenCalledOnceWith(joined);
       expect(instant).toHaveBeenCalledWith('groups.join.joined', { group: 'Urlaub Norwegen' });
       expect(alerts.showToast).toHaveBeenCalledOnceWith('groups.join.joined');
@@ -590,6 +592,108 @@ describe('GroupJoinSheetComponent (DIV-127)', () => {
   });
 
   // Plan Phase 4 (N4): schmaler Screen, langer Gruppenname mit Emojis
+  // DIV-135 (T25, AK 3–5): Beginn, Rückwirkung, Konflikt, Bestätigung, 409 → neue Vorschau, ungültige Einladung
+  describe('Beginn der Kostenbeteiligung (DIV-135)', () => {
+    /** Heute als UTC-Tag der Geräteuhr – wie der Flow ihn berechnet (keine gemockte Uhr: ionicReady braucht Timer). */
+    const today = utcToday();
+    const retroactive = (overrides: Partial<GroupInvitationPreviewDto> = {}) =>
+      preview({ costShareStart: '2020-10-01', confirmationRequired: true, startResult: 'FIXED_DATE', ...overrides });
+    const conflict = () => preview({
+      costShareStart: today, confirmationRequired: true, startResult: 'CONFLICT_EARLIER_MEMBERSHIP',
+      requestedCostShareStart: '2020-10-01', previousMembershipEnd: '2020-11-30',
+    });
+    const lines = () => Array.from(el().querySelectorAll('.preview-details li')).map(li => li.textContent!.trim());
+
+    beforeEach(async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', de);
+      translate.use('de');
+      await render();
+    });
+
+    it('rückwirkender fester Tag: Beginn als dd.MM.yyyy, Hinweis ohne Zahlen, Button nennt den Tag', async () => {
+      await toPreview(retroactive());
+
+      expect(lines()[3]).toBe('Kostenbeteiligung ab 01.10.2020');
+      expect(text('.start-retroactive')).toBe(de.groups.join.retroactive_hint);
+      expect(exists('.start-conflict')).toBeFalse();
+      expect(text('ion-button.btn-join')).toBe('Ab 01.10.2020 beitreten');
+      // keine Finanzdaten: nur Admin, Währung, Mitglieder, Beginn
+      expect(el().querySelectorAll('.preview-details li').length).toBe(4);
+    });
+
+    it('fester Tag heute: „ab heute“, kein Rückwirkungs-Hinweis', async () => {
+      await toPreview(retroactive({ costShareStart: today }));
+
+      expect(lines()[3]).toBe(`Kostenbeteiligung ab heute (${formatDisplayDate(today)})`);
+      expect(exists('.start-retroactive')).toBeFalse();
+      expect(text('ion-button.btn-join')).toBe('Ab heute beitreten');
+    });
+
+    it('Erstbeitritt ab Beitritt: „ab heute“, Button unverändert „Beitreten“', async () => {
+      await toPreview(preview({ costShareStart: today, confirmationRequired: false, startResult: 'JOIN_DATE' }));
+
+      expect(lines()[3]).toBe(`Kostenbeteiligung ab heute (${formatDisplayDate(today)})`);
+      expect(text('ion-button.btn-join')).toBe('Beitreten');
+    });
+
+    it('Konflikt: Grund mit beiden Tagen, Alternative „ab heute“ zur Bestätigung', async () => {
+      instant.calls.reset();
+      await toPreview(conflict());
+
+      expect(text('.start-conflict')).toBe(
+        'Diese Einladung gilt ab 01.10.2020. Deine letzte Mitgliedschaft in dieser Gruppe endete am 30.11.2020. '
+        + 'Du kannst deshalb nur ab heute beitreten.');
+      expect(text('ion-button.btn-join')).toBe('Ab heute beitreten');
+
+      acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+      await component.join();
+      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', today, { isCurrent: component.isCurrent });
+    });
+
+    // D5: akzeptierte Abweichung vom wörtlichen AK 3
+    it('bereits Mitglied: Hinweis ohne Beginn, ohne Rückwirkungs-Hinweis, kein Beitreten', async () => {
+      await toPreview(preview({ alreadyMember: true, costShareStart: null, startResult: null }));
+
+      expect(exists('.detail-start')).toBeFalse();
+      expect(exists('.start-retroactive')).toBeFalse();
+      expect(exists('ion-button.btn-join')).toBeFalse();
+      expect(text('.preview-already-member')).toBe(de.groups.join.already_member);
+    });
+
+    it('start_invalid beim Beitritt: Meldung, kein Beginn, kein Beitreten, nur „Schließen“', async () => {
+      await toPreview(retroactive());
+
+      await join({ status: 'error', error: httpError(409, 'INVITATION_START_INVALID') });
+
+      expect(text('.error-request')).toBe(de.groups.join.error.start_invalid);
+      expect(exists('ion-button.btn-join')).toBeFalse();
+      expect(exists('.detail-start')).toBeFalse();
+      expect(exists('.preview-question')).toBeFalse();
+      expect(exists('ion-button.btn-close-preview')).toBeTrue();
+    });
+
+    it('409 start_changed, Neuladen scheitert: „Vorschau erneut laden“ statt Beitreten; danach neue Vorschau mit neuem Beginn', async () => {
+      await toPreview(retroactive());
+      previewInvitation.and.resolveTo({ status: 'error', error: httpError(0) });
+
+      await join({ status: 'error', error: httpError(409, 'INVITATION_START_CONFIRMATION_REQUIRED') });
+
+      expect(exists('ion-button.btn-join')).toBeFalse();
+      expect(text('ion-button.btn-reload-preview')).toBe('Vorschau erneut laden');
+      expect(text('.error-request')).toBe(de.groups.join.error.offline);
+
+      previewInvitation.and.resolveTo({ status: 'ok', preview: conflict() });
+      await component.reloadPreview();
+      await update();
+
+      expect(exists('ion-button.btn-reload-preview')).toBeFalse();
+      expect(text('ion-button.btn-join')).toBe('Ab heute beitreten');
+      expect(text('.error-request')).toBe(de.groups.join.error.start_changed);
+      expect(acceptInvitation).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('Layout bei 320 px', () => {
     const WIDTH = 320;
     const longName = '🏔️ Urlaub Norwegen 2025 – Hütte am Fjord mit allen Freunden und Familien 🎉 '.repeat(3).trim();

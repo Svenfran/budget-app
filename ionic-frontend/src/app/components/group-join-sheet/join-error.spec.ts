@@ -88,3 +88,28 @@ describe('isUnknownJoinOutcome (DIV-127)', () => {
     expect(isUnknownJoinOutcome(null)).toBeFalse();
   });
 });
+
+// DIV-135 (T25): Beginn der Kostenbeteiligung bei Vorschau und Beitritt
+describe('joinError – Beginn (DIV-135)', () => {
+  it('409 INVITATION_START_CONFIRMATION_REQUIRED beim Beitritt → start_changed', () => {
+    expect(joinError(httpError(409, body('INVITATION_START_CONFIRMATION_REQUIRED')), 'join'))
+      .toEqual({ kind: 'start_changed', key: 'groups.join.error.start_changed' });
+  });
+
+  it('INVITATION_START_CONFIRMATION_REQUIRED in der Vorschau (nicht vorgesehen) → failed', () => {
+    expect(joinError(httpError(409, body('INVITATION_START_CONFIRMATION_REQUIRED')), 'preview'))
+      .toEqual({ kind: 'failed', key: 'groups.join.error.preview_failed' });
+  });
+
+  (['preview', 'join'] as JoinPhase[]).forEach(phase => {
+    it(`409 INVITATION_START_INVALID (${phase}) → start_invalid`, () => {
+      expect(joinError(httpError(409, body('INVITATION_START_INVALID')), phase))
+        .toEqual({ kind: 'start_invalid', key: 'groups.join.error.start_invalid' });
+    });
+  });
+
+  it('409 gilt nicht als unbekannter Ausgang', () => {
+    expect(isUnknownJoinOutcome(httpError(409, body('INVITATION_START_CONFIRMATION_REQUIRED')))).toBeFalse();
+    expect(isUnknownJoinOutcome(httpError(409, body('INVITATION_START_INVALID')))).toBeFalse();
+  });
+});

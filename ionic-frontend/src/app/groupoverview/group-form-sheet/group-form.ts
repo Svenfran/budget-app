@@ -4,6 +4,7 @@ import { INIT_NUMBERS } from 'src/app/constants/default-values';
 import { Group, NewGroupRequest } from 'src/app/model/group';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 import { GroupOverview } from '../model/group-overview';
+import { utcToday } from 'src/app/domains/cartlist/iso-day';
 
 /*
  * Formular „Gruppe hinzufügen / bearbeiten“ (DIV-80) als pure Funktionen. Regeln wie bisher im Alert: Name getrimmt,
@@ -70,15 +71,6 @@ export function groupForm(initialName = '', initialCurrency?: string): GroupForm
     // bewusst ohne eigenen Validator: die Prüfung hängt vom Modus ab (startDateValidator auf der Gruppe)
     startDate: new FormControl<string | null>(null),
   }, { validators: startDateValidator });
-}
-
-/**
- * UTC-Kalendertag der Geräteuhr als `YYYY-MM-DD` (DIV-133): das Maximaldatum des Gruppenbeginns, ohne Request.
- * „Heute“ ist serverseitig der UTC-Tag; der lokale Tag kann davon abweichen (östlich von UTC nach Mitternacht kleiner,
- * westlich am Abend größer).
- */
-export function utcToday(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
 }
 
 /**

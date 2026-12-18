@@ -483,7 +483,7 @@ describe('OnboardingStartPage (DIV-114, DIV-128)', () => {
 
       await page.joinFlow().join();
 
-      expect(invitations.acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', jasmine.anything());
+      expect(invitations.acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, jasmine.anything());
       expect(groupService.addJoinedGroup).toHaveBeenCalledOnceWith(joined);
       expect(instant).toHaveBeenCalledWith('groups.join.joined', { group: 'Urlaub Norwegen' });
       expect(alerts.showToast).toHaveBeenCalledOnceWith('groups.join.joined');

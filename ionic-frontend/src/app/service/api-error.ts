@@ -20,6 +20,14 @@ export const API_ERROR_CODES = {
   INVITATION_EXPIRED: 'INVITATION_EXPIRED',
   /** Gruppe anlegen mit `startDate` (DIV-132/133): Datum in der Zukunft (UTC) oder nicht lesbar. */
   GROUP_START_DATE_INVALID: 'GROUP_START_DATE_INVALID',
+  /** Einladung erstellen (DIV-134/135, I5): Modus/Datum ungültig (vor Gruppenbeginn, nach UTC-heute, fehlt) – 400. */
+  INVITATION_COST_SHARE_START_INVALID: 'INVITATION_COST_SHARE_START_INVALID',
+  /** Einladung erstellen (I6): aktiver Code mit anderer Einstellung, `details.costShareStart` (auch `null`) – 409. */
+  INVITATION_SETTINGS_CONFLICT: 'INVITATION_SETTINGS_CONFLICT',
+  /** Vorschau/Beitritt (I7): fester Beginn der Einladung nicht (mehr) verwendbar – 409. */
+  INVITATION_START_INVALID: 'INVITATION_START_INVALID',
+  /** Beitritt (I8): Bestätigung fehlt oder weicht vom aktuellen Beginn ab, `details { costShareStart, startResult }` – 409. */
+  INVITATION_START_CONFIRMATION_REQUIRED: 'INVITATION_START_CONFIRMATION_REQUIRED',
 } as const;
 
 /** Request-Header, mit dem die App das JSON-Fehlerformat anfordert (Backend: CORS-allowedHeaders). */
@@ -40,6 +48,15 @@ export function apiErrorUserId(err: unknown): number | null {
   const details = errorBody(err)?.['details'];
   const userId = isRecord(details) ? details['userId'] : undefined;
   return typeof userId === 'number' ? userId : null;
+}
+
+/**
+ * `details` einer Fehlerantwort als Objekt (DIV-135, z. B. `INVITATION_SETTINGS_CONFLICT`), sonst `null` (kein Objekt,
+ * fehlt, Text-Body, `ProgressEvent`). Die einzelnen Felder prüft der Aufrufer selbst.
+ */
+export function apiErrorDetails(err: unknown): Record<string, unknown> | null {
+  const details = errorBody(err)?.['details'];
+  return isRecord(details) && !Array.isArray(details) ? details : null;
 }
 
 function errorBody(err: unknown): Record<string, unknown> | null {

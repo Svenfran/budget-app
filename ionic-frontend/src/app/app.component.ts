@@ -249,10 +249,8 @@ export class AppComponent implements OnDestroy {
       });
     }
 
-    const members = this.groupMembers();
-    if (!members.flag?.includes(INIT_VALUES.DEFAULT)) {
-      this.groupService.getGroupMembers(members.id, { silent: true, isCurrent: sameSession });
-    }
+    // DIV-135: Liste der aktiven Gruppe mit Vergleich der Mitgliedschaftsbeginne (Entscheidung im GroupService)
+    this.groupService.resyncGroupMembers(sameSession);
   }
 
   /**
@@ -416,7 +414,8 @@ export class AppComponent implements OnDestroy {
         if (this.sideNavGroups().length === 0 && this.groupService.groupsLoaded()) {
           this.groupService.enterNoGroupsState();
         }
-      
+        // Entfernen eines anderen Mitglieds der aktiven Gruppe: Übersicht und Ausgaben still neu laden (DIV-135, 6b)
+        this.groupService.refreshAfterMemberRemoved(parsedData, this.user);
       },
       { owner: 'app' }
     );

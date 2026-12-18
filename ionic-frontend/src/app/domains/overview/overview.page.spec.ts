@@ -613,6 +613,190 @@ describe('OverviewPage – Empty States (DIV-115)', () => {
     expect(page.viewState).toBe('content');
   });
 
+  // DIV-135, Phase 6a: Mitgliederänderung (fremder Beitritt live oder nach Resync) lädt still – kein Leeren, kein Spinner
+  describe('stilles Neuladen nach Mitgliederänderung (memberUpdated)', () => {
+    const years = () => page.spendingsPerYear().map(y => y.year);
+
+    it('Anzeige bleibt bis zur Antwort stehen, kein Ladezustand; danach die neuen Daten', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.triggerUpdate();
+      render();
+      expect(page.isLoading).toBeFalse();
+      expect(spinner()).toBeNull();
+      expect(years()).toEqual([2025]);
+      expect(page.viewState).toBe('content');
+
+      answer(1, yearly([2024, 2025]), monthly([5, 6], [2024, 2025]));
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(page.isLoading).toBeFalse();
+    });
+
+    it('gewähltes Jahr und Segment bleiben', () => {
+      answer(1, yearly([2024, 2025]), monthly([6], [2024, 2025]));
+      page.getSpendingsOverview(2024);
+      answer(1, yearly([2024, 2025]), monthly([3], [2024, 2025], 2024), 2024);
+
+      groupService.triggerUpdate();
+      render();
+      answer(1, yearly([2024, 2025]), monthly([3, 4], [2024, 2025], 2024), 2024);
+
+      expect(page.segment).toBe('month');
+      expect(page.year()).toBe(2024);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([3, 4]);
+    });
+
+    it('Fehler beider Anfragen: Anzeige bleibt stehen, kein Fehlerzustand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(1)).error(new ProgressEvent('error'));
+      render();
+
+      expect(years()).toEqual([2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([6]);
+      expect(page.availableYears()).toEqual([2025]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    // Codex-Implementierungsreview F-001: der stille Reload verdrängte einen laufenden Ladezyklus mit Ladezustand
+    it('während eines laufenden Ladezyklus (Gruppenwechsel): wartet, verdrängt ihn nicht, lädt nach seinem Erfolg still', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const fullYearly = http.expectOne(yearlyUrl(2));
+      const fullMonthly = http.expectOne(monthlyUrl(2));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(yearlyUrl(2));
+      expect(spinner()).not.toBeNull();
+
+      fullYearly.flush(yearly([2024, 2025]));
+      fullMonthly.flush(monthly([4], [2024, 2025]));
+      render();
+      expect(years()).toEqual([2024, 2025]);
+      http.expectOne(yearlyUrl(2)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(2)).flush('kaputt', serverError);
+      render();
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([4]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    it('während einer Jahresauswahl: das stille Neuladen folgt mit dem gewählten Jahr', () => {
+      answer(1, yearly([2024, 2025]), monthly([6], [2024, 2025]));
+      page.getSpendingsOverview(2024);
+      const fullYearly = http.expectOne(yearlyUrl(1));
+      const fullMonthly = http.expectOne(monthlyUrl(1, 2024));
+
+      groupService.triggerUpdate();
+      render();
+      fullYearly.flush(yearly([2024, 2025]));
+      fullMonthly.flush(monthly([3], [2024, 2025], 2024));
+      answer(1, yearly([2024, 2025]), monthly([3, 4], [2024, 2025], 2024), 2024);
+
+      expect(page.year()).toBe(2024);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([3, 4]);
+    });
+
+    // Codex-Implementierungsreview 2, F-001: Pull-to-Refresh mit sichtbaren Daten zeigt keinen Ladezustand
+    it('während Pull-to-Refresh mit sichtbaren Daten: wartet, verdrängt ihn nicht; ein Fehler danach behält dessen Stand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      const refresher = { complete: jasmine.createSpy('complete') };
+      page.refreshSpendings({ target: refresher } as unknown as CustomEvent);
+      const refreshYearly = http.expectOne(yearlyUrl(1));
+      const refreshMonthly = http.expectOne(monthlyUrl(1));
+
+      groupService.triggerUpdate();
+      render();
+      http.expectNone(yearlyUrl(1));
+
+      refreshYearly.flush(yearly([2024, 2025]));
+      refreshMonthly.flush(monthly([5, 6], [2024, 2025]));
+      render();
+      expect(refresher.complete).toHaveBeenCalledTimes(1);
+      expect(years()).toEqual([2024, 2025]);
+      http.expectOne(yearlyUrl(1)).flush('kaputt', serverError);
+      http.expectOne(monthlyUrl(1)).flush('kaputt', serverError);
+      render();
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(errorState()).toBeNull();
+      expect(page.viewState).toBe('content');
+    });
+
+    // Codex-Implementierungsreview 3, F-002: ein späteres Ereignis darf nach einem stillen Fehler nicht verloren gehen
+    it('memberUpdated während eines stillen Zyklus, der teilweise fehlschlägt: das spätere Ereignis lädt danach still nach', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.triggerUpdate();
+      render();
+      const firstYearly = http.expectOne(yearlyUrl(1));
+      const firstMonthly = http.expectOne(monthlyUrl(1));
+      groupService.triggerUpdate();
+      render();
+
+      firstYearly.flush(yearly([2025]));
+      firstMonthly.flush('kaputt', serverError);
+      render();
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([6]);
+      answer(1, yearly([2024, 2025]), monthly([5, 6], [2024, 2025]));
+
+      expect(years()).toEqual([2024, 2025]);
+      expect(page.spendingsPerMonth().map(m => m.month)).toEqual([5, 6]);
+      expect(errorState()).toBeNull();
+      http.expectNone(yearlyUrl(1));
+    });
+
+    it('laufender Ladezyklus schlägt fehl: Fehlerzustand, kein zusätzlicher stiller Zyklus', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      render();
+      const fullYearly = http.expectOne(yearlyUrl(2));
+      const fullMonthly = http.expectOne(monthlyUrl(2));
+      groupService.triggerUpdate();
+      render();
+
+      fullYearly.flush('kaputt', serverError);
+      fullMonthly.flush('kaputt', serverError);
+      render();
+
+      expect(errorState()).not.toBeNull();
+      http.expectNone(yearlyUrl(2));
+      http.expectNone(monthlyUrl(2));
+    });
+
+    it('andere Auslöser unverändert: cartUpdated leert und zeigt den Ladezustand', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      cartUpdated.update(n => n + 1);
+      render();
+
+      expect(spinner()).not.toBeNull();
+      expect(page.spendingsOverviewYearly()).toBeNull();
+      answer(1, yearly([2025]), monthly([6], [2025]));
+    });
+
+    it('Gruppenwechsel unverändert: leert und zeigt den Ladezustand, auch wenn memberUpdated gleichzeitig steigt', () => {
+      answer(1, yearly([2025]), monthly([6], [2025]));
+
+      groupService.setActiveGroup(aGroup({ id: 2, name: 'Urlaub' }));
+      groupService.triggerUpdate();
+      render();
+
+      expect(spinner()).not.toBeNull();
+      expect(page.spendingsOverviewYearly()).toBeNull();
+      answer(2, yearly([]), monthly([], []));
+    });
+  });
+
   it('Platzhaltergruppe: kein Request und kein Empty State, die Seite bleibt im Ladezustand', () => {
     answer(1, yearly([]), monthly([], []));
     groupService.setActiveGroup(Init.DEFAULT_GROUP);

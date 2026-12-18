@@ -605,6 +605,7 @@
             "title": "Manage members",
             "section_members": "MEMBERS",
             "admin_badge": "Admin",
+            "member_since": "Member since {{date}}",
             "no_members": "No other members yet.",
             "make_admin": "Make admin",
             "remove": "Remove member",
@@ -621,10 +622,7 @@
         "invitation": {
             "title": "Invite people",
             "intro_active": "Share this invitation code with people who should join your group.",
-            "intro_none": "There is no active invitation. Create a code people can use to join your group.",
             "code_label": "Invitation code",
-            "btn_create": "Create invitation",
-            "btn_create_new": "Create new invitation",
             "create_error": "The invitation could not be created.",
             "expired": "This invitation has expired.",
             "hint": "Anyone with a valid code can join the group.",
@@ -646,6 +644,32 @@
                 "one_hour": "Valid for 1 more hour",
                 "less_than_hour": "Expires in less than an hour",
                 "expired": "Expired"
+            },
+            "cost_share": {
+                "label": "Cost sharing of new members",
+                "join_date": "From joining",
+                "group_start": "From group start ({{date}})",
+                "custom": "From a date",
+                "date_label": "Sharing from",
+                "date_placeholder": "Choose date",
+                "date_required": "Please choose a date.",
+                "date_out_of_range": "The date must be between the group start and today.",
+                "hint_redistribute": "Existing expenses from this day on will be split again; balances may change.",
+                "hint_settled": "Balances already settled may become open again.",
+                "hint_anyone": "Anyone with this code can join.",
+                "hint_removal": "Removing a member later does not undo the cost sharing.",
+                "setting_join_date": "Cost sharing from joining",
+                "setting_group_start": "Cost sharing from group start ({{date}})",
+                "setting_custom": "Cost sharing from {{date}}",
+                "btn_create": "Create code",
+                "btn_change": "Choose different cost sharing",
+                "btn_cancel_change": "Cancel",
+                "conflict_message": "There is already an active code with a different setting ({{setting}}).",
+                "conflict_message_unknown": "There is already an active code with a different setting.",
+                "btn_replace": "Create new code with this setting (old code becomes invalid)",
+                "btn_keep": "Keep current code",
+                "start_invalid_error": "The selected date is not allowed. Please choose another one.",
+                "rollback_notice": "The code was created, but the selected cost sharing date could not be saved; it applies from joining."
             }
         },
         "join": {
@@ -665,6 +689,13 @@
             "btn_back": "Back",
             "joined": "You joined “{{group}}”.",
             "already_member": "You are already a member of this group.",
+            "start_from": "Cost sharing from {{date}}",
+            "start_today": "Cost sharing from today ({{date}})",
+            "retroactive_hint": "Expenses already recorded from this day on will be split again and may partly be assigned to you.",
+            "conflict_reason": "This invitation applies from {{requested}}. Your last membership in this group ended on {{previousEnd}}. You can therefore only join from today.",
+            "btn_join_from": "Join from {{date}}",
+            "btn_join_today": "Join from today",
+            "btn_reload_preview": "Reload preview",
             "error": {
                 "format": "The code must have 8 characters (e.g. K7MX-9P4R).",
                 "invalid": "This code is invalid.",
@@ -673,7 +704,9 @@
                 "too_many_wait": "Too many attempts. Please try again in {{minutes}} min.",
                 "offline": "No connection. Check your internet connection and try again.",
                 "preview_failed": "The invitation could not be checked.",
-                "join_failed": "Joining the group failed."
+                "join_failed": "Joining the group failed.",
+                "start_changed": "The start of your cost sharing has changed. Please check the details and confirm again.",
+                "start_invalid": "This invitation cannot be used. Please ask the admin for a new code."
             }
         }
     },

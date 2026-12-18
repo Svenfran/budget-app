@@ -1,4 +1,4 @@
-<!-- Nur Name, Admin, Währung, Mitglieder (DIV-127 AK2); voller Gruppenname im DOM, bricht um. -->
+<!-- Nur Name, Admin, Währung, Mitglieder (DIV-127 AK2), Beginn (DIV-135) – keine Finanzdaten; voller Gruppenname im DOM, bricht um. -->
 <ng-container *ngIf="flow.preview() as p">
   <div class="preview-icon" aria-hidden="true">
     <ion-icon name="people-outline"></ion-icon>
@@ -18,12 +18,21 @@
       <ion-icon name="people-outline" aria-hidden="true"></ion-icon>
       <span>{{ 'groups.join.members' | translate: { count: p.memberCount } }}</span>
     </li>
+    <!-- DIV-135: effektiver Beginn als Kalendertag (nie über Date); „bereits Mitglied“ ohne Beginn (D5) -->
+    <li class="detail-start" *ngIf="flow.startLine() as line">
+      <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+      <span>{{ line.key | translate: line.params }}</span>
+    </li>
   </ul>
+  <p class="preview-hint start-conflict" *ngIf="conflictReason as reason">
+    {{ 'groups.join.conflict_reason' | translate: reason }}
+  </p>
+  <p class="preview-hint start-retroactive" *ngIf="retroactive">{{ 'groups.join.retroactive_hint' | translate }}</p>
   <p class="preview-already-member" *ngIf="flow.alreadyMember(); else question" role="status">
     {{ 'groups.join.already_member' | translate }}
   </p>
   <ng-template #question>
-    <p class="preview-question">{{ 'groups.join.question' | translate }}</p>
+    <p class="preview-question" *ngIf="!flow.startInvalid()">{{ 'groups.join.question' | translate }}</p>
   </ng-template>
   <p class="field-error error-request" *ngIf="flow.error() as err" role="alert">{{ err.key | translate: err.params }}</p>
 </ng-container>

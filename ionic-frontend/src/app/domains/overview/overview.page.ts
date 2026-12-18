@@ -16,6 +16,7 @@ import { MemberLabel, memberLabels, membersOfGroup, NamedUser } from 'src/app/se
 import { StatisticsService } from 'src/app/statistics/service/statistics.service';
 import { statisticsFilterForOverview } from 'src/app/statistics/model/statistics-filter';
 import { Group } from 'src/app/model/group';
+import { TabReloadTriggers, tabReloadMode } from '../tab-reload';
 import { OverviewViewState, overviewViewState } from './overview-view-state';
 import { openGroupSelectSheet } from 'src/app/components/group-select-sheet/group-select-sheet-options';
 
@@ -55,6 +56,13 @@ export class OverviewPage implements OnInit {
   public isLoading: boolean = true;
   /** Zähler der seiteninitiierten Ladezyklen: nur der letzte übernimmt Daten und beendet das Laden (DIV-115) */
   private loadGeneration = 0;
+  /** Ein seiteninitiierter Ladezyklus (Tab-Laden, Jahresauswahl, Retry, Pull-to-Refresh, still) wartet auf Antworten. */
+  private loadInFlight = false;
+  /**
+   * Ein `memberUpdated` kam, während ein Ladezyklus lief (DIV-135, Codex-Reviews F-001): das stille Neuladen wartet auf
+   * dessen Ende, statt ihn zu verdrängen, und läuft, wenn beide Anfragen erfolgreich waren oder der Zyklus selbst still war.
+   */
+  private silentReloadPending = false;
   /** Jahr der Monatsansicht des letzten Ladezyklus (für „Erneut versuchen“) */
   private selectedYear = new Date().getFullYear();
   public currentYear = new Date().getFullYear();
@@ -79,13 +87,25 @@ export class OverviewPage implements OnInit {
       this.activeGroup = this.groupService.activeGroup();
     });
     // Laden: nur bei echtem Gruppenwechsel (activeGroupId), neuer Anmelde-Sitzung (session, auch bei gleicher Gruppe
-    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung
+    // nach Logout/Login) und den übrigen Triggern, nicht bei Umbenennung. Nur `memberUpdated` (Mitgliederänderung):
+    // still mit dem gewählten Jahr, die Anzeige bleibt bis zur Antwort und bei einem Fehler stehen (DIV-135, Phase 6a)
+    let previousTriggers: TabReloadTriggers | null = null;
     effect(() => {
-      this.groupService.activeGroupId();
-      this.groupService.session();
-      this.cartService.cartUpdated();
-      this.groupService.memberUpdated();
+      const triggers: TabReloadTriggers = {
+        groupId: this.groupService.activeGroupId(),
+        session: this.groupService.session(),
+        cartUpdated: this.cartService.cartUpdated(),
+        memberUpdated: this.groupService.memberUpdated(),
+      };
+      const mode = tabReloadMode(previousTriggers, triggers);
+      previousTriggers = triggers;
       const activeGroup = untracked(() => this.groupService.activeGroup());
+      if (mode === 'silent') {
+        if (this.loadInFlight) this.silentReloadPending = true;
+        else untracked(() => this.loadOverview(activeGroup, this.selectedYear, { silent: true }));
+        return;
+      }
+      this.silentReloadPending = false;
       untracked(() => this.loadOverview(activeGroup, this.currentYear, { showSpinner: true }));
     });
   }
@@ -215,18 +235,21 @@ export class OverviewPage implements OnInit {
    *
    * @param showSpinner Ladezustand zeigen und beide Übersichten vorher leeren (Tab-Laden, Jahresauswahl, Retry);
    *   Pull-to-Refresh lässt die Anzeige stehen
+   * @param silent ein Fehler lässt die Anzeige stehen (stilles Neuladen nach einer Mitgliederänderung, DIV-135)
    * @param refresh nach Erfolg `triggerUpdate()` (Pull-to-Refresh)
    * @param onDone wenn beide Antworten dieses Zyklus da sind, auch wenn er inzwischen überholt ist (Refresher schließen)
    */
   private loadOverview(group: Group, year: number,
-                       options: { showSpinner?: boolean; refresh?: boolean; onDone?: () => void } = {}) {
+                       options: { showSpinner?: boolean; silent?: boolean; refresh?: boolean; onDone?: () => void } = {}) {
     const generation = ++this.loadGeneration;
     this.selectedYear = year;
     if (group.flag?.includes(INIT_VALUES.DEFAULT)) {
       this.isLoading = true;
+      this.loadInFlight = false;
       options.onDone?.();
       return;
     }
+    this.loadInFlight = true;
     if (options.showSpinner) {
       this.isLoading = true;
       this.spendingsOverviewMonthly.set(null);
@@ -236,14 +259,23 @@ export class OverviewPage implements OnInit {
     const isCurrent = () => generation === this.loadGeneration
       && this.groupService.activeGroupId() === group.id && sameSession();
     let pending = 2;
-    const done = () => {
+    let allOk = true;
+    const done = (ok: boolean) => {
+      allOk &&= ok;
       if (--pending > 0) return;
       options.onDone?.();
       if (generation !== this.loadGeneration) return;
       this.isLoading = false;
+      this.loadInFlight = false;
+      if (this.silentReloadPending) {
+        this.silentReloadPending = false;
+        // nach Erfolg oder nach einem fehlgeschlagenen stillen Zyklus (Anzeige blieb stehen; Codex-Review 3 F-002)
+        if (allOk || options.silent) this.loadOverview(group, year, { silent: true });
+      }
     };
-    this.overviewService.getSpendingsOverviewYearly(group, options.refresh, done, { isCurrent });
-    this.overviewService.getSpendingsOverview(year, group, options.refresh, done, { isCurrent });
+    const loadOptions = options.silent ? { isCurrent, silent: true } : { isCurrent };
+    this.overviewService.getSpendingsOverviewYearly(group, options.refresh, done, loadOptions);
+    this.overviewService.getSpendingsOverview(year, group, options.refresh, done, loadOptions);
   }
 
   /** Anzeigezustand des aktiven Segments (DIV-115): Laden, Inhalt, Empty State, kein Eintrag im Jahr oder Ladefehler. */

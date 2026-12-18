@@ -50,6 +50,8 @@
               <!-- Namen nur per CSS gekürzt, der volle Text bleibt im DOM (DIV-79-Konvention) -->
               <!-- DIV-124: Zusatz „(#id)“ gleichnamiger Mitglieder als eigenes, nie gekürztes Element -->
               <span class="member-name-row"><span class="member-name">{{ memberLabel(member).name }}</span><span *ngIf="memberLabel(member).suffix as suffix" class="member-name-suffix">{{ suffix }}</span></span>
+              <!-- DIV-135: Beginn der aktuellen Mitgliedschaft (Kalendertag, nie über Date) -->
+              <p *ngIf="memberSince(member) as since" class="member-since">{{ 'groups.members_sheet.member_since' | translate: { date: since } }}</p>
             </ion-label>
             <!-- Admin-Kennzeichnung: kleines, getöntes Label (Text, nicht nur Farbe) statt kräftigem ion-badge -->
             <span *ngIf="isOwner(member)" slot="end" class="admin-badge">{{ 'groups.members_sheet.admin_badge' | translate }}</span>
@@ -140,8 +142,8 @@
       </div>
 
       <ng-container *ngIf="invitationState() === 'loaded'">
-        <!-- Aktive Einladung -->
-        <ng-container *ngIf="activeInvitation() as active">
+        <!-- DIV-135 (D1): Code mit Einstellung; ohne gültigen Code die Auswahl (siehe inviteStep) -->
+        <ng-container *ngIf="inviteStep() === 'code' && activeInvitation() as active">
           <p class="invite-intro">{{ 'groups.invitation.intro_active' | translate }}</p>
           <div class="invite-code-card">
             <div class="invite-code-text">
@@ -157,44 +159,65 @@
             <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
             <span>{{ v.key | translate: v.params }}</span>
           </p>
+          <p class="invite-validity invite-setting" *ngIf="activeSetting() as setting">
+            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+            <span>{{ setting.key | translate: setting.params }}</span>
+          </p>
+          <!-- Backend-Rollback (R2 Kap. 17.2): fester Beginn angefordert, Code gilt ab Beitritt -->
+          <p class="invite-rollback-notice" *ngIf="rollbackNotice()" role="status">
+            {{ 'groups.invitation.cost_share.rollback_notice' | translate }}
+          </p>
           <ion-button expand="block" class="btn-share-invitation" (click)="shareInvitation()" [disabled]="sharing()">
             <ion-icon name="share-social-outline" slot="start"></ion-icon>
             {{ 'groups.invitation.btn_share' | translate }}
           </ion-button>
-        </ng-container>
-
-        <!-- Abgelaufen, während das Sheet offen war: ersetzen -->
-        <ng-container *ngIf="invitationExpired()">
-          <p class="invite-expired">{{ 'groups.invitation.expired' | translate }}</p>
-          <ion-button expand="block" class="btn-create-invitation" (click)="createInvitation()" [disabled]="invitationBusy()">
-            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
-            <ion-icon *ngIf="!saving()" name="refresh-outline" slot="start"></ion-icon>
-            {{ 'groups.invitation.btn_create_new' | translate }}
+          <ion-button expand="block" fill="outline" class="btn-change-cost-share" (click)="openSettings()"
+                      [disabled]="invitationBusy()">
+            <ion-icon name="options-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.cost_share.btn_change' | translate }}
           </ion-button>
-        </ng-container>
 
-        <!-- Keine aktive Einladung: explizit erstellen -->
-        <ng-container *ngIf="!invitation()">
-          <p class="invite-intro">{{ 'groups.invitation.intro_none' | translate }}</p>
-          <ion-button expand="block" class="btn-create-invitation" (click)="createInvitation()" [disabled]="invitationBusy()">
-            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
-            <ion-icon *ngIf="!saving()" name="add-outline" slot="start"></ion-icon>
-            {{ 'groups.invitation.btn_create' | translate }}
-          </ion-button>
-        </ng-container>
+          <div class="admin-hint invite-hint">
+            <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
+            <span>{{ 'groups.invitation.hint' | translate }}</span>
+          </div>
 
-        <div class="admin-hint invite-hint" *ngIf="!invitationExpired()">
-          <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
-          <span>{{ 'groups.invitation.hint' | translate }}</span>
-        </div>
-
-        <ng-container *ngIf="activeInvitation()">
           <div class="sheet-divider"></div>
           <ion-button expand="block" fill="clear" color="danger" class="btn-revoke-invitation" (click)="revokeInvitation()"
                       [disabled]="invitationBusy()">
             <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
             <ion-icon *ngIf="!saving()" name="ban-outline" slot="start"></ion-icon>
             {{ 'groups.invitation.btn_revoke' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <!-- Auswahl des Beteiligungsbeginns; „Code erstellen“ sendet erst hier -->
+        <ng-container *ngIf="inviteStep() === 'settings' && groupStartDay() as startDay">
+          <p class="invite-expired" *ngIf="invitationExpired()">{{ 'groups.invitation.expired' | translate }}</p>
+          <app-invitation-cost-share-field [form]="costShareForm" [groupStartDay]="startDay"
+                                           [submitted]="costShareSubmitted()" [disabled]="invitationBusy()">
+          </app-invitation-cost-share-field>
+          <ion-button expand="block" class="btn-create-invitation" (click)="submitCostShare()" [disabled]="invitationBusy()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            <ion-icon *ngIf="!saving()" name="add-outline" slot="start"></ion-icon>
+            {{ 'groups.invitation.cost_share.btn_create' | translate }}
+          </ion-button>
+          <ion-button *ngIf="activeInvitation()" expand="block" fill="clear" color="medium" class="btn-cancel-change"
+                      (click)="cancelSettings()" [disabled]="invitationBusy()">
+            {{ 'groups.invitation.cost_share.btn_cancel_change' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <!-- 409: aktiver Code mit anderer Einstellung – nur ausdrücklich ersetzen -->
+        <ng-container *ngIf="inviteStep() === 'conflict' && conflictMessage() as message">
+          <p class="invite-conflict" role="alert">{{ message.key | translate: message.params }}</p>
+          <ion-button expand="block" class="btn-replace-invitation" (click)="replaceInvitation()" [disabled]="invitationBusy()">
+            <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
+            <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.btn_replace' | translate }}</span>
+          </ion-button>
+          <ion-button expand="block" fill="outline" class="btn-keep-invitation" (click)="keepCurrentInvitation()"
+                      [disabled]="invitationBusy()">
+            {{ 'groups.invitation.cost_share.btn_keep' | translate }}
           </ion-button>
         </ng-container>
       </ng-container>

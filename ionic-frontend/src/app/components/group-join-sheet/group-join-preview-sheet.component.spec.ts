@@ -107,7 +107,7 @@ describe('GroupJoinPreviewSheetComponent (DIV-128)', () => {
     button('btn-join').click();
     await fixture.whenStable();
 
-    expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', jasmine.anything());
+    expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', undefined, jasmine.anything());
     expect(onJoined).toHaveBeenCalledOnceWith(joined);
     expect(modalCtrl.dismiss).not.toHaveBeenCalled();
   });
@@ -192,6 +192,63 @@ describe('GroupJoinPreviewSheetComponent (DIV-128)', () => {
       expect(await canDismiss(undefined, 'backdrop')).toBeFalse();
       expect(await canDismiss(undefined, JOIN_SUCCESS_ROLE)).toBeTrue();
       expect(await canDismiss(undefined, JOIN_CONTEXT_LOST_ROLE)).toBeTrue();
+    });
+  });
+
+  // DIV-135 (T25): die Ersteinrichtung zeigt denselben Beginn und denselben Bestätigungsbutton wie das Join-Sheet
+  describe('Beginn der Kostenbeteiligung (DIV-135)', () => {
+    const retroactive = () =>
+      preview({ costShareStart: '2020-10-01', confirmationRequired: true, startResult: 'FIXED_DATE' });
+
+    it('rückwirkender Beginn mit Hinweis, Button bestätigt den Tag; Beitritt sendet ihn', async () => {
+      await render(retroactive());
+
+      expect(exists('.detail-start')).toBeTrue();
+      expect(exists('.start-retroactive')).toBeTrue();
+      expect(text('ion-button.btn-join')).toBe('groups.join.btn_join_from');
+      expect(flow.joinLabel()).toEqual({ key: 'groups.join.btn_join_from', params: { date: '01.10.2020' } });
+
+      acceptInvitation.and.resolveTo({ status: 'ok', group: joined });
+      button('btn-join').click();
+      await fixture.whenStable();
+      expect(acceptInvitation).toHaveBeenCalledOnceWith('K7MX-9P4R', '2020-10-01', jasmine.anything());
+    });
+
+    it('bereits Mitglied (D5): kein Beginn, kein Beitreten', async () => {
+      await render(preview({ alreadyMember: true, costShareStart: null, startResult: null }));
+
+      expect(exists('.detail-start')).toBeFalse();
+      expect(exists('.start-retroactive')).toBeFalse();
+      expect(exists('ion-button.btn-join')).toBeFalse();
+    });
+
+    it('start_invalid beim Beitritt: kein Beitreten mehr', async () => {
+      await render(retroactive());
+      acceptInvitation.and.resolveTo({ status: 'error', error: httpError(409, 'INVITATION_START_INVALID') });
+
+      await flow.join();
+      await update();
+
+      expect(exists('ion-button.btn-join')).toBeFalse();
+      expect(text('.error-request')).toBe('groups.join.error.start_invalid');
+    });
+
+    it('409 start_changed, Neuladen scheitert: „Vorschau erneut laden“; erfolgreiches Neuladen gibt den Beitritt frei', async () => {
+      await render(retroactive());
+      acceptInvitation.and.resolveTo({ status: 'error', error: httpError(409, 'INVITATION_START_CONFIRMATION_REQUIRED') });
+      previewInvitation.and.resolveTo({ status: 'error', error: httpError(503) });
+
+      await flow.join();
+      await update();
+      expect(exists('ion-button.btn-join')).toBeFalse();
+      expect(exists('ion-button.btn-reload-preview')).toBeTrue();
+
+      previewInvitation.and.resolveTo({ status: 'ok', preview: retroactive() });
+      button('btn-reload-preview').click();
+      await fixture.whenStable();
+      await update();
+      expect(exists('ion-button.btn-reload-preview')).toBeFalse();
+      expect(exists('ion-button.btn-join')).toBeTrue();
     });
   });
 });

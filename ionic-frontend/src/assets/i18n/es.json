@@ -605,6 +605,7 @@
             "title": "Gestionar miembros",
             "section_members": "MIEMBROS",
             "admin_badge": "Admin",
+            "member_since": "Miembro desde el {{date}}",
             "no_members": "Todavía no hay más miembros.",
             "make_admin": "Hacer administrador",
             "remove": "Eliminar miembro",
@@ -621,10 +622,7 @@
         "invitation": {
             "title": "Invitar personas",
             "intro_active": "Comparte este código de invitación con las personas que deben unirse a tu grupo.",
-            "intro_none": "No hay ninguna invitación activa. Crea un código con el que las personas puedan unirse a tu grupo.",
             "code_label": "Código de invitación",
-            "btn_create": "Crear invitación",
-            "btn_create_new": "Crear nueva invitación",
             "create_error": "No se pudo crear la invitación.",
             "expired": "Esta invitación ha caducado.",
             "hint": "Cualquier persona con un código válido puede unirse al grupo.",
@@ -646,6 +644,32 @@
                 "one_hour": "Válido 1 hora más",
                 "less_than_hour": "Caduca en menos de una hora",
                 "expired": "Caducado"
+            },
+            "cost_share": {
+                "label": "Participación en los gastos de nuevos miembros",
+                "join_date": "Desde la incorporación",
+                "group_start": "Desde el inicio del grupo ({{date}})",
+                "custom": "Desde una fecha",
+                "date_label": "Participa desde",
+                "date_placeholder": "Elegir fecha",
+                "date_required": "Elige una fecha.",
+                "date_out_of_range": "La fecha debe estar entre el inicio del grupo y hoy.",
+                "hint_redistribute": "Los gastos existentes a partir de este día se repartirán de nuevo; los saldos pueden cambiar.",
+                "hint_settled": "Los saldos ya liquidados pueden volver a quedar abiertos.",
+                "hint_anyone": "Cualquier persona con este código puede unirse.",
+                "hint_removal": "Eliminar a un miembro más tarde no deshace la participación.",
+                "setting_join_date": "Participación en los gastos desde la incorporación",
+                "setting_group_start": "Participación en los gastos desde el inicio del grupo ({{date}})",
+                "setting_custom": "Participación en los gastos desde el {{date}}",
+                "btn_create": "Crear código",
+                "btn_change": "Elegir otra participación",
+                "btn_cancel_change": "Cancelar",
+                "conflict_message": "Ya hay un código activo con otra configuración ({{setting}}).",
+                "conflict_message_unknown": "Ya hay un código activo con otra configuración.",
+                "btn_replace": "Crear un código nuevo con esta configuración (el código anterior dejará de ser válido)",
+                "btn_keep": "Mantener el código actual",
+                "start_invalid_error": "La fecha elegida no está permitida. Elige otra.",
+                "rollback_notice": "El código se ha creado, pero no se pudo guardar la fecha de participación elegida; es válido desde la incorporación."
             }
         },
         "join": {
@@ -665,6 +689,13 @@
             "btn_back": "Atrás",
             "joined": "Te has unido a «{{group}}».",
             "already_member": "Ya eres miembro de este grupo.",
+            "start_from": "Participación en los gastos desde el {{date}}",
+            "start_today": "Participación en los gastos desde hoy ({{date}})",
+            "retroactive_hint": "Los gastos ya registrados a partir de este día se repartirán de nuevo y una parte puede corresponderte.",
+            "conflict_reason": "Esta invitación es válida desde el {{requested}}. Tu última membresía en este grupo terminó el {{previousEnd}}. Por eso solo puedes unirte a partir de hoy.",
+            "btn_join_from": "Unirse desde el {{date}}",
+            "btn_join_today": "Unirse desde hoy",
+            "btn_reload_preview": "Volver a cargar la vista previa",
             "error": {
                 "format": "El código debe tener 8 caracteres (p. ej. K7MX-9P4R).",
                 "invalid": "Este código no es válido.",
@@ -673,7 +704,9 @@
                 "too_many_wait": "Demasiados intentos. Inténtalo de nuevo en {{minutes}} min.",
                 "offline": "Sin conexión. Comprueba tu conexión a internet e inténtalo de nuevo.",
                 "preview_failed": "No se ha podido comprobar la invitación.",
-                "join_failed": "No se ha podido unir al grupo."
+                "join_failed": "No se ha podido unir al grupo.",
+                "start_changed": "El inicio de tu participación en los gastos ha cambiado. Revisa los datos y vuelve a confirmar.",
+                "start_invalid": "Esta invitación no se puede usar. Pide un código nuevo al administrador."
             }
         }
     },

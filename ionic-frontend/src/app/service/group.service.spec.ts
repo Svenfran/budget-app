@@ -17,7 +17,10 @@ import { aGroup, aGroupOverview, aLoggedInUser, aUser, REFERENCE_DATE } from 'sr
 import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
 import { AlertService } from './alert.service';
 import { GroupService } from './group.service';
-import { applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyOwnerChangeToOverview, GroupMembersEvent } from './group-events';
+import {
+  applyMemberAddedToOverview, applyMemberRemovedFromOverview, applyMembersChange, applyOwnerChange, applyOwnerChangeToOverview,
+  GroupMembersEvent,
+} from './group-events';
 import { OnboardingService } from '../onboarding/service/onboarding.service';
 import { StorageService } from './storage.service';
 
@@ -432,6 +435,73 @@ describe('GroupService', () => {
 
         expect(await result).toBeFalse();
         expect(service.groupMembers()).toBe(current);
+      });
+    });
+
+    // DIV-135: Mitgliedschaftsbeginn aus dem erweiterten DTO (DIV-134)
+    describe('Mitgliedschaftsbeginn', () => {
+      const withStarts = (): GroupMembers => someMembers({
+        ownerMembershipStart: '2026-01-01',
+        members: [{ id: 30, userName: 'Ben', membershipStart: '2026-10-01' }, { id: 40, userName: 'Cleo', membershipStart: null }],
+      });
+
+      it('übernimmt die Beginne aus GET unverändert als String', () => {
+        service.getGroupMembers(1);
+        http.expectOne(`${api}/members/1`).flush(withStarts());
+
+        expect(service.groupMembers().ownerMembershipStart).toBe('2026-01-01');
+        expect(service.groupMembers().members.map(member => member.membershipStart)).toEqual(['2026-10-01', null]);
+      });
+
+      it('groupMembersWithOwner trägt den Beginn des Owners in der Owner-Zeile', () => {
+        service.groupMembers.set(withStarts());
+
+        expect(service.groupMembersWithOwner().map(member => [member.id, member.membershipStart])).toEqual([
+          [1, '2026-01-01'], [30, '2026-10-01'], [40, null],
+        ]);
+      });
+    });
+
+    // DIV-135: stilles Neuladen nach eigenem Owner-Wechsel darf einen neueren lokalen Stand nicht überschreiben
+    describe('getGroupMembers – discardIfChanged', () => {
+      const anna = (membershipStart: string) => ({ id: 30, userName: 'Anna', membershipStart });
+
+      it('verwirft die Antwort, wenn sich die Liste vor dem Eintreffen geändert hat', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const updatesBefore = service.memberUpdated();
+
+        const result = service.getGroupMembers(1, { silent: true, discardIfChanged: true });
+        service.groupMembers.update(members => applyMembersChange(members, someMembers({ members: [anna('2026-10-01')] })));
+        const live = service.groupMembers();
+        http.expectOne(`${api}/members/1`).flush(someMembers({ members: [anna('2026-01-01')] }));
+
+        expect(await result).toBeFalse();
+        expect(service.groupMembers()).toBe(live);
+        expect(service.groupMembers().members[0].membershipStart).toBe('2026-10-01');
+        expect(service.memberUpdated()).toBe(updatesBefore);
+      });
+
+      it('übernimmt die Antwort, wenn sich die Liste nicht geändert hat', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const loaded = someMembers({ ownerMembershipStart: '2025-12-01', members: [anna('2026-01-01')] });
+
+        const result = service.getGroupMembers(1, { silent: true, discardIfChanged: true });
+        http.expectOne(`${api}/members/1`).flush(loaded);
+
+        expect(await result).toBeTrue();
+        expect(service.groupMembers()).toEqual(loaded);
+      });
+
+      it('übernimmt ohne die Option wie bisher auch nach einer zwischenzeitlichen Änderung', async () => {
+        service.groupMembers.set(someMembers({ members: [anna('2026-01-01')] }));
+        const loaded = someMembers({ members: [anna('2026-01-01')] });
+
+        const result = service.getGroupMembers(1, { silent: true });
+        service.groupMembers.update(members => applyMembersChange(members, someMembers({ members: [anna('2026-10-01')] })));
+        http.expectOne(`${api}/members/1`).flush(loaded);
+
+        expect(await result).toBeTrue();
+        expect(service.groupMembers()).toEqual(loaded);
       });
     });
 
@@ -955,16 +1025,19 @@ describe('GroupService', () => {
 
   // DIV-77 (D8): eigene Aufnahme → Seitenleiste und Übersicht still neu laden
   describe('refreshAfterMembershipEvent', () => {
+    /** Gruppe, die in diesen Tests nie aktiv ist (DIV-135: dort löst ein fremder Beitritt keinen Trigger aus). */
+    const NOT_ACTIVE = 99;
+
     it('lädt nach der eigenen Aufnahme genau einmal Seitenleiste und Übersicht', () => {
-      service.refreshAfterMembershipEvent({ updatedMember: aUser({ id: me.id }) }, me);
+      service.refreshAfterMembershipEvent({ id: NOT_ACTIVE, updatedMember: aUser({ id: me.id }) }, me);
 
       http.expectOne(`${api}/sidenav`);
       http.expectOne(`${api}/overview`);
     });
 
     it('lädt nicht bei der Aufnahme eines anderen Mitglieds oder ohne angemeldeten Nutzer', () => {
-      service.refreshAfterMembershipEvent({ updatedMember: aUser({ id: me.id + 1 }) }, me);
-      service.refreshAfterMembershipEvent({ updatedMember: aUser({ id: me.id }) }, undefined);
+      service.refreshAfterMembershipEvent({ id: NOT_ACTIVE, updatedMember: aUser({ id: me.id + 1 }) }, me);
+      service.refreshAfterMembershipEvent({ id: NOT_ACTIVE, updatedMember: aUser({ id: me.id }) }, undefined);
 
       http.expectNone(`${api}/sidenav`);
       http.expectNone(`${api}/overview`);
@@ -977,7 +1050,7 @@ describe('GroupService', () => {
       service.groupOverviewList.set([aGroupOverview({ id: 7, name: 'WG', currencyCode: 'EUR' })]);
       service.activeGroup.set(wg);
 
-      service.refreshAfterMembershipEvent({ updatedMember: aUser({ id: me.id }) }, me);
+      service.refreshAfterMembershipEvent({ id: NOT_ACTIVE, updatedMember: aUser({ id: me.id }) }, me);
       http.expectOne(`${api}/sidenav`).flush([{ ...wg, currencyCode: 'USD' }]);
       http.expectOne(`${api}/overview`).flush([aGroupOverview({ id: 7, name: 'WG', currencyCode: 'USD', hasBookings: true })]);
       flushMicrotasks();
@@ -995,7 +1068,7 @@ describe('GroupService', () => {
       service.groupOverviewList.set(overview);
       service.activeGroup.set(wg);
 
-      service.refreshAfterMembershipEvent({ updatedMember: aUser({ id: me.id }) }, me);
+      service.refreshAfterMembershipEvent({ id: NOT_ACTIVE, updatedMember: aUser({ id: me.id }) }, me);
       http.expectOne(`${api}/sidenav`).flush('boom', { status: 500, statusText: 'Server Error' });
       http.expectOne(`${api}/overview`).flush('boom', { status: 500, statusText: 'Server Error' });
       flushMicrotasks();
@@ -1005,6 +1078,276 @@ describe('GroupService', () => {
       expect(service.activeCurrency()).toBe('EUR');
       expect(alerts.showToast).not.toHaveBeenCalled();
     }));
+  });
+
+  // DIV-135 (T26, AK 7): fremder Beitritt in der aktiven Gruppe → genau ein Refetch über memberUpdated
+  describe('refreshAfterMembershipEvent – memberUpdated', () => {
+    const wg = aGroup({ id: 7, name: 'WG' });
+    beforeEach(() => service.activeGroup.set(wg));
+
+    it('fremder Beitritt in der aktiven Gruppe: memberUpdated genau +1, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMembershipEvent({ id: wg.id, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before + 1);
+      http.expectNone(() => true);
+    });
+
+    it('fremder Beitritt in einer anderen Gruppe: kein Trigger, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMembershipEvent({ id: 8, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectNone(() => true);
+    });
+
+    it('eigene Aufnahme in die aktive Gruppe: kein Trigger, die zwei stillen Requests wie bisher', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMembershipEvent({ id: wg.id, updatedMember: aUser({ id: me.id }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectOne(`${api}/sidenav`);
+      http.expectOne(`${api}/overview`);
+    });
+  });
+
+  // DIV-135, Phase 6b: fremdes Entfernen in der aktiven Gruppe → genau ein Refetch über memberUpdated
+  describe('refreshAfterMemberRemoved', () => {
+    const wg = aGroup({ id: 7, name: 'WG' });
+    beforeEach(() => service.activeGroup.set(wg));
+
+    it('anderes Mitglied aus der aktiven Gruppe entfernt: memberUpdated genau +1, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: wg.id, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before + 1);
+      http.expectNone(() => true);
+    });
+
+    it('Entfernen in einer anderen Gruppe: kein Trigger, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: 8, updatedMember: aUser({ id: me.id + 1 }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectNone(() => true);
+    });
+
+    it('eigene Entfernung aus der aktiven Gruppe: kein Trigger, kein Request', () => {
+      const before = service.memberUpdated();
+
+      service.refreshAfterMemberRemoved({ id: wg.id, updatedMember: aUser({ id: me.id }) }, me);
+
+      expect(service.memberUpdated()).toBe(before);
+      http.expectNone(() => true);
+    });
+  });
+
+  // DIV-135 (T27, AK 8): Resync vergleicht die Mitgliedschaftsbeginne der Liste der aktiven Gruppe
+  describe('Resync der Mitgliederliste', () => {
+    const wg = aGroup({ id: 1, name: 'WG' });
+    const anna = (membershipStart: string | null) => ({ id: 30, userName: 'Anna', membershipStart });
+    const loaded = (annaStart = '2026-03-01'): GroupMembers =>
+      someMembers({ ownerMembershipStart: '2026-01-01', members: [anna(annaStart), { id: 40, userName: 'Ben', membershipStart: '2026-01-01' }] });
+    const membersRequest = () => http.expectOne(`${api}/members/1`);
+    let before: number;
+
+    beforeEach(() => {
+      service.activeGroup.set(wg);
+      service.groupMembers.set(loaded());
+      before = service.memberUpdated();
+    });
+
+    describe('getGroupMembers mit detectMembershipChange', () => {
+      const detect = { silent: true, detectMembershipChange: true };
+
+      it('(a) geänderte Mitgliedermenge → +1, Antwort übernommen', async () => {
+        const response = someMembers({ ownerMembershipStart: '2026-01-01', members: [anna('2026-03-01')] });
+
+        const result = service.getGroupMembers(1, detect);
+        membersRequest().flush(response);
+
+        expect(await result).toBeTrue();
+        expect(service.memberUpdated()).toBe(before + 1);
+        expect(service.groupMembers()).toEqual(response);
+      });
+
+      it('(b) gleiche IDs, anderer Beginn (Anna) → +1', async () => {
+        const result = service.getGroupMembers(1, detect);
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(await result).toBeTrue();
+        expect(service.memberUpdated()).toBe(before + 1);
+        expect(service.groupMembers().members[0].membershipStart).toBe('2026-12-10');
+      });
+
+      it('(c) unverändert → 0', async () => {
+        const result = service.getGroupMembers(1, detect);
+        membersRequest().flush(loaded());
+
+        expect(await result).toBeTrue();
+        expect(service.memberUpdated()).toBe(before);
+      });
+
+      it('Fehler → 0, Stand bleibt', async () => {
+        const current = service.groupMembers();
+        spyOn(console, 'warn');
+
+        const result = service.getGroupMembers(1, detect);
+        membersRequest().flush('boom', { status: 500, statusText: 'Server Error' });
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before);
+        expect(service.groupMembers()).toBe(current);
+      });
+
+      it('aktive Gruppe inzwischen gewechselt → 0', async () => {
+        const result = service.getGroupMembers(1, detect);
+        service.activeGroup.set(aGroup({ id: 2 }));
+        membersRequest().flush(loaded('2026-12-10'));
+
+        await result;
+        expect(service.memberUpdated()).toBe(before);
+      });
+
+      it('ohne die Option → 0 trotz Abweichung', async () => {
+        const result = service.getGroupMembers(1, { silent: true });
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(await result).toBeTrue();
+        expect(service.memberUpdated()).toBe(before);
+      });
+    });
+
+    describe('resyncGroupMembers (d)', () => {
+      const isCurrent = () => true;
+
+      it('Liste der aktiven Gruppe: ein GET mit Vergleich', () => {
+        service.resyncGroupMembers(isCurrent);
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(service.memberUpdated()).toBe(before + 1);
+      });
+
+      it('Liste einer anderen Gruppe: ein GET wie bisher, kein Vergleich, kein Trigger', () => {
+        const urlaub = someMembers({ id: 2, name: 'Urlaub', members: [anna('2026-03-01')] });
+        service.groupMembers.set(urlaub);
+
+        service.resyncGroupMembers(isCurrent);
+        const response = someMembers({ id: 2, name: 'Urlaub', members: [anna('2026-12-10')] });
+        http.expectOne(`${api}/members/2`).flush(response);
+
+        expect(service.memberUpdated()).toBe(before);
+        expect(service.groupMembers()).toEqual(response);
+      });
+
+      it('Platzhalterliste: kein Request', () => {
+        service.groupMembers.set(Init.DEFAULT_GROUP_MEMBERS);
+
+        service.resyncGroupMembers(isCurrent);
+
+        http.expectNone(() => true);
+        expect(service.memberUpdated()).toBe(before);
+      });
+
+      it('verworfene Sitzung (isCurrent false): Antwort ohne Wirkung', () => {
+        const current = service.groupMembers();
+
+        service.resyncGroupMembers(() => false);
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(service.groupMembers()).toBe(current);
+        expect(service.memberUpdated()).toBe(before);
+      });
+    });
+
+    // Review 2 F-002 / Review 3 F-001 / Review 4 F-001: überholte Resync-Antwort
+    describe('zwischenzeitliche Änderung der Liste', () => {
+      const ownerChangeToAnna = { groupId: 1, newOwner: { id: 30, userName: 'Anna' } };
+
+      it('Live-Event mit Annas neuem Beginn, danach ältere Antwort: verworfen, kein Trigger, neuer Stand bleibt', async () => {
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.groupMembers.update(members => applyMembersChange(members, loaded('2026-12-10')));
+        const live = service.groupMembers();
+        membersRequest().flush(loaded('2026-03-01'));
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before);
+        expect(service.groupMembers()).toBe(live);
+        expect(service.groupMembers().members[0].membershipStart).toBe('2026-12-10');
+      });
+
+      it('Owner-Wechsel dazwischen + verpasste Beginn-Änderung: +1, Live-Stand bleibt; nächstes Laden übernimmt', async () => {
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.groupMembers.update(members => applyOwnerChange(members, { groupId: 1, newOwner: { id: 40, userName: 'Ben' } }));
+        const live = service.groupMembers();
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before + 1);
+        expect(service.groupMembers()).toBe(live);
+        expect(service.groupMembers().members.find(member => member.id === 30)!.membershipStart).toBe('2026-03-01');
+
+        // akzeptierte Einschränkung (Risiko 21): erst das nächste normale Laden (z. B. Öffnen des Sheets) zeigt den Beginn
+        service.getGroupMembers(1);
+        membersRequest().flush(loaded('2026-12-10'));
+        expect(service.groupMembers().members.find(member => member.id === 30)!.membershipStart).toBe('2026-12-10');
+      });
+
+      it('add-group-member dazwischen: insgesamt genau +2 (Event und Resync-Erkennung), Live-Stand bleibt', async () => {
+        const joined = someMembers({
+          ownerMembershipStart: '2026-01-01',
+          members: [...loaded().members, { id: 50, userName: 'Cleo', membershipStart: '2026-12-14' }],
+        });
+
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.groupMembers.update(members => applyMembersChange(members, joined));
+        service.refreshAfterMembershipEvent({ id: 1, updatedMember: { id: 50, userName: 'Cleo' } }, me);
+        const live = service.groupMembers();
+        membersRequest().flush(joined);
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before + 2);
+        expect(service.groupMembers()).toBe(live);
+      });
+
+      it('fremder memberUpdated-Auslöser dazwischen: Resync löst trotzdem genau +1 aus (gesamt +2)', async () => {
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.triggerUpdate();
+        service.groupMembers.update(members => applyOwnerChange(members, ownerChangeToAnna));
+        const live = service.groupMembers();
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before + 2);
+        expect(service.groupMembers()).toBe(live);
+      });
+
+      it('Antwort gleich dem Stand beim Request-Start: 0 Trigger, Live-Stand bleibt', async () => {
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.groupMembers.update(members => applyOwnerChange(members, ownerChangeToAnna));
+        const live = service.groupMembers();
+        membersRequest().flush(loaded());
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before);
+        expect(service.groupMembers()).toBe(live);
+      });
+
+      it('Gruppe inzwischen gewechselt: 0 Trigger trotz abweichender Antwort', async () => {
+        const result = service.getGroupMembers(1, { silent: true, detectMembershipChange: true });
+        service.groupMembers.update(members => applyOwnerChange(members, ownerChangeToAnna));
+        service.activeGroup.set(aGroup({ id: 2 }));
+        membersRequest().flush(loaded('2026-12-10'));
+
+        expect(await result).toBeFalse();
+        expect(service.memberUpdated()).toBe(before);
+      });
+    });
   });
 
   describe('deleteGroup', () => {
@@ -1144,7 +1487,10 @@ describe('GroupService', () => {
       req.flush(null);
 
       expect(await result).toBeTrue();
-      expect(service.groupMembers()).toEqual({ ...members, ownerId: ben.id, ownerName: 'Ben', members: [{ id: me.id, userName: 'Anna' }] });
+      // DIV-135 (D2): Beginn der Getauschten unbekannt bis zum nächsten Laden
+      expect(service.groupMembers()).toEqual({
+        ...members, ownerId: ben.id, ownerName: 'Ben', ownerMembershipStart: null, members: [{ id: me.id, userName: 'Anna' }],
+      });
       expect(service.groupOverviewList()).toEqual([{ ...overview[0], ownerName: 'Ben', ownerId: ben.id }, overview[1], overview[2]]);
     });
 
