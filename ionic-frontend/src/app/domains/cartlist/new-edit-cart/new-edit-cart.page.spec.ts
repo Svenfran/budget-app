@@ -570,14 +570,31 @@ describe('NewEditCartPage', () => {
     }
   });
 
-  // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
-  // DIV-133 (Phase 4): maxDate ohne moment, weiterhin der lokale heutige Tag
-  it('maxDate ist der lokale heutige Tag (15.06.2025 mittags)', () => {
+  it('maxDate und vorausgewähltes Datum sind der heutige Tag (15.06.2025 mittags)', () => {
     createPage({}, []);
 
     expect(page.maxDate).toBe('2025-06-15T00:00:00');
+    expect(page.form.value.datePurchased).toBe('15.06.2025');
   });
 
+  // DIV-136 (D1): Maximal- und Standarddatum = UTC-Tag der Geräteuhr, wie das Backend „heute“ prüft. Die Instants
+  // unterscheiden sich vom lokalen Tag in den CI-Zonen: 23:30Z ist in Berlin schon der 16.06., 00:30Z in Mexiko-Stadt
+  // noch der 15.06. – ein Rückfall auf den lokalen Tag wird so in mindestens einem CI-Lauf rot.
+  for (const [instant, utcTag, anzeige] of [
+    ['2025-06-15T23:30:00Z', '2025-06-15', '15.06.2025'],
+    ['2025-06-16T00:30:00Z', '2025-06-16', '16.06.2025'],
+  ]) {
+    it(`um ${instant}: maxDate und vorausgewähltes Datum sind der UTC-Tag ${utcTag} (DIV-136)`, () => {
+      jasmine.clock().mockDate(new Date(instant));
+      createPage({}, []);
+
+      expect(page.maxDate).toBe(`${utcTag}T00:00:00`);
+      expect(page.dateValue).toBe(`${utcTag}T00:00:00`);
+      expect(page.form.value.datePurchased).toBe(anzeige);
+    });
+  }
+
+  // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
   describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
     /** Owner-Historie, wie sie das Backend liefert: Beginn = startDate 00:00 UTC, offen (DIV-132). */
     const ownerHistory = (startDate: string): Zeitraum[] => [

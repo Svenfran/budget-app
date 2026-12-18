@@ -16,7 +16,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from 'src/app/service/language.service';
 import { calculateNextExecutionDate } from './next-execution-date';
 import { duplicateFormValues, duplicateSource } from './duplicate-cart';
-import { groupMinDay, toIsoDay } from '../iso-day';
+import { formatDisplayDate, groupMinDay, utcToday } from '../iso-day';
 import { amountFromInput, amountInputText, formattedAmountInput } from 'src/app/service/amount';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 
@@ -248,8 +248,8 @@ export class NewEditCartPage implements OnInit {
 
     // Gruppenbeginn als Kalendertag (DIV-133), ohne Umwandlung über moment/Date
     this.minDate = groupMinDay(this.activeGroup) + 'T00:00:00';
-    // maxDate is today because adding a cart in the future and leaving the group before the date leads to a problem
-    this.maxDate = toIsoDay(new Date()) + 'T00:00:00';
+    // Höchstens heute als UTC-Tag der Geräteuhr: das Backend lehnt spätere Kaufdaten ab (DIV-136)
+    this.maxDate = utcToday() + 'T00:00:00';
 
     if (!this.isAddMode) {
       const cart: Cart = this.cartList().find(c => c.id === +this.cartId!)!;
@@ -295,9 +295,11 @@ export class NewEditCartPage implements OnInit {
     }
   }
 
+  /** Vorbelegung „heute“ = UTC-Tag der Geräteuhr, wie `maxDate` (DIV-136). */
   setToday() {
-    this.formattedString = moment().format('DD.MM.YYYY');
-    this.dateValue = moment().startOf('day').format('YYYY-MM-DD') + 'T00:00:00';
+    const today = utcToday();
+    this.formattedString = formatDisplayDate(today);
+    this.dateValue = today + 'T00:00:00';
   }
   
   /** Kaufdatum eines Carts (ISO-Tag `YYYY-MM-DD`) ins Formular – explizit geparst, ohne Umweg über UTC (DIV-81). */
