@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * M8  userprofile.service.ts changeUserName         400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 UserProfileControllerApiSpec
  * M9  userprofile.service.ts changeUserEmail        400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  UserProfileControllerApiSpec
  * M11 auth-error-message.ts (nur Registrierung)     400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 AuthenticationControllerApiSpec
- * M12 cart.service.ts (add/update/settlement add+update, DIV-136, Frontend ab Phase 3)
+ * M12 cart.service.ts (add/update/settlement add+update, DIV-136)
  *                                                   400  DATE_PURCHASED_IN_FUTURE              'Date purchased must not be in the future'  CartControllerApiSpec
  * X1  userprofile.service.ts changeUserEmail, requestPasswordReset/confirmPasswordReset (DIV-121)
  *                                                   400  INVALID_EMAIL                         'Invalid Email'                            UserProfile-/Authentication-/PasswordResetControllerApiSpec

@@ -265,6 +265,10 @@
                 "ok": "Yes",
                 "loading": "Delete purchase..."
             },
+            "date_in_future": {
+                "header": "Date is in the future",
+                "message": "The selected date is after today. Please check the date and the time setting of your device."
+            },
             "invalid_membership": {
                 "header": "Date not in the period of membership",
                 "message_new_edit": "You were not a member of the group at the time selected. Please choose another date.",

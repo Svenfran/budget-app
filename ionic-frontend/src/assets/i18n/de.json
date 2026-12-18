@@ -265,6 +265,10 @@
                 "ok": "Ja",
                 "loading": "Lösche Eintrag..."
             },
+            "date_in_future": {
+                "header": "Datum liegt in der Zukunft",
+                "message": "Das gewählte Datum liegt nach dem heutigen Tag. Bitte prüfe das Datum und die Uhrzeit deines Geräts."
+            },
             "invalid_membership": {
                 "header": "Datum nicht im Zeitraum der Mitgliedschaft",
                 "message_new_edit": "Du warst zu dem gewählten Zeitpunkt kein Mitglied der Gruppe. Bitte wähle ein anderes Datum.",

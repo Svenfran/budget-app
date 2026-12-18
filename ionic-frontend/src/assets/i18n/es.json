@@ -265,6 +265,10 @@
                 "ok": "Sí",
                 "loading": "Eliminando compra..."
             },
+            "date_in_future": {
+                "header": "La fecha está en el futuro",
+                "message": "La fecha seleccionada es posterior a hoy. Por favor revisa la fecha y la hora de tu dispositivo."
+            },
             "invalid_membership": {
                 "header": "Fecha fuera del periodo de membresía",
                 "message_new_edit": "No eras miembro del grupo en la fecha seleccionada. Por favor elige otra fecha.",

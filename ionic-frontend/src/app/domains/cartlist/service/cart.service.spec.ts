@@ -945,6 +945,62 @@ describe('CartService', () => {
     });
   });
 
+  // DIV-136 (Vertrag M12): Kaufdatum nach dem heutigen UTC-Tag des Servers → eigener Hinweis bei allen vier Aktionen
+  describe('Kaufdatum in der Zukunft (DIV-136)', () => {
+    const futureText = 'Date purchased must not be in the future';
+    const inFuture = { code: 'DATE_PURCHASED_IN_FUTURE', message: futureText };
+    const settlement = (): SettlementPaymentDto => ({
+      id: 70, amount: 30, groupId: 7, member: aUser({ userName: 'Ben' }), datePurchased: '2025-06-16',
+    });
+    const editData: Pick<SettlementEditData, 'role' | 'payer'> = { role: 'payer', payer: aUser({ userName: 'Ich' }) };
+    const aktionen: { name: string; url: string; call: (s: CartService) => Promise<boolean> | void; fallback: string[] | null }[] = [
+      { name: 'addCart', url: `${api}/add`, call: s => s.addCart(aCart({ id: null })), fallback: null },
+      { name: 'updateCart', url: `${api}/update`, call: s => s.updateCart(aCart({ id: 1 })), fallback: null },
+      {
+        name: 'addSettlementPayment', url: `${api}/settlement-payment/add`,
+        call: s => s.addSettlementPayment(settlement(), aUser({ userName: 'Ich' })),
+        fallback: ['alerts.cart.settlement_failed.header', 'alerts.cart.settlement_failed.message'],
+      },
+      {
+        name: 'updateSettlementPayment', url: `${api}/settlement-payment/update`,
+        call: s => s.updateSettlementPayment(settlement(), aGroup({ id: 7 }), () => true, editData),
+        fallback: ['alerts.cart.settlement_update_failed.header', 'alerts.cart.settlement_update_failed.message'],
+      },
+    ];
+
+    aktionen.forEach(a => {
+      it(`${a.name}: Code DATE_PURCHASED_IN_FUTURE zeigt den Hinweis „Datum in der Zukunft“, State unverändert`, async () => {
+        const cartList = [aCart({ id: 1 })];
+        const initCartList = [aCart({ id: 1 }), aCart({ id: 3 })];
+        service.cartList.set(cartList);
+        service.initCartList.set(initCartList);
+        const updatesBefore = service.cartUpdated();
+
+        const result = a.call(service);
+        http.expectOne(a.url).flush(inFuture, badRequest);
+
+        if (result) expect(await result).toBeFalse();
+        expect(service.cartList()).toEqual(cartList);
+        expect(service.initCartList()).toEqual(initCartList);
+        expect(service.cartUpdated()).toBe(updatesBefore);
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+          'alerts.cart.date_in_future.header', 'alerts.cart.date_in_future.message');
+      });
+
+      it(`${a.name}: Legacy-Text ohne Code behält das bisherige Verhalten (nur der Code zählt, DIV-108)`, async () => {
+        const result = a.call(service);
+        http.expectOne(a.url).flush(futureText, badRequest);
+
+        if (result) expect(await result).toBeFalse();
+        if (a.fallback) {
+          expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(a.fallback[0], a.fallback[1]);
+        } else {
+          expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+        }
+      });
+    });
+  });
+
   describe('exportCarts (DIV-68)', () => {
     const xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const exportRequest = () => http.expectOne(req => req.url === `${api}/export`);
