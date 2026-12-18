@@ -165,6 +165,30 @@ describe('SettlementSheetComponent (DIV-70)', () => {
     expect(component.maxDate).toBe(today);
   });
 
+  // DIV-136 (D1): Maximal- und Standarddatum = UTC-Tag der Geräteuhr, wie das Backend „heute“ prüft. Die beiden Instants
+  // unterscheiden sich vom lokalen Tag in den CI-Zonen: 23:30Z ist in Berlin schon der 16.06., 00:30Z in Mexiko-Stadt
+  // noch der 15.06. – ein Rückfall auf den lokalen Tag wird so in mindestens einem CI-Lauf rot.
+  describe('Maximal- und Standarddatum = UTC-Tag (DIV-136)', () => {
+    const sheetAt = (instant: string) => {
+      jasmine.clock().mockDate(new Date(instant));
+      const other = TestBed.createComponent(SettlementSheetComponent);
+      other.componentInstance.modalId = MODAL_ID;
+      other.componentInstance.saving = saving;
+      other.componentInstance.dirty = dirty;
+      other.detectChanges();
+      return other.componentInstance;
+    };
+
+    for (const [instant, utcTag] of [['2025-06-15T23:30:00Z', '2025-06-15'], ['2025-06-16T00:30:00Z', '2025-06-16']]) {
+      it(`um ${instant}: maxDate und vorausgewähltes Datum ${utcTag}`, () => {
+        const sheet = sheetAt(instant);
+
+        expect(sheet.maxDate).toBe(utcTag);
+        expect(sheet.form.controls.datePurchased.value).toBe(utcTag);
+      });
+    }
+  });
+
   // DIV-133 (E3, AC 4): Untergrenze aus dem fachlichen Gruppenbeginn, als Kalendertag ohne Verschiebung
   describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
     /** Zweites Sheet für eine aktive Gruppe mit `startDate` (das Sheet hält die Gruppe beim Erzeugen fest). */

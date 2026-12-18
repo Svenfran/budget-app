@@ -75,6 +75,7 @@ public class CartService {
         // Ausgleichszahlungen nur über SettlementService (DIV-74)
         verificationService.verifyCategoryIsNotSettlement(category);
         verificationService.verifyDatePurchasedWithinMembershipPeriod(gmh, cartDto.getDatePurchased(), user.getId());
+        verificationService.verifyDatePurchasedNotInFuture(cartDto.getDatePurchased(), LocalDate.now(clock));
         verificationService.verifyCartAmountHasAtMostTwoDecimals(cartDto.getAmount());
         var cart = cartDtoMapper.cartDtoToEntity(cartDto, category, user, group);
         // Neuanlage erzwingen (DIV-73): mit gesetzter ID würde save() per merge einen bestehenden, auch fremden Cart
@@ -95,6 +96,8 @@ public class CartService {
         // Ausgleichszahlungen nur über SettlementService (DIV-74): weder Settlement-Carts noch die Settlement-Kategorie
         verificationService.verifyCartIsNotSettlement(cart);
         verificationService.verifyDatePurchasedWithinMembershipPeriod(gmh, cartDto.getDatePurchased(), user.getId());
+        // DIV-136: auch das Verschieben in die Zukunft und ein unverändertes Zukunftsdatum aus Bestandsdaten
+        verificationService.verifyDatePurchasedNotInFuture(cartDto.getDatePurchased(), LocalDate.now(clock));
         var category = dataLoaderService.loadCategory(cartDto.getCategoryDto().getId());
         verificationService.verifyCategoryIsNotSettlement(category);
         verificationService.verifyCartAmountHasAtMostTwoDecimals(cartDto.getAmount());

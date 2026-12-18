@@ -888,31 +888,49 @@ describe('CartService', () => {
     });
   });
 
-  // addCart/updateCart: Nur der Mitgliedschafts-Fehler hat einen eigenen Hinweis; andere Fehler laufen ohne Alert durch.
-  // (addSettlementPayment zeigt seit DIV-70 einen allgemeinen Hinweis, siehe oben.)
+  // addCart/updateCart (DIV-136 Phase 4): Ergebnis für das Formular (true nach Erfolg, false bei jedem Fehler).
+  // Mitgliedschaft (M1) und Zukunftsdatum (M12) haben eigene Hinweise, jeder andere Fehler den allgemeinen –
+  // wie addSettlementPayment seit DIV-70, weil das Formular bei einem Fehler mit den Eingaben offen bleibt.
   [
-    { name: 'addCart', call: (s: CartService) => s.addCart(aCart({ id: null })), url: `${api}/add` },
-    { name: 'updateCart', call: (s: CartService) => s.updateCart(aCart({ id: 1 })), url: `${api}/update` },
+    {
+      name: 'addCart', call: (s: CartService) => s.addCart(aCart({ id: null })), url: `${api}/add`,
+      failed: ['alerts.cart.add_failed.header', 'alerts.cart.add_failed.message'],
+    },
+    {
+      name: 'updateCart', call: (s: CartService) => s.updateCart(aCart({ id: 1 })), url: `${api}/update`,
+      failed: ['alerts.cart.update_failed.header', 'alerts.cart.update_failed.message'],
+    },
   ].forEach(c => {
-    it(`${c.name} zeigt bei einem anderen Fehler keinen Hinweis`, () => {
-      c.call(service);
+    it(`${c.name} liefert nach Erfolg true und zeigt keinen Hinweis`, async () => {
+      const result = c.call(service);
+      http.expectOne(c.url).flush(aCart({ id: 1 }));
+
+      expect(await result).toBeTrue();
+      expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+    });
+
+    it(`${c.name} zeigt bei einem anderen Fehler den allgemeinen Hinweis und liefert false`, async () => {
+      const result = c.call(service);
       http.expectOne(c.url).flush('User with ID 5 is either a member nor the owner of the group',
         { status: 403, statusText: 'Forbidden' });
 
-      expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      expect(await result).toBeFalse();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(c.failed[0], c.failed[1]);
     });
 
-    it(`${c.name}: alter Mitgliedschafts-Text ohne Code zeigt keinen Hinweis (nur der Code zählt, DIV-108)`, () => {
-      c.call(service);
+    it(`${c.name}: alter Mitgliedschafts-Text ohne Code zeigt den allgemeinen Hinweis (nur der Code zählt, DIV-108)`, async () => {
+      const result = c.call(service);
       http.expectOne(c.url).flush(membershipText, badRequest);
 
-      expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+      expect(await result).toBeFalse();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(c.failed[0], c.failed[1]);
     });
 
-    it(`${c.name}: Mitgliedschafts-Code mit geändertem Text zeigt den Mitgliedschafts-Hinweis`, () => {
-      c.call(service);
+    it(`${c.name}: Mitgliedschafts-Code mit geändertem Text zeigt den Mitgliedschafts-Hinweis`, async () => {
+      const result = c.call(service);
       http.expectOne(c.url).flush({ code: 'DATE_NOT_WITHIN_MEMBERSHIP', message: 'anderer Text' }, badRequest);
 
+      expect(await result).toBeFalse();
       expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
         'alerts.cart.invalid_membership.header', 'alerts.cart.invalid_membership.message_new_edit');
     });
@@ -927,21 +945,81 @@ describe('CartService', () => {
       },
       { name: 'Netzwerkfehler (Status 0)', fail: (req: TestRequest) => req.error(new ProgressEvent('error')) },
     ].forEach(f => {
-      it(`${c.name}: ${f.name} läuft ohne Absturz und ohne Hinweis durch, State unverändert`, fakeAsync(() => {
+      it(`${c.name}: ${f.name} läuft ohne Absturz durch, allgemeiner Hinweis, State unverändert, liefert false`, fakeAsync(() => {
         const cartList = [aCart({ id: 1 })];
         service.cartList.set(cartList);
         service.initCartList.set(cartList);
         const updatesBefore = service.cartUpdated();
+        let result: boolean | undefined;
 
-        c.call(service);
+        c.call(service).then(r => result = r);
         f.fail(http.expectOne(c.url));
         flush();
 
-        expect(alerts.showErrorAlert).not.toHaveBeenCalled();
+        expect(result).toBeFalse();
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(c.failed[0], c.failed[1]);
         expect(service.cartList()).toEqual(cartList);
         expect(service.initCartList()).toEqual(cartList);
         expect(service.cartUpdated()).toBe(updatesBefore);
       }));
+    });
+  });
+
+  // DIV-136 (Vertrag M12): Kaufdatum nach dem heutigen UTC-Tag des Servers → eigener Hinweis bei allen vier Aktionen
+  describe('Kaufdatum in der Zukunft (DIV-136)', () => {
+    const futureText = 'Date purchased must not be in the future';
+    const inFuture = { code: 'DATE_PURCHASED_IN_FUTURE', message: futureText };
+    const settlement = (): SettlementPaymentDto => ({
+      id: 70, amount: 30, groupId: 7, member: aUser({ userName: 'Ben' }), datePurchased: '2025-06-16',
+    });
+    const editData: Pick<SettlementEditData, 'role' | 'payer'> = { role: 'payer', payer: aUser({ userName: 'Ich' }) };
+    const aktionen: { name: string; url: string; call: (s: CartService) => Promise<boolean>; fallback: string[] }[] = [
+      {
+        name: 'addCart', url: `${api}/add`, call: s => s.addCart(aCart({ id: null })),
+        fallback: ['alerts.cart.add_failed.header', 'alerts.cart.add_failed.message'],
+      },
+      {
+        name: 'updateCart', url: `${api}/update`, call: s => s.updateCart(aCart({ id: 1 })),
+        fallback: ['alerts.cart.update_failed.header', 'alerts.cart.update_failed.message'],
+      },
+      {
+        name: 'addSettlementPayment', url: `${api}/settlement-payment/add`,
+        call: s => s.addSettlementPayment(settlement(), aUser({ userName: 'Ich' })),
+        fallback: ['alerts.cart.settlement_failed.header', 'alerts.cart.settlement_failed.message'],
+      },
+      {
+        name: 'updateSettlementPayment', url: `${api}/settlement-payment/update`,
+        call: s => s.updateSettlementPayment(settlement(), aGroup({ id: 7 }), () => true, editData),
+        fallback: ['alerts.cart.settlement_update_failed.header', 'alerts.cart.settlement_update_failed.message'],
+      },
+    ];
+
+    aktionen.forEach(a => {
+      it(`${a.name}: Code DATE_PURCHASED_IN_FUTURE zeigt den Hinweis „Datum in der Zukunft“, State unverändert`, async () => {
+        const cartList = [aCart({ id: 1 })];
+        const initCartList = [aCart({ id: 1 }), aCart({ id: 3 })];
+        service.cartList.set(cartList);
+        service.initCartList.set(initCartList);
+        const updatesBefore = service.cartUpdated();
+
+        const result = a.call(service);
+        http.expectOne(a.url).flush(inFuture, badRequest);
+
+        expect(await result).toBeFalse();
+        expect(service.cartList()).toEqual(cartList);
+        expect(service.initCartList()).toEqual(initCartList);
+        expect(service.cartUpdated()).toBe(updatesBefore);
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+          'alerts.cart.date_in_future.header', 'alerts.cart.date_in_future.message');
+      });
+
+      it(`${a.name}: Legacy-Text ohne Code zeigt den allgemeinen Hinweis (nur der Code zählt, DIV-108)`, async () => {
+        const result = a.call(service);
+        http.expectOne(a.url).flush(futureText, badRequest);
+
+        expect(await result).toBeFalse();
+        expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(a.fallback[0], a.fallback[1]);
+      });
     });
   });
 

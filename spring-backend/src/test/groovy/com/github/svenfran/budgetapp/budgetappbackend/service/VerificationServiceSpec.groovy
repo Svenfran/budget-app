@@ -785,6 +785,30 @@ class VerificationServiceSpec extends Specification {
         true        | true      || false
     }
 
+    def "Kaufdatum #fall (heute 2026-12-20): Code #erwarteterCode (DIV-136)"() {
+        when:
+        ApiErrorCode code = null
+        try {
+            service.verifyDatePurchasedNotInFuture(gesendet, LocalDate.of(2026, 12, 20))
+        } catch (DatePurchasedNotWithinMembershipPeriodException e) {
+            code = e.errorCode
+            assert e.message == 'Date purchased must not be in the future'
+            assert e.errorDetails == [:]
+        }
+
+        then:
+        code == erwarteterCode
+
+        where: 'fehlendes Datum meldet die Mitgliedschaftsprüfung (DATE_PURCHASED_REQUIRED), nicht diese Prüfung'
+        fall             | gesendet                   || erwarteterCode
+        'nicht gesendet' | null                       || null
+        'vor Jahren'     | LocalDate.of(2019, 1, 1)   || null
+        'gestern'        | LocalDate.of(2026, 12, 19) || null
+        'heute'          | LocalDate.of(2026, 12, 20) || null
+        'morgen'         | LocalDate.of(2026, 12, 21) || ApiErrorCode.DATE_PURCHASED_IN_FUTURE
+        'in einem Jahr'  | LocalDate.of(2027, 12, 20) || ApiErrorCode.DATE_PURCHASED_IN_FUTURE
+    }
+
     def "Gruppenbeginn #fall (heute 2026-12-20): abgelehnt #erwartetAbgelehnt (DIV-132)"() {
         when:
         def abgelehnt = false
