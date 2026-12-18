@@ -805,10 +805,10 @@ class SpendingsOverviewServiceIntegrationSpec extends IntegrationSpec {
         def wg = fixtures.group(owner: anna, members: [ben], memberSince: of(2026, 1, 1))
         fixtures.cart(wg, user: anna, amount: 300d, datePurchased: DateUtils.toDate(of(2026, 3, 10)))
         flushAndClear()
+        testClock.today = of(2026, 12, 7) // vor der Zahlung: DIV-136 lehnt Kaufdaten in der Zukunft ab
         zahlung(benId, annaId, 150d, wg, DateUtils.toDate(of(2026, 3, 15)))
         def ausgleichVorher = ausgleich(wg.group.id)
         def vorher = diffs(annaId, wg)
-        testClock.today = of(2026, 12, 7)
         LOG.info('Szenario: Gruppe {}, Anna {} (Owner), Ben {}; Anna zahlt 300 am 2026-03-10, Ben erstattet 150; Salden vorher {}; ' +
                 'Clara {} tritt am {} per Code ab 2026-01-01 bei', wg.group.id, annaId, benId, vorher, claraId, testClock.today)
 

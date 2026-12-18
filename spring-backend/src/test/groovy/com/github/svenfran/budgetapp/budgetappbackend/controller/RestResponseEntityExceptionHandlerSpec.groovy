@@ -164,6 +164,20 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         response.body == new ApiErrorDto(DATE_NOT_WITHIN_MEMBERSHIP, 'Date purchased is not within membership period', [userId: 42L])
     }
 
+    def "Kaufdatum in der Zukunft (DIV-136) mit X-Error-Format '#header': 400 mit Body #format"() {
+        when:
+        def response = handler.handleBadRequest(DatePurchasedNotWithinMembershipPeriodException.inFuture(), request(header))
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        response.body == body
+
+        where:
+        header || format   | body
+        'json' || 'JSON'   | new ApiErrorDto(DATE_PURCHASED_IN_FUTURE, 'Date purchased must not be in the future', [:])
+        null   || 'Legacy' | 'Date purchased must not be in the future'
+    }
+
     def "Login-Rate-Limit (DIV-64) mit X-Error-Format '#header': 429, Retry-After und Body #format"() {
         when:
         def response = handler.handleTooManyLoginAttempts(new TooManyLoginAttemptsException(540), request(header))

@@ -12,6 +12,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.repository.SettlementRepos
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -40,16 +41,18 @@ public class SettlementService {
     private final DataLoaderService dataLoaderService;
     private final VerificationService verificationService;
     private final Translator translator;
+    private final Clock clock;
 
     public SettlementService(SettlementRepository settlementRepository, CartRepository cartRepository,
                              CategoryRepository categoryRepository, DataLoaderService dataLoaderService,
-                             VerificationService verificationService, Translator translator) {
+                             VerificationService verificationService, Translator translator, Clock clock) {
         this.settlementRepository = settlementRepository;
         this.cartRepository = cartRepository;
         this.categoryRepository = categoryRepository;
         this.dataLoaderService = dataLoaderService;
         this.verificationService = verificationService;
         this.translator = translator;
+        this.clock = clock;
     }
 
     /**
@@ -74,6 +77,7 @@ public class SettlementService {
         // Nur die Gegenpartei darf ehemalig sein: der Handelnde muss aktuell zur Gruppe gehören (DIV-109, R1)
         verificationService.verifyIsPartOfGroup(user, group);
         var parties = verifyParties(group, payer, receiver, dto.getDatePurchased());
+        verificationService.verifyDatePurchasedNotInFuture(dto.getDatePurchased(), LocalDate.now(clock));
 
         var settlement = new Settlement();
         settlement.setGroup(group);
@@ -125,6 +129,7 @@ public class SettlementService {
             verificationService.verifyPayerIsNotReceiver(payer, receiver);
         }
         var parties = verifyParties(group, payer, receiver, dto.getDatePurchased());
+        verificationService.verifyDatePurchasedNotInFuture(dto.getDatePurchased(), LocalDate.now(clock));
 
         var carts = cartRepository.findBySettlementIdOrderByIdAsc(settlement.getId());
         var payerCart = carts.stream().filter(c -> c.getUser().getId().equals(payer.getId())).findFirst().orElse(null);

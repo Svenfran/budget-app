@@ -5,6 +5,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.entity.Cart
 import com.github.svenfran.budgetapp.budgetappbackend.entity.Settlement
 import com.github.svenfran.budgetapp.budgetappbackend.entity.User
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
+import com.github.svenfran.budgetapp.budgetappbackend.repository.CartTemplateRepository
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.ApiRequests
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.IntegrationSpec
 import com.github.svenfran.budgetapp.budgetappbackend.testsupport.TestData
@@ -13,7 +14,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.mock.web.MockHttpServletResponse
 
+import java.time.Duration
 import java.time.LocalDate
+
+import static com.github.svenfran.budgetapp.budgetappbackend.constants.RecurrenceType.MONTHLY
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -40,6 +44,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * M8  userprofile.service.ts changeUserName         400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 UserProfileControllerApiSpec
  * M9  userprofile.service.ts changeUserEmail        400  EMAIL_ALREADY_EXISTS                  'User with email <E-Mail> already exists'  UserProfileControllerApiSpec
  * M11 auth-error-message.ts (nur Registrierung)     400  USER_NAME_NOT_ALLOWED                 'User name is not allowed'                 AuthenticationControllerApiSpec
+ * M12 cart.service.ts (add/update/settlement add+update, DIV-136, Frontend ab Phase 3)
+ *                                                   400  DATE_PURCHASED_IN_FUTURE              'Date purchased must not be in the future'  CartControllerApiSpec
  * X1  userprofile.service.ts changeUserEmail, requestPasswordReset/confirmPasswordReset (DIV-121)
  *                                                   400  INVALID_EMAIL                         'Invalid Email'                            UserProfile-/Authentication-/PasswordResetControllerApiSpec
  * X2  userprofile.service.ts changePassword         400  INCORRECT_PASSWORD                    'Incorrect password'                       UserProfileControllerApiSpec
@@ -64,6 +70,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * M1 details.userId: die Partei, deren Mitgliedschaft das Datum nicht abdeckt (bei Ausgleichszahlungen Zahler vor
  * Empfänger). Seit DIV-109 kann das auch eine ehemalige Gegenpartei sein (Datum vor dem Beginn ihrer ersten
  * Mitgliedschaft). Fehlendes Datum: DATE_PURCHASED_REQUIRED (kein Mitgliedschaftshinweis).
+ * M12 (DIV-136): Kaufdatum nach dem heutigen UTC-Tag des Clocks, ohne details. Geprüft nach Berechtigung und
+ * Mitgliedschaft, vor jedem Write; auch ein unverändertes Zukunftsdatum aus Bestandsdaten wird beim Bearbeiten abgelehnt.
+ * Ältere App-Versionen senden den lokalen Tag: östlich von UTC kurz nach Mitternacht erhalten sie M12 (bekannt).
  * I1–I4 (DIV-127): Beitritt per Einladungscode; ältere App-Versionen kennen ihn nicht, die Legacy-Texte sind trotzdem
  * gepinnt (Vorschau und Beitritt). I2 gilt für abgelaufene und widerrufene Einladungen; I4 wie R1/P2 am Status erkannt.
  * I5–I8 (DIV-134): Beteiligungsbeginn per Code; ausgewertet erst ab S4 (DIV-135), ältere App-Versionen senden weder
@@ -98,6 +107,7 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
     private static final String ZIP_TYPE = 'application/zip'
 
     @Autowired ObjectMapper objectMapper
+    @Autowired CartTemplateRepository templateRepository
 
     def "Mitglied erhält die Einkäufe der Gruppe als JSON"() {
         given:
@@ -255,7 +265,8 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
     }
 
     def "Bearbeiten eines Einkaufs mit unverändertem Kaufdatum lässt den Kalendertag unverändert"() {
-        given:
+        given: 'heute ist der Kauftag (DIV-136: kein Kaufdatum in der Zukunft)'
+        testClock.today = LocalDate.of(2026, 11, 15)
         def wg = fixtures.group()
         def cart = fixtures.cart(wg, title: 'Pizza', amount: 20d, datePurchased: DateUtils.toDate(LocalDate.of(2026, 11, 15)))
         def cartId = cart.id
@@ -276,7 +287,8 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
     }
 
     def "Bearbeiten einer Ausgleichszahlung mit unverändertem Kaufdatum lässt den Kalendertag unverändert"() {
-        given:
+        given: 'heute ist der Zahlungstag (DIV-136: kein Kaufdatum in der Zukunft)'
+        testClock.today = LocalDate.of(2026, 11, 15)
         def ben = fixtures.user()
         def wg = fixtures.group(members: [ben])
         def benId = ben.id
@@ -547,6 +559,152 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
 
         where:
         endpoint << ['PUT /api/carts/update', 'POST /api/carts/settlement-payment/add']
+    }
+
+    // ----- DIV-136: Kaufdatum in der Zukunft (UTC-Tag des Clocks) -----
+
+    def "#endpoint mit Kaufdatum #datum (heute 2025-06-15 UTC, #format): #erwartet"() {
+        given: 'Einkauf und Ausgleichszahlung vom 2025-06-10, Ben ist Mitglied'
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def cart = fixtures.cart(wg, title: 'Pizza', amount: 20d, datePurchased: DateUtils.toDate(LocalDate.of(2025, 6, 10)))
+        def paar = endpoint == 'PUT /api/carts/settlement-payment/update'
+                ? json(addSettlement(wg.owner, [amount: 30, groupId: wg.group.id, member: [id: ben.id], datePurchased: '2025-06-10']))
+                : null
+        def settlementId = paar ? paar[0].settlementId as Long : null
+        def (groupId, cartId, benId, categoryId) = [wg.group.id, cart.id, ben.id, wg.category.id]
+        def vorher = gruppenEinkaeufe(wg.owner, groupId)
+        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Ben {}, Einkauf {} vom 2025-06-10, Settlement {}; ' +
+                'testClock {}; {} mit {} ({})', groupId, wg.owner.id, benId, cartId, settlementId, testClock.instant(),
+                endpoint, datum, format)
+
+        when:
+        def response = kaufdatumSenden(endpoint, wg.owner, format == 'JSON',
+                [groupId: groupId, cartId: cartId, benId: benId, categoryId: categoryId, settlementId: settlementId], datum)
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+        flushAndClear()
+        def nachher = gruppenEinkaeufe(wg.owner, groupId)
+        def settlementTag = settlementId ? DateUtils.toLocalDate(entityManager.find(Settlement, settlementId).datePurchased) : null
+        LOG.info('Einkäufe der Gruppe vorher {}, nachher {}; Settlement {} am {}', vorher, nachher, settlementId, settlementTag)
+
+        then:
+        if (erwartet == 'ok') {
+            assert response.status == (endpoint.contains('settlement-payment') ? 200 : 201)
+            assert nachher != vorher
+        } else {
+            assert response.status == 400
+            assert format == 'JSON'
+                    ? json(response) == [code: 'DATE_PURCHASED_IN_FUTURE', message: 'Date purchased must not be in the future']
+                    : response.contentAsString == 'Date purchased must not be in the future'
+            assert nachher == vorher
+            assert settlementTag == null || settlementTag == LocalDate.of(2025, 6, 10)
+        }
+
+        where: 'Legacy-Format der alten Apps: UTC-Mitternacht des Tages'
+        [endpoint, fall] << [['POST /api/carts/add', 'PUT /api/carts/update', 'POST /api/carts/settlement-payment/add',
+                              'PUT /api/carts/settlement-payment/update'],
+                             [['2025-06-15', 'JSON', 'ok'], ['2025-06-16', 'JSON', '400'], ['2025-06-16', 'Legacy', '400'],
+                              ['2025-06-16T00:00:00.000Z', 'JSON', '400']]].combinations()
+        datum = fall[0]
+        format = fall[1]
+        erwartet = fall[2]
+    }
+
+    def "#endpoint an der UTC-Tagesgrenze: 2025-06-16 um 23:59 UTC am 15. abgelehnt, ab 00:00 UTC angenommen"() {
+        given:
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def ids = [groupId: wg.group.id, benId: ben.id, categoryId: wg.category.id]
+        testClock.advance(Duration.ofHours(23).plusMinutes(59))
+        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Ben {}; testClock {}; {} mit 2025-06-16', ids.groupId,
+                wg.owner.id, ids.benId, testClock.instant(), endpoint)
+
+        when:
+        def vorMitternacht = kaufdatumSenden(endpoint, wg.owner, true, ids, '2025-06-16')
+        testClock.advance(Duration.ofMinutes(1))
+        def nachMitternacht = kaufdatumSenden(endpoint, wg.owner, true, ids, '2025-06-16')
+        LOG.info('Antwort 23:59 UTC: {} {}; Antwort {} : {}', vorMitternacht.status, vorMitternacht.contentAsString,
+                testClock.instant(), nachMitternacht.status)
+
+        then:
+        vorMitternacht.status == 400
+        json(vorMitternacht).code == 'DATE_PURCHASED_IN_FUTURE'
+        nachMitternacht.status == (endpoint.contains('settlement-payment') ? 200 : 201)
+
+        where:
+        endpoint << ['POST /api/carts/add', 'POST /api/carts/settlement-payment/add']
+    }
+
+    def "#endpoint mit Kaufdatum in der Zukunft durch ein Nicht-Mitglied: weiter 403 vor dem Datumsfehler"() {
+        given:
+        def ben = fixtures.user()
+        def fremder = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def ids = [groupId: wg.group.id, benId: ben.id, categoryId: wg.category.id]
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {}, Fremder {} (angemeldet, kein Mitglied); {} mit 2025-06-16',
+                ids.groupId, wg.owner.id, ids.benId, fremder.id, endpoint)
+
+        when:
+        def response = kaufdatumSenden(endpoint, fremder, true, ids, '2025-06-16')
+        LOG.info('Antwort: {} {}', response.status, response.contentAsString)
+
+        then:
+        response.status == 403
+        json(response).code == 'NOT_GROUP_OWNER_OR_MEMBER'
+
+        where:
+        endpoint << ['POST /api/carts/add', 'POST /api/carts/settlement-payment/add']
+    }
+
+    def "Wiederkehrenden Einkauf mit Kaufdatum in der Zukunft anlegen: 400, weder Einkauf noch Template"() {
+        given:
+        def wg = fixtures.group()
+        def groupId = wg.group.id
+        def body = [title: 'Miete', amount: 500, datePurchased: '2025-06-16', groupId: groupId,
+                    categoryDto: [id: wg.category.id], recurrenceType: 'MONTHLY']
+        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), monatlich ab 2025-06-16, heute 2025-06-15', groupId, wg.owner.id)
+
+        when:
+        def response = send(post('/api/carts/add').header('X-Error-Format', 'json'), user: wg.owner, body: body)
+        flushAndClear()
+        def einkaeufe = gruppenEinkaeufe(wg.owner, groupId)
+        def templates = templateRepository.findByGroupId(groupId)
+        LOG.info('Antwort: {} {}; Einkäufe {}, Templates {}', response.status, response.contentAsString, einkaeufe, templates*.id)
+
+        then:
+        response.status == 400
+        json(response).code == 'DATE_PURCHASED_IN_FUTURE'
+        einkaeufe == []
+        templates == []
+    }
+
+    def "Wiederkehrenden Einkauf mit Template-Änderung in die Zukunft verschieben: 400, Einkauf und Template unverändert"() {
+        given: 'monatlicher Einkauf vom 2025-06-10 mit aktivem Template (nächster Termin 2025-07-10)'
+        def wg = fixtures.group()
+        def cart = fixtures.cart(wg, title: 'Miete', amount: 500d, datePurchased: DateUtils.toDate(LocalDate.of(2025, 6, 10)))
+        def template = fixtures.template(cart, recurrenceType: MONTHLY, nextExecutionDate: LocalDate.of(2025, 7, 10))
+        def (groupId, cartId, templateId) = [wg.group.id, cart.id, template.id]
+        def body = [id: cartId, title: 'Miete', amount: 550, datePurchased: '2025-06-16', groupId: groupId,
+                    categoryDto: [id: wg.category.id], recurrenceType: 'WEEKLY', hasActiveTemplate: true,
+                    templateUpdateSelected: true]
+        flushAndClear()
+        LOG.info('Szenario: Gruppe {}, Owner {} (angemeldet), Einkauf {} mit Template {} MONTHLY; Änderung auf WEEKLY, ' +
+                '550.00, 2025-06-16; heute 2025-06-15', groupId, wg.owner.id, cartId, templateId)
+
+        when:
+        def response = send(put('/api/carts/update').header('X-Error-Format', 'json'), user: wg.owner, body: body)
+        flushAndClear()
+        def gespeichert = entityManager.find(Cart, cartId)
+        def einkauf = [DateUtils.toLocalDate(gespeichert.datePurchased), gespeichert.amount, gespeichert.template?.id]
+        def templates = templateRepository.findByGroupId(groupId)
+                .collect { [it.id, it.active, it.recurrenceType, it.nextExecutionDate, it.amount] }
+        LOG.info('Antwort: {} {}; Einkauf {}, Templates {}', response.status, response.contentAsString, einkauf, templates)
+
+        then:
+        response.status == 400
+        json(response).code == 'DATE_PURCHASED_IN_FUTURE'
+        einkauf == [LocalDate.of(2025, 6, 10), 500d, templateId]
+        templates == [[templateId, true, MONTHLY, LocalDate.of(2025, 7, 10), 500d]]
     }
 
     // ----- DIV-74: Schutz der Ausgleichszahlungen, Paar-Löschen -----
@@ -826,6 +984,7 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
 
     def "Mit X-Error-Format json: Ausgleichszahlung mit ehemaliger Gegenpartei, #fall (DIV-109)"() {
         given: 'Owner seit 2024-06-15; Ben war nur 2025-01-01 bis 2025-06-15 Mitglied (ehemalig); Fremder ohne Historie'
+        testClock.today = LocalDate.of(2025, 6, 20) // DIV-136: Zahlungen nach Bens Austritt liegen nicht in der Zukunft
         def ben = fixtures.user()
         def fremder = fixtures.user()
         def wg = fixtures.group()
@@ -1018,6 +1177,32 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
         'en'    || ['expenses.csv', 'membership-history.csv'] | 'Username;Title;'
         'es'    || ['gastos.csv', 'historial-miembros.csv']   | 'Nombre de usuario;Título;'
         null    || ['ausgaben.csv', 'mitgliederhistorie.csv'] | 'Benutzername;Titel;'
+    }
+
+    /**
+     * Sendet {@code datum} als Kaufdatum an einen der vier Endpunkte (DIV-136). {@code ids}: groupId, categoryId, benId
+     * (Empfänger), für die Updates cartId bzw. settlementId.
+     */
+    private MockHttpServletResponse kaufdatumSenden(String endpoint, User user, boolean jsonFormat, Map ids, String datum) {
+        def cartBody = [title: 'Pizza', amount: 25, datePurchased: datum, groupId: ids.groupId, categoryDto: [id: ids.categoryId]]
+        def zahlung = [amount: 30, groupId: ids.groupId, member: [id: ids.benId], datePurchased: datum]
+        def (request, body) = [
+                'POST /api/carts/add'                     : [post('/api/carts/add'), cartBody],
+                'PUT /api/carts/update'                   : [put('/api/carts/update'), cartBody + [id: ids.cartId]],
+                'POST /api/carts/settlement-payment/add'  : [post('/api/carts/settlement-payment/add'), zahlung],
+                'PUT /api/carts/settlement-payment/update': [put('/api/carts/settlement-payment/update'),
+                                                             zahlung + [id: ids.settlementId]]][endpoint]
+        request.header('Accept-Language', 'de')
+        if (jsonFormat) {
+            request.header('X-Error-Format', 'json')
+        }
+        send(request, user: user, body: body)
+    }
+
+    /** Einkäufe der Gruppe als [id, Betrag, Kaufdatum], nach id sortiert. */
+    private List gruppenEinkaeufe(User user, Long groupId) {
+        json(send(get('/api/carts/carts-by-groupid/{id}', groupId), user: user))
+                .collect { [it.id, it.amount, it.datePurchased] }.sort { it[0] }
     }
 
     private MockHttpServletResponse deleteCart(User user, Long cartId) {
