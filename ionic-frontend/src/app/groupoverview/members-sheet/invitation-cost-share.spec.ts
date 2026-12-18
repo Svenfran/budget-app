@@ -1,6 +1,6 @@
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 import {
-  costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, isFixedRequest,
+  costShareDisplay, costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, isFixedRequest,
   toCreateInvitationRequest,
 } from './invitation-cost-share';
 
@@ -112,6 +112,26 @@ describe('invitation-cost-share (DIV-135)', () => {
       expect(isFixedRequest({ costShareMode: 'JOIN_DATE' })).toBeFalse();
       expect(isFixedRequest({ costShareMode: 'GROUP_START' })).toBeTrue();
       expect(isFixedRequest({ costShareMode: 'CUSTOM', costShareStart: '2026-10-01' })).toBeTrue();
+    });
+  });
+
+  // DIV-156: Modus und Tag für Einstellungskarte und Vergleich beim Ersetzen
+  describe('costShareDisplay', () => {
+    it('ab Beitritt: Modus ohne Tag', () => {
+      expect(costShareDisplay({ kind: 'join_date' })).toEqual({ modeKey: 'groups.invitation.cost_share.join_date', day: null });
+    });
+
+    it('ab Gruppenbeginn bzw. eigenem Datum: Modus mit Tag', () => {
+      expect(costShareDisplay({ kind: 'group_start', day: GROUP_START }))
+        .toEqual({ modeKey: 'groups.invitation.cost_share.group_start', day: GROUP_START });
+      expect(costShareDisplay({ kind: 'custom', day: '2026-10-01' }))
+        .toEqual({ modeKey: 'groups.invitation.cost_share.custom', day: '2026-10-01' });
+    });
+
+    it('zusammen mit costShareSetting: null → ab Beitritt, Gruppenbeginn → ab Gruppenbeginn, anderer Tag → eigenes Datum', () => {
+      expect(costShareDisplay(costShareSetting(null, GROUP_START)).modeKey).toBe('groups.invitation.cost_share.join_date');
+      expect(costShareDisplay(costShareSetting(GROUP_START, GROUP_START)).modeKey).toBe('groups.invitation.cost_share.group_start');
+      expect(costShareDisplay(costShareSetting('2026-10-01', GROUP_START)).modeKey).toBe('groups.invitation.cost_share.custom');
     });
   });
 

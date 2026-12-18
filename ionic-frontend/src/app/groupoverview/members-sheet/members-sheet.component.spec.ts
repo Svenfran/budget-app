@@ -194,6 +194,22 @@ describe('MembersSheetComponent (DIV-80)', () => {
       expect(el.querySelector('.admin-badge')!.textContent!.trim()).toBe('groups.members_sheet.admin_badge');
     });
 
+    it('Überschrift „Mitglieder · n“ zählt den Admin mit; nur der Admin → 1 (DIV-156, F2)', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', { groups: { members_sheet: { section_members_count: 'MITGLIEDER · {{count}}' } } }, true);
+      translate.use('de');
+      const header = (el: HTMLElement) => el.querySelector('.member-list ion-list-header')!.textContent!.trim();
+      const sheet = await loaded();
+      expect(header(sheet.el)).toBe('MITGLIEDER · 3');
+
+      groupMembers.set(wgMembers({ members: [] }));
+      sheet.fixture.detectChanges();
+      expect(header(sheet.el)).toBe('MITGLIEDER · 1');
+      expect(names(sheet.el)).toEqual(['Anna']);
+      expect(sheet.el.querySelector('.admin-badge')).not.toBeNull();
+      expect(sheet.el.querySelector('.admin-hint')).not.toBeNull();
+    });
+
     it('zeigt Mitglieder einer vorher geöffneten Gruppe nicht: Ladezustand ohne Zeilen und Aktionen (Codex F-003)', () => {
       groupMembers.set(wgMembers());
 
@@ -951,8 +967,18 @@ describe('MembersSheetComponent (DIV-80)', () => {
         expect(text(el, '.invite-hint span')).toBe('groups.invitation.hint');
         expect(el.querySelector('.btn-revoke-invitation')).not.toBeNull();
         expect(el.querySelector('.btn-create-invitation')).toBeNull();
-        expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+        expect(text(el, '.invite-setting-label')).toBe('groups.invitation.cost_share.label');
+        expect(text(el, '.invite-setting-mode')).toBe('groups.invitation.cost_share.join_date');
+        expect(el.querySelector('.invite-setting-date')).toBeNull();
+        // Gültigkeit in der Code-Karte; „Teilen“ Primär-, „Einstellungen ändern“ Textlink (DIV-156, F4)
+        expect(el.querySelector('.invite-code-card .invite-validity')).not.toBeNull();
+        expect(el.querySelector('.btn-share-invitation')!.getAttribute('fill')).toBeNull();
         expect(text(el, '.btn-change-cost-share')).toBe('groups.invitation.cost_share.btn_change');
+        expect(el.querySelector('.btn-change-cost-share')!.getAttribute('fill')).toBe('clear');
+        // Deaktivieren destruktiv und abgegrenzt: rot, hinter dem Trenner, als letzte Aktion
+        const revoke = el.querySelector('.btn-revoke-invitation')!;
+        expect(revoke.getAttribute('color')).toBe('danger');
+        expect(revoke.previousElementSibling?.classList).toContain('sheet-divider');
         expect(el.querySelector('.invite-rollback-notice')).toBeNull();
         expect(el.querySelector('a, [href], img, canvas, [class*="qr"]')).toBeNull();
         expect(el.textContent).not.toContain('http');
@@ -1086,27 +1112,31 @@ describe('MembersSheetComponent (DIV-80)', () => {
       });
 
       [
-        { name: 'null → ab Beitritt', start: null, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
-        { name: 'fehlend (altes Backend) → ab Beitritt', start: undefined, expected: { key: 'groups.invitation.cost_share.setting_join_date' } },
+        { name: 'null → ab Beitritt', start: null, expected: { modeKey: 'groups.invitation.cost_share.join_date', date: null } },
+        {
+          name: 'fehlend (altes Backend) → ab Beitritt', start: undefined,
+          expected: { modeKey: 'groups.invitation.cost_share.join_date', date: null },
+        },
         {
           name: 'Gruppenbeginn → ab Gruppenbeginn', start: GROUP_START,
-          expected: { key: 'groups.invitation.cost_share.setting_group_start', params: { date: '01.03.2025' } },
+          expected: { modeKey: 'groups.invitation.cost_share.group_start', date: '01.03.2025' },
         },
         {
-          name: 'anderer Tag → ab Datum', start: '2025-04-20',
-          expected: { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } },
+          name: 'anderer Tag → ab einem bestimmten Datum', start: '2025-04-20',
+          expected: { modeKey: 'groups.invitation.cost_share.custom', date: '20.04.2025' },
         },
       ].forEach(({ name, start, expected }) => {
-        it(`Einstellung des aktiven Codes: ${name} (AK 1)`, async () => {
+        it(`Einstellung des aktiven Codes als eigene Karte: ${name} (AK 1; DIV-156 AK3.2)`, async () => {
           const active = invitation(start === undefined ? {} : { costShareStart: start });
           const { el, component } = await inviteView(active);
 
           expect(component.activeSetting()).toEqual(expected);
-          expect(text(el, '.invite-setting span')).toBe(expected.key);
+          expect(text(el, '.invite-setting-mode')).toBe(expected.modeKey);
+          expect(text(el, '.invite-setting-date') ?? null).toBe(expected.date);
         });
       });
 
-      it('„Andere Beteiligung wählen“: Auswahl mit der aktuellen Einstellung; „Abbrechen“ zurück ohne Request', async () => {
+      it('„Einladungseinstellungen ändern“: Auswahl mit der aktuellen Einstellung; „Abbrechen“ zurück ohne Request', async () => {
         const { fixture, component, el } = await inviteView(invitation({ costShareStart: GROUP_START }));
         const before = invitationCalls.length;
 
@@ -1178,8 +1208,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
 
           expect(component.inviteStep()).toBe('code');
           expect(text(el, '.invite-code')).toBe('NEU1-CODE');
-          expect(component.activeSetting()).toEqual(
-            { key: 'groups.invitation.cost_share.setting_custom', params: { date: '20.04.2025' } });
+          expect(component.activeSetting()).toEqual({ modeKey: 'groups.invitation.cost_share.custom', date: '20.04.2025' });
           expect(el.querySelector('.invite-rollback-notice')).toBeNull();
         });
 
@@ -1230,7 +1259,8 @@ describe('MembersSheetComponent (DIV-80)', () => {
             await answerCall(last('create'), ok(invitation({ costShareStart: null })), fixture);
 
             expect(text(el, '.invite-code')).toBe('K7MX-9P4R');
-            expect(text(el, '.invite-setting span')).toBe('groups.invitation.cost_share.setting_join_date');
+            expect(text(el, '.invite-setting-mode')).toBe('groups.invitation.cost_share.join_date');
+            expect(el.querySelector('.invite-setting-date')).toBeNull();
             expect(text(el, '.invite-rollback-notice')).toBe('groups.invitation.cost_share.rollback_notice');
             expect(calls('create').length).toBe(1);
             expect(calls('revoke')).toEqual([]);
@@ -1978,7 +2008,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
     it('kein Überlauf; langer Name per Ellipsis, voller Text im DOM; ⋮ mindestens 44 px; „Personen einladen“ über der Liste', async () => {
       // Ohne Loader zeigt die Pipe den Schlüssel; für die Breite zählen die echten (kurzen) Texte
       const translate = TestBed.inject(TranslateService);
-      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members: 'MITGLIEDER', btn_invite: 'Personen einladen' } } }, true);
+      translate.setTranslation('de', { groups: { members_sheet: { admin_badge: 'Admin', section_members_count: 'MITGLIEDER · {{count}}', btn_invite: 'Personen einladen' } } }, true);
       translate.use('de');
       const longName = 'Maximiliane-Alexandra von Hohenzollern-Sigmaringen';
       // langer Name an einem Mitglied: der Owner bin ich, mein Name kommt aus dem Profil (DIV-124: aktuellste Quelle)
@@ -2039,7 +2069,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
         const translate = TestBed.inject(TranslateService);
         translate.setTranslation('de', { groups: { members_sheet: {
           title: 'Mitglieder verwalten', btn_invite: 'Personen einladen',
-          section_members: 'MITGLIEDER', admin_badge: 'Admin', admin_hint: 'Der Gruppenadmin kann Mitglieder entfernen.',
+          section_members_count: 'MITGLIEDER · {{count}}', admin_badge: 'Admin', admin_hint: 'Der Gruppenadmin kann Mitglieder entfernen.',
         } } }, true);
         translate.use('de');
       });
@@ -2152,6 +2182,7 @@ describe('MembersSheetComponent (DIV-80)', () => {
             await at200(el, fixture);
 
             withinWidth(el, ['.invite-code-card', '.invite-code', '.btn-copy-code', '.invite-validity', '.invite-setting',
+              '.invite-setting-label', '.invite-setting-mode',
               '.btn-share-invitation', '.btn-change-cost-share', '.invite-hint', '.btn-revoke-invitation']);
             const code = el.querySelector('.invite-code') as HTMLElement;
             expect(code.textContent!.trim()).toBe('K7MX-9P4R');

@@ -42,7 +42,8 @@
 
         <ion-list lines="inset" class="member-list">
           <ion-list-header>
-            <ion-label color="medium">{{ 'groups.members_sheet.section_members' | translate }}</ion-label>
+            <!-- DIV-156: Anzahl inklusive Admin -->
+            <ion-label color="medium">{{ 'groups.members_sheet.section_members_count' | translate: { count: rows().length } }}</ion-label>
           </ion-list-header>
           <ion-item *ngFor="let member of rows(); let last = last" class="member-row" [lines]="last ? 'none' : 'inset'">
             <ion-icon name="person-outline" slot="start" aria-hidden="true"></ion-icon>
@@ -149,20 +150,26 @@
             <div class="invite-code-text">
               <span class="invite-code-label">{{ 'groups.invitation.code_label' | translate }}</span>
               <span class="invite-code">{{ active.code }}</span>
+              <!-- DIV-156: Gültigkeit in der Code-Karte -->
+              <span class="invite-validity" *ngIf="validity() as v">
+                <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
+                <span>{{ v.key | translate: v.params }}</span>
+              </span>
             </div>
             <ion-button fill="clear" color="medium" class="btn-copy-code" (click)="copyCode()"
                         [attr.aria-label]="'groups.invitation.btn_copy' | translate">
               <ion-icon name="copy-outline" slot="icon-only"></ion-icon>
             </ion-button>
           </div>
-          <p class="invite-validity" *ngIf="validity() as v">
-            <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
-            <span>{{ v.key | translate: v.params }}</span>
-          </p>
-          <p class="invite-validity invite-setting" *ngIf="activeSetting() as setting">
-            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
-            <span>{{ setting.key | translate: setting.params }}</span>
-          </p>
+          <!-- DIV-156: Beteiligungsbeginn als eigene Karte – Modus und ggf. Datum getrennt -->
+          <div class="invite-setting" *ngIf="activeSetting() as setting">
+            <div class="invite-setting-header">
+              <ion-icon name="calendar-outline" color="primary" aria-hidden="true"></ion-icon>
+              <span class="invite-setting-label">{{ 'groups.invitation.cost_share.label' | translate }}</span>
+            </div>
+            <span class="invite-setting-mode">{{ setting.modeKey | translate }}</span>
+            <span class="invite-setting-date" *ngIf="setting.date">{{ setting.date }}</span>
+          </div>
           <!-- Backend-Rollback (R2 Kap. 17.2): fester Beginn angefordert, Code gilt ab Beitritt -->
           <p class="invite-rollback-notice" *ngIf="rollbackNotice()" role="status">
             {{ 'groups.invitation.cost_share.rollback_notice' | translate }}
@@ -171,7 +178,8 @@
             <ion-icon name="share-social-outline" slot="start"></ion-icon>
             {{ 'groups.invitation.btn_share' | translate }}
           </ion-button>
-          <ion-button expand="block" fill="outline" class="btn-change-cost-share" (click)="openSettings()"
+          <!-- DIV-156 (F4): Nebenaktion als Textlink -->
+          <ion-button expand="block" fill="clear" class="btn-change-cost-share" (click)="openSettings()"
                       [disabled]="invitationBusy()">
             <ion-icon name="options-outline" slot="start"></ion-icon>
             {{ 'groups.invitation.cost_share.btn_change' | translate }}

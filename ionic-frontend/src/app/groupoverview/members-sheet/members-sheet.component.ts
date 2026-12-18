@@ -18,7 +18,8 @@ import { GroupInvitationService } from 'src/app/service/group-invitation.service
 import { ShareService } from 'src/app/service/share.service';
 import { ActiveCostShare, GroupInvitationDto } from '../model/group-invitation-dto';
 import {
-  costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, toCreateInvitationRequest,
+  costShareDisplay, costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue,
+  toCreateInvitationRequest,
 } from './invitation-cost-share';
 import { invitationValidity, isInvitationExpired } from './invitation-validity';
 
@@ -36,6 +37,12 @@ export type InvitationState = 'idle' | 'loading' | 'loaded' | 'error';
  * Beteiligungsbeginns mit „Code erstellen“, `conflict` = aktiver Code mit anderer Einstellung (409), ausdrücklich ersetzen.
  */
 export type InviteStep = 'code' | 'settings' | 'conflict';
+
+/** Anzeige einer Einstellung (DIV-156): Modus als i18n-Key, Datum bereits als dd.MM.yyyy. */
+export interface SettingDisplay {
+  modeKey: string;
+  date: string | null;
+}
 /** Übersetzungsschlüssel mit Parametern für die Anzeige. */
 export interface I18nText { key: string; params?: Record<string, string> }
 
@@ -160,10 +167,10 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   readonly conflictActive = signal<ActiveCostShare | null>(null);
   /** Backend hat den festen Beginn nicht übernommen (R2 Kap. 17.2): Hinweis beim Code, bis zur nächsten Aktion. */
   readonly rollbackNotice = signal(false);
-  /** Einstellung des angezeigten Codes. */
-  readonly activeSetting = computed(() => {
+  /** Einstellung des angezeigten Codes für die Einstellungskarte (DIV-156): Modus und – bei festem Beginn – Datum. */
+  readonly activeSetting = computed((): SettingDisplay | null => {
     const active = this.activeInvitation();
-    return active ? this.settingText(active.costShareStart) : null;
+    return active ? this.settingDisplay(active.costShareStart) : null;
   });
   /** Meldung im Konfliktschritt: mit Einstellung nur bei gültigen Details, sonst ohne (nie „ab Beitritt“, F-003). */
   readonly conflictMessage = computed((): I18nText | null => {
@@ -663,6 +670,12 @@ export class MembersSheetComponent implements OnInit, OnDestroy {
   }
 
   /** Anzeige einer Code-Einstellung (`costShareSetting`): ab Beitritt, ab Gruppenbeginn (Datum) oder ab Datum. */
+  /** Modus-Key und Datum (dd.MM.yyyy) einer bekannten Einstellung (DIV-156). */
+  private settingDisplay(costShareStart: string | null | undefined): SettingDisplay {
+    const display = costShareDisplay(costShareSetting(costShareStart, this.groupStartDay()));
+    return { modeKey: display.modeKey, date: display.day ? formatDisplayDate(display.day) : null };
+  }
+
   private settingText(costShareStart: string | null | undefined): I18nText {
     const setting = costShareSetting(costShareStart, this.groupStartDay());
     switch (setting.kind) {

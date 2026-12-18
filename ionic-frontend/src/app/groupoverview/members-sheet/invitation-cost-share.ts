@@ -77,6 +77,25 @@ export function costShareSetting(costShareStart: string | null | undefined,
   return { kind: 'custom', day: costShareStart };
 }
 
+/** Anzeige einer bekannten Einstellung (DIV-156): Modus als i18n-Key, bei festem Beginn zusätzlich der ISO-Tag. */
+export interface CostShareDisplay {
+  modeKey: string;
+  day: string | null;
+}
+
+/**
+ * Modus und Tag einer Einstellung für die Einstellungskarte des aktiven Codes und den Vergleich beim Ersetzen (DIV-156).
+ * Nimmt nur bekannte Einstellungen: unbekannte Konfliktdetails (`ActiveCostShare.known === false`) behandelt der Aufrufer
+ * selbst und zeigt sie nie als „ab Beitritt“ (F-003 aus DIV-135).
+ */
+export function costShareDisplay(setting: CostShareSetting): CostShareDisplay {
+  switch (setting.kind) {
+    case 'join_date': return { modeKey: 'groups.invitation.cost_share.join_date', day: null };
+    case 'group_start': return { modeKey: 'groups.invitation.cost_share.group_start', day: setting.day };
+    case 'custom': return { modeKey: 'groups.invitation.cost_share.custom', day: setting.day };
+  }
+}
+
 /**
  * Backend-Rollback (R2 Kap. 17.2): fester Beginn angefordert, aber die Antwort trägt keinen – der Code gilt ab Beitritt.
  * Das Sheet zeigt ihn so an und meldet es, ohne zweiten Request.

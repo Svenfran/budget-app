@@ -603,7 +603,7 @@
         },
         "members_sheet": {
             "title": "Mitglieder verwalten",
-            "section_members": "MITGLIEDER",
+            "section_members_count": "MITGLIEDER · {{count}}",
             "admin_badge": "Admin",
             "member_since": "Mitglied seit {{date}}",
             "no_members": "Noch keine weiteren Mitglieder.",
@@ -669,7 +669,7 @@
                 "setting_group_start": "Kostenbeteiligung ab Gruppenbeginn ({{date}})",
                 "setting_custom": "Kostenbeteiligung ab {{date}}",
                 "btn_create": "Code erstellen",
-                "btn_change": "Andere Beteiligung wählen",
+                "btn_change": "Einladungseinstellungen ändern",
                 "btn_cancel_change": "Abbrechen",
                 "conflict_message": "Es gibt bereits einen aktiven Code mit einer anderen Einstellung ({{setting}}).",
                 "conflict_message_unknown": "Es gibt bereits einen aktiven Code mit einer anderen Einstellung.",

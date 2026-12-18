@@ -603,7 +603,7 @@
         },
         "members_sheet": {
             "title": "Gestionar miembros",
-            "section_members": "MIEMBROS",
+            "section_members_count": "MIEMBROS · {{count}}",
             "admin_badge": "Admin",
             "member_since": "Miembro desde el {{date}}",
             "no_members": "Todavía no hay más miembros.",
@@ -669,7 +669,7 @@
                 "setting_group_start": "Participación en los gastos desde el inicio del grupo ({{date}})",
                 "setting_custom": "Participación en los gastos desde el {{date}}",
                 "btn_create": "Crear código",
-                "btn_change": "Elegir otra participación",
+                "btn_change": "Cambiar ajustes de la invitación",
                 "btn_cancel_change": "Cancelar",
                 "conflict_message": "Ya hay un código activo con otra configuración ({{setting}}).",
                 "conflict_message_unknown": "Ya hay un código activo con otra configuración.",
