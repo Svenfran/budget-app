@@ -53,8 +53,9 @@ describe('NewEditCartPage', () => {
     sharedCategories = signal<CategoryDto[]>([]);
     cartService = {
       cartList: signal<Cart[]>(carts),
-      addCart: jasmine.createSpy('addCart'),
-      updateCart: jasmine.createSpy('updateCart'),
+      // Ergebnis wie CartService (DIV-136 Phase 4): standardmäßig gespeichert
+      addCart: jasmine.createSpy('addCart').and.resolveTo(true),
+      updateCart: jasmine.createSpy('updateCart').and.resolveTo(true),
     };
     loadingCreate = jasmine.createSpy('create').and.callFake(() => new Promise(resolve => pendingLoadings.push(resolve)));
     const params = route.id ? { id: route.id } : {};
@@ -200,6 +201,115 @@ describe('NewEditCartPage', () => {
       expect(page.isDuplicate).toBeFalse();
       expect(page.form.value.title).toBe('');
       expect(fixture.nativeElement.querySelector('.duplicate-hint')).toBeNull();
+    });
+  });
+
+  // DIV-136 Phase 4 (Review 2, F-001): Zurücksetzen und Navigieren erst nach erfolgreicher Antwort; bei einem Fehler
+  // (z. B. Kaufdatum in der Zukunft) bleibt das Formular mit den Eingaben offen. Den Hinweis zeigt der CartService.
+  describe('Speichern wartet auf die Antwort (DIV-136)', () => {
+    let saveResults: ((saved: boolean) => void)[];
+
+    /** addCart/updateCart bleiben offen, bis der Test `saveResults[i](…)` aufruft. */
+    function holdSaves() {
+      saveResults = [];
+      const pending = () => new Promise<boolean>(resolve => saveResults.push(resolve));
+      cartService.addCart.and.callFake(pending);
+      cartService.updateCart.and.callFake(pending);
+    }
+
+    async function settle() {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    function fillAndSubmit() {
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza groß', amount: '15,00', categoryId: 43 });
+      page.onSubmit();
+    }
+
+    const eingaben = { title: 'Pizza groß', amount: '15,00', categoryId: 43, datePurchased: '15.06.2025' };
+
+    it('Neuanlage: solange die Antwort aussteht, keine Navigation, Eingaben bleiben, zweiter Tap sendet nicht', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.onSubmit();
+      await resolveLoadings();
+
+      expect(cartService.addCart).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeTrue();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist']);
+      expect(page.form.value.title).toBeNull();
+    });
+
+    it('Neuanlage mit Fehler: keine Navigation, Eingaben bleiben, erneutes Speichern sendet wieder', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+      expect(checkmark().disabled).toBeFalse();
+
+      page.onSubmit();
+      await resolveLoadings();
+      saveResults[1](true);
+      await settle();
+
+      expect(cartService.addCart).toHaveBeenCalledTimes(2);
+      expect(cartService.addCart.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+        title: 'Pizza groß', amount: 15, datePurchased: '2025-06-15' }));
+      expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist']);
+    });
+
+    it('Bearbeiten mit Fehler: keine Navigation, Änderungen bleiben, erneutes Speichern ruft updateCart erneut', async () => {
+      createPage({ id: '1' });
+      holdSaves();
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza neu', datePurchased: '10.06.2025' });
+      page.onSubmit();
+      await resolveLoadings();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining({ id: 1, title: 'Pizza neu', datePurchased: '10.06.2025' }));
+
+      page.onSubmit();
+      await resolveLoadings();
+
+      expect(cartService.updateCart).toHaveBeenCalledTimes(2);
+      expect(cartService.updateCart.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+        id: 1, title: 'Pizza neu', datePurchased: '2025-06-10' }));
+    });
+
+    it('Seite vor der Antwort verlassen: ein späterer Erfolg navigiert nicht erneut', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.ionViewWillLeave();
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
     });
   });
 

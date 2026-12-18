@@ -265,9 +265,17 @@
                 "ok": "Sí",
                 "loading": "Eliminando compra..."
             },
+            "add_failed": {
+                "header": "Compra no guardada",
+                "message": "No se pudo guardar la compra. Tus datos se han conservado, por favor inténtalo de nuevo."
+            },
             "date_in_future": {
                 "header": "La fecha está en el futuro",
                 "message": "La fecha seleccionada es posterior a hoy. Por favor revisa la fecha y la hora de tu dispositivo."
+            },
+            "update_failed": {
+                "header": "Compra no guardada",
+                "message": "No se pudo guardar el cambio. Tus datos se han conservado, por favor inténtalo de nuevo."
             },
             "invalid_membership": {
                 "header": "Fecha fuera del periodo de membresía",

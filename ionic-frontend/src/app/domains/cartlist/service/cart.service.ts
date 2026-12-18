@@ -147,7 +147,15 @@ export class CartService {
     };
   }
 
-  addCart(cart: Cart): void {
+  /**
+   * Ausgabe anlegen. Der State ändert sich wie bisher nur nach Erfolg, synchron im `next`.
+   *
+   * @returns true nach Erfolg, false bei jedem Fehler (das Promise wird nie zurückgewiesen); das Formular bleibt dann
+   * mit den Eingaben offen (DIV-136). Den Hinweis zum Fehler zeigt der Service.
+   */
+  addCart(cart: Cart): Promise<boolean> {
+    let resolve!: (saved: boolean) => void;
+    const saved = new Promise<boolean>(r => resolve = r);
     this.http
       .post<Cart>(this.addCartUrl, cart)
       .subscribe({
@@ -178,6 +186,7 @@ export class CartService {
           });
 
           this.triggerUpdate();
+          resolve(true);
         },
         error: (err) => {
           console.error('Error adding cart:', err);
@@ -188,12 +197,27 @@ export class CartService {
             const header = this.translate.instant("alerts.cart.invalid_membership.header");
             const message = this.translate.instant("alerts.cart.invalid_membership.message_new_edit");
             this.alertService.showErrorAlert(header, message);
+          } else {
+            this.alertService.showErrorAlert(
+              this.translate.instant("alerts.cart.add_failed.header"),
+              this.translate.instant("alerts.cart.add_failed.message")
+            );
           }
+          resolve(false);
         }
-      })
+      });
+    return saved;
   }
 
-  updateCart(cart: Cart): void {
+  /**
+   * Ausgabe ändern. Der State ändert sich wie bisher nur nach Erfolg, synchron im `next`.
+   *
+   * @returns true nach Erfolg, false bei jedem Fehler (das Promise wird nie zurückgewiesen); das Formular bleibt dann
+   * mit den Eingaben offen (DIV-136). Den Hinweis zum Fehler zeigt der Service.
+   */
+  updateCart(cart: Cart): Promise<boolean> {
+    let resolve!: (saved: boolean) => void;
+    const saved = new Promise<boolean>(r => resolve = r);
     this.http
       .put<Cart>(this.updateCartUrl, cart)
       .subscribe({
@@ -266,6 +290,7 @@ export class CartService {
           });
 
           this.triggerUpdate();
+          resolve(true);
         },
         error: (err) => {
           console.error('Error updating cart:', err);
@@ -276,9 +301,16 @@ export class CartService {
             const header = this.translate.instant("alerts.cart.invalid_membership.header");
             const message = this.translate.instant("alerts.cart.invalid_membership.message_new_edit");
             this.alertService.showErrorAlert(header, message);
+          } else {
+            this.alertService.showErrorAlert(
+              this.translate.instant("alerts.cart.update_failed.header"),
+              this.translate.instant("alerts.cart.update_failed.message")
+            );
           }
+          resolve(false);
         }
-      })
+      });
+    return saved;
   }
 
   deleteCart(cartId: number): void {

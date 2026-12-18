@@ -35,6 +35,8 @@ export class NewEditCartPage implements OnInit {
   public isDuplicate: boolean = false;
   /** Gesetzt ab dem Absenden bis zum Verlassen der Seite: verhindert doppeltes Speichern. */
   public saving: boolean = false;
+  /** Seite angezeigt: eine späte Speicherantwort navigiert nur dann zur Liste (DIV-136). */
+  private visible = false;
   public cartId: string | null = null;
   public form!: FormGroup;
   public showPicker = false;
@@ -120,11 +122,13 @@ export class NewEditCartPage implements OnInit {
 
   ionViewWillLeave() {
     this.menuCtrl.enable(true, 'm1');
+    this.visible = false;
   }
 
   ionViewWillEnter() {
     this.menuCtrl.enable(false, 'm1');
     this.saving = false;
+    this.visible = true;
   }
 
   initializeForm() {
@@ -163,6 +167,7 @@ export class NewEditCartPage implements OnInit {
   /**
    * Reihenfolge (DIV-73): Betrag runden (DIV-77) → Kategorien der eigenen Anfrage geladen → Formular gültig → Kategorie vorhanden → nicht bereits
    * gesendet. Alle Abbrüche liegen vor dem Setzen von `saving`, die Sperre bleibt also nie nach einer Ablehnung stehen.
+   * Sie gilt bis zur Serverantwort: nach einem Fehler ist erneutes Speichern möglich (DIV-136).
    */
   onSubmit() {
     this.roundAmount();
@@ -199,7 +204,7 @@ export class NewEditCartPage implements OnInit {
   onCreateCart(categoryDto: CategoryDto) {
     this.loadingCtrl.create({
       message: this.translate.instant("carts.loading_add")
-    }).then(loadingEl => {
+    }).then(async loadingEl => {
       const newCart: Cart = {
         id: null,
         title: this.form.value.title.trim(),
@@ -212,17 +217,16 @@ export class NewEditCartPage implements OnInit {
         categoryDto: categoryDto,
         recurrenceType: this.form.value.recurrenceType
       }
-      this.cartService.addCart(newCart);
+      const saved = await this.cartService.addCart(newCart);
       loadingEl.dismiss();
-      this.form.reset();
-      this.router.navigate(["domains", "tabs", "cartlist"])
+      this.afterSave(saved);
     })
   }
 
   onUpdateCart(categoryDto: CategoryDto) {
     this.loadingCtrl.create({
       message: this.translate.instant("carts.loading_update")
-    }).then(loadingEl => {
+    }).then(async loadingEl => {
       const updatedCart: Cart = {
         id: this.form.value.id,
         title: this.form.value.title.trim(),
@@ -236,11 +240,23 @@ export class NewEditCartPage implements OnInit {
         hasActiveTemplate: this.hasActiveTemplate,
         templateUpdateSelected: this.form.value.templateUpdateSelected
       }
-      this.cartService.updateCart(updatedCart);
+      const saved = await this.cartService.updateCart(updatedCart);
       loadingEl.dismiss();
-      this.form.reset();
-      this.router.navigate(["domains", "tabs", "cartlist"])
+      this.afterSave(saved);
     })
+  }
+
+  /**
+   * Nach der Serverantwort (DIV-136): Erfolg → zurücksetzen und zur Liste (nur wenn die Seite noch angezeigt wird);
+   * Fehler → Eingaben bleiben, Speichern ist wieder möglich. Den Hinweis zum Fehler zeigt der CartService.
+   */
+  private afterSave(saved: boolean) {
+    if (!saved) {
+      this.saving = false;
+      return;
+    }
+    this.form.reset();
+    if (this.visible) this.router.navigate(["domains", "tabs", "cartlist"]);
   }
 
   setInitialFormValues() {
