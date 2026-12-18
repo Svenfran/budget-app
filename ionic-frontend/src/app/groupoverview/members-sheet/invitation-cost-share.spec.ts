@@ -1,6 +1,6 @@
 import { GroupInvitationDto } from '../model/group-invitation-dto';
 import {
-  costShareDisplay, costShareEchoMissing, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, isFixedRequest,
+  costShareDisplay, costShareEchoMissing, costShareModeKey, costShareForm, costShareSetting, costShareValidator, initialCostShareValue, isFixedRequest,
   toCreateInvitationRequest,
 } from './invitation-cost-share';
 
@@ -116,6 +116,12 @@ describe('invitation-cost-share (DIV-135)', () => {
   });
 
   // DIV-156: Modus und Tag für Einstellungskarte und Vergleich beim Ersetzen
+  it('costShareModeKey: Modus-Key wie in der Auswahl (DIV-156)', () => {
+    expect(costShareModeKey('JOIN_DATE')).toBe('groups.invitation.cost_share.join_date');
+    expect(costShareModeKey('GROUP_START')).toBe('groups.invitation.cost_share.group_start');
+    expect(costShareModeKey('CUSTOM')).toBe('groups.invitation.cost_share.custom');
+  });
+
   describe('costShareDisplay', () => {
     it('ab Beitritt: Modus ohne Tag', () => {
       expect(costShareDisplay({ kind: 'join_date' })).toEqual({ modeKey: 'groups.invitation.cost_share.join_date', day: null });

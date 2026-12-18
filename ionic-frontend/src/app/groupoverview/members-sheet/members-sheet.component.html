@@ -3,10 +3,13 @@
 <div class="members-sheet">
   <div class="sheet-top">
     <div class="sheet-header">
-      <ion-icon [name]="view() === 'list' ? 'people-outline' : 'person-add-outline'" color="primary" aria-hidden="true"></ion-icon>
+      <!-- DIV-156 (F3): im Konfliktschritt „Einladung ersetzen?“ mit Sync-Icon, ohne Gruppennamen -->
+      <ion-icon [name]="replaceHeader() ? 'sync-outline' : view() === 'list' ? 'people-outline' : 'person-add-outline'"
+                color="primary" aria-hidden="true"></ion-icon>
       <div class="sheet-title">
-        <h2>{{ (view() === 'invite' ? 'groups.invitation.title' : 'groups.members_sheet.title') | translate }}</h2>
-        <p class="sheet-subtitle">{{ groupName }}</p>
+        <h2>{{ (replaceHeader() ? 'groups.invitation.cost_share.replace_title'
+          : view() === 'invite' ? 'groups.invitation.title' : 'groups.members_sheet.title') | translate }}</h2>
+        <p class="sheet-subtitle" *ngIf="!replaceHeader()">{{ groupName }}</p>
       </div>
       <ion-button fill="clear" color="medium" class="btn-close" (click)="close()" [disabled]="saving()"
                   [attr.aria-label]="'groups.members_sheet.btn_close' | translate">
@@ -216,9 +219,28 @@
           </ion-button>
         </ng-container>
 
-        <!-- 409: aktiver Code mit anderer Einstellung – nur ausdrücklich ersetzen -->
-        <ng-container *ngIf="inviteStep() === 'conflict' && conflictMessage() as message">
-          <p class="invite-conflict" role="alert">{{ message.key | translate: message.params }}</p>
+        <!-- 409: aktiver Code mit anderer Einstellung – als Bestätigungsfrage mit Gegenüberstellung (DIV-156, AK4);
+             nur „Neuen Code erstellen“ ersetzt -->
+        <ng-container *ngIf="inviteStep() === 'conflict' && conflictComparison() as comparison">
+          <p class="invite-conflict" role="alert">{{ 'groups.invitation.cost_share.replace_intro' | translate }}</p>
+          <div class="replace-comparison">
+            <div class="replace-row replace-previous">
+              <span class="replace-caption">{{ 'groups.invitation.cost_share.replace_previous' | translate }}</span>
+              <!-- unbekannte Details: neutral, nie „Ab Beitritt“ (F-003 aus DIV-135) -->
+              <span class="replace-setting">
+                <ng-container *ngIf="comparison.previous as previous; else previousUnknown">{{ previous.modeKey | translate }}<ng-container *ngIf="previous.date"> ({{ previous.date }})</ng-container></ng-container>
+                <ng-template #previousUnknown>{{ 'groups.invitation.cost_share.replace_previous_unknown' | translate }}</ng-template>
+              </span>
+            </div>
+            <div class="replace-row replace-new">
+              <span class="replace-caption">{{ 'groups.invitation.cost_share.replace_new' | translate }}</span>
+              <span class="replace-setting">{{ comparison.requested.modeKey | translate }}<ng-container *ngIf="comparison.requested.date"> ({{ comparison.requested.date }})</ng-container></span>
+            </div>
+          </div>
+          <div class="replace-warning">
+            <ion-icon name="warning-outline" color="warning" aria-hidden="true"></ion-icon>
+            <span>{{ 'groups.invitation.cost_share.replace_warning' | translate }}</span>
+          </div>
           <ion-button expand="block" class="btn-replace-invitation" (click)="replaceInvitation()" [disabled]="invitationBusy()">
             <ion-spinner *ngIf="saving()" name="crescent" slot="start"></ion-spinner>
             <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.btn_replace' | translate }}</span>
