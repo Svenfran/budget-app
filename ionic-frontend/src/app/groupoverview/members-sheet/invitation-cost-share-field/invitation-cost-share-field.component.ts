@@ -14,8 +14,9 @@ const MODES: readonly CostShareMode[] = ['JOIN_DATE', 'GROUP_START', 'CUSTOM'];
 
 /**
  * Beteiligungsbeginn beim Erstellen einer Einladung (DIV-135, E17/E18; Muster `group-start-date-field`, DIV-133):
- * „Ab Beitritt“ / „Ab Gruppenbeginn (Datum)“ / „Ab Datum“, Datumszeile, Feldfehler und – nur bei festem Datum – die
- * kompakten Hinweise ohne Zahlen. Werte und Prüfung liegen im Formular des Hosts (`costShareForm`, `costShareValidator`).
+ * Frage mit drei Auswahlkarten „Ab Beitritt“ / „Ab Gruppenbeginn“ / „Ab einem bestimmten Datum“ (DIV-156), Datumszeile nur
+ * bei „Ab einem bestimmten Datum“, Feldfehler und – nur bei festem Datum – die Hinweisbox ohne Zahlen (Wiederverwendbarkeit
+ * des Codes aufklappbar). Werte und Prüfung liegen im Formular des Hosts (`costShareForm`, `costShareValidator`).
  * Der Picker reicht vom Gruppenbeginn bis zum UTC-Tag der Geräteuhr (beim Öffnen berechnet); die Auswahl wird als
  * ISO-Tag ohne Umwandlung übernommen.
  */
@@ -38,6 +39,8 @@ export class InvitationCostShareFieldComponent {
   /** Höchstes wählbares Datum, beim Öffnen des Pickers berechnet. */
   readonly maxDay = signal(utcToday());
   readonly currentLang = this.langService.currentLang;
+  /** „Weitere Hinweise“ aufgeklappt (nur der Hinweis zur Wiederverwendbarkeit des Codes). */
+  readonly hintsExpanded = signal(false);
 
   constructor(private langService: LanguageService) {}
 
@@ -71,6 +74,10 @@ export class InvitationCostShareFieldComponent {
     if (this.form.errors?.['costShareDateRequired']) return 'groups.invitation.cost_share.date_required';
     if (this.form.errors?.['costShareDateOutOfRange']) return 'groups.invitation.cost_share.date_out_of_range';
     return null;
+  }
+
+  toggleHints(): void {
+    this.hintsExpanded.update(expanded => !expanded);
   }
 
   changeMode(value: unknown): void {

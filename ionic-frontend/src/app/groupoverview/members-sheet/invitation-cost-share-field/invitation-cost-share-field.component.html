@@ -1,28 +1,38 @@
-<!-- Beteiligungsbeginn der Einladung (DIV-135): drei Optionen als Radioliste, Datumszeile, Hinweise bei festem Datum -->
+<!-- Beteiligungsbeginn der Einladung (DIV-135; DIV-156): Frage, drei Auswahlkarten, Datumszeile nur bei „Ab einem bestimmten
+     Datum“, Hinweisbox bei festem Datum -->
 <div class="cost-share-field">
-  <p class="cost-share-label" id="cost-share-label">{{ 'groups.invitation.cost_share.label' | translate }}</p>
+  <p class="cost-share-question" id="cost-share-question">{{ 'groups.invitation.cost_share.question' | translate }}</p>
+  <!-- Karten als Radiogruppe (Muster use-case-card, DIV-114): Screenreader lesen Auswahl und Anzahl vor, die ganze Karte
+       ist antippbar; Titel und Erklärung bilden zusammen das Label des Radios -->
   <ion-radio-group class="cost-share-modes" [value]="mode" (ionChange)="changeMode($event.detail.value)"
-                   aria-labelledby="cost-share-label">
-    <ion-item lines="none" class="cost-share-option option-join-date" [disabled]="disabled">
+                   aria-labelledby="cost-share-question">
+    <ion-item lines="none" class="cost-share-option option-join-date" [class.selected]="mode === 'JOIN_DATE'"
+              [disabled]="disabled">
       <ion-radio value="JOIN_DATE" justify="start" labelPlacement="end">
-        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.join_date' | translate }}</span>
+        <span class="option-title">{{ 'groups.invitation.cost_share.join_date' | translate }}</span>
+        <span class="option-description">{{ 'groups.invitation.cost_share.join_date_desc' | translate }}</span>
       </ion-radio>
     </ion-item>
-    <ion-item lines="none" class="cost-share-option option-group-start" [disabled]="disabled">
+    <ion-item lines="none" class="cost-share-option option-group-start" [class.selected]="mode === 'GROUP_START'"
+              [disabled]="disabled">
       <ion-radio value="GROUP_START" justify="start" labelPlacement="end">
-        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.group_start' | translate: { date: groupStartText } }}</span>
+        <span class="option-title">{{ 'groups.invitation.cost_share.group_start' | translate }}</span>
+        <span class="option-description">{{ 'groups.invitation.cost_share.group_start_desc' | translate: { date: groupStartText } }}</span>
       </ion-radio>
     </ion-item>
-    <ion-item lines="none" class="cost-share-option option-custom" [disabled]="disabled">
+    <ion-item lines="none" class="cost-share-option option-custom" [class.selected]="mode === 'CUSTOM'"
+              [disabled]="disabled">
       <ion-radio value="CUSTOM" justify="start" labelPlacement="end">
-        <span class="ion-text-wrap">{{ 'groups.invitation.cost_share.custom' | translate }}</span>
+        <span class="option-title">{{ 'groups.invitation.cost_share.custom' | translate }}</span>
+        <span class="option-description">{{ 'groups.invitation.cost_share.custom_desc' | translate }}</span>
       </ion-radio>
     </ion-item>
   </ion-radio-group>
 
-  <!-- Datumszeile immer sichtbar (außer bei „Ab Datum“ gesperrt): Die Höhe des Sheets bleibt beim Umschalten stabil (DIV-133) -->
-  <ion-item lines="none" class="cost-share-date-item" [button]="true" [detail]="false"
-            [disabled]="disabled || mode !== 'CUSTOM'" (click)="openDatePicker()">
+  <!-- Datumszeile im Design von group-start-date-field (DIV-133), aber nur bei „Ab einem bestimmten Datum“ (DIV-156, AK2.3);
+       das gewählte Datum bleibt beim Umschalten im Formular erhalten -->
+  <ion-item *ngIf="mode === 'CUSTOM'" lines="none" class="cost-share-date-item" [button]="true" [detail]="false"
+            [disabled]="disabled" (click)="openDatePicker()">
     <ion-icon name="calendar-outline" slot="start" aria-hidden="true"></ion-icon>
     <ion-label class="ion-text-wrap">
       <span class="date-caption">{{ 'groups.invitation.cost_share.date_label' | translate }}</span>
@@ -31,13 +41,27 @@
   </ion-item>
   <p class="field-error error-cost-share-date" *ngIf="errorKey() as key" role="alert">{{ key | translate }}</p>
 
-  <!-- Hinweise nur bei festem Beginn, ohne Zahlen (E18) -->
-  <ul class="cost-share-hints" *ngIf="fixed">
-    <li class="hint-redistribute">{{ 'groups.invitation.cost_share.hint_redistribute' | translate }}</li>
-    <li class="hint-settled">{{ 'groups.invitation.cost_share.hint_settled' | translate }}</li>
-    <li class="hint-anyone">{{ 'groups.invitation.cost_share.hint_anyone' | translate }}</li>
-    <li class="hint-removal">{{ 'groups.invitation.cost_share.hint_removal' | translate }}</li>
-  </ul>
+  <!-- Hinweise nur bei festem Beginn, ohne Zahlen (E18). Die drei Schutzhinweise sind immer sichtbar; nur die
+       Wiederverwendbarkeit des Codes ist aufklappbar (steht zusätzlich beim aktiven Code) – DIV-156, F1 -->
+  <div class="cost-share-hints" *ngIf="fixed">
+    <div class="hints-header">
+      <ion-icon name="information-circle-outline" color="primary" aria-hidden="true"></ion-icon>
+      <span class="hints-title">{{ 'groups.invitation.cost_share.hints_title' | translate }}</span>
+    </div>
+    <ul class="hints-list">
+      <li class="hint-redistribute">{{ 'groups.invitation.cost_share.hint_redistribute' | translate }}</li>
+      <li class="hint-settled">{{ 'groups.invitation.cost_share.hint_settled' | translate }}</li>
+      <li class="hint-removal">{{ 'groups.invitation.cost_share.hint_removal' | translate }}</li>
+      <li class="hint-anyone" id="cost-share-more-hints" [hidden]="!hintsExpanded()">
+        {{ 'groups.invitation.cost_share.hint_anyone' | translate }}
+      </li>
+    </ul>
+    <button type="button" class="hints-toggle" [attr.aria-expanded]="hintsExpanded()" aria-controls="cost-share-more-hints"
+            (click)="toggleHints()">
+      <span>{{ (hintsExpanded() ? 'groups.invitation.cost_share.hints_less' : 'groups.invitation.cost_share.hints_more') | translate }}</span>
+      <ion-icon [name]="hintsExpanded() ? 'chevron-up-outline' : 'chevron-down-outline'" aria-hidden="true"></ion-icon>
+    </button>
+  </div>
 
   <!-- Inline-Picker; Inhalt bei jedem Öffnen neu erzeugt. Grenzen: Gruppenbeginn bis UTC-Tag. -->
   <ion-modal class="cost-share-date-picker date-picker-modal" [isOpen]="openPicker()" (didDismiss)="closeDatePicker()">

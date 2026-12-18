@@ -2178,13 +2178,24 @@ describe('MembersSheetComponent (DIV-80)', () => {
             expect(sheet.el.querySelector('.invitation-status-error')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
           });
 
-          it(`keine aktive Einladung (${lang}): Auswahl mit Hinweisen und „Code erstellen“ ohne Überlauf`, async () => {
+          // DIV-156: Datumszeile nur bei „Ab einem bestimmten Datum“ – beide Zustände bei kleiner Breite
+          it(`keine aktive Einladung, ab Gruppenbeginn (${lang}): Karten, Hinweisbox und „Code erstellen“ ohne Überlauf, keine Datumszeile`, async () => {
             useLanguage(lang);
             const { fixture, component, el } = await invite(null);
             component.costShareForm.controls.mode.setValue('GROUP_START');
             await at200(el, fixture);
-            withinWidth(el, ['.option-join-date', '.option-group-start', '.option-custom', '.cost-share-date-item',
-              '.cost-share-hints', '.btn-create-invitation']);
+            withinWidth(el, ['.cost-share-question', '.option-join-date', '.option-group-start', '.option-custom',
+              '.cost-share-hints', '.hints-toggle', '.btn-create-invitation']);
+            expect(el.querySelector('.cost-share-date-item')).toBeNull();
+            expect(el.querySelector('.hints-toggle')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+          });
+
+          it(`keine aktive Einladung, ab einem bestimmten Datum (${lang}): Datumszeile und Hinweisbox ohne Überlauf`, async () => {
+            useLanguage(lang);
+            const { fixture, component, el } = await invite(null);
+            component.costShareForm.setValue({ mode: 'CUSTOM', customDate: '2025-04-20' });
+            await at200(el, fixture);
+            withinWidth(el, ['.option-custom', '.cost-share-date-item', '.cost-share-hints', '.btn-create-invitation']);
           });
 
           it(`Konflikt (${lang}): Meldung und beide Buttons ohne Überlauf, Ersetzen-Text vollständig`, async () => {
