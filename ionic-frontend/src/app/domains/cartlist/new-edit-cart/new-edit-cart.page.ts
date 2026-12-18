@@ -33,7 +33,10 @@ export class NewEditCartPage implements OnInit {
   public isAddMode: boolean = true;
   /** Neuanlage mit Werten einer eigenen Ausgabe vorbelegt (DIV-73, Query-Parameter `duplicateOf`). */
   public isDuplicate: boolean = false;
-  /** Gesetzt ab dem Absenden bis zum Verlassen der Seite: verhindert doppeltes Speichern. */
+  /**
+   * Gesetzt ab dem Absenden bis zur Serverantwort, nach Erfolg bis zum Verlassen der Seite: verhindert doppeltes
+   * Speichern. Nach einem Fehler ist erneutes Speichern möglich (DIV-136).
+   */
   public saving: boolean = false;
   /** Seite angezeigt: eine späte Speicherantwort navigiert nur dann zur Liste (DIV-136). */
   private visible = false;
