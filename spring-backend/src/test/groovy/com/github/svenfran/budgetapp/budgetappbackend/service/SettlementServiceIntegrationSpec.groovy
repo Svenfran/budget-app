@@ -519,6 +519,7 @@ class SettlementServiceIntegrationSpec extends IntegrationSpec {
         entferne(wg.group.id, ben.id)
         flushAndClear()
         def neuesDatum = TestData.REFERENCE_DATE.plusDays(5)
+        testClock.today = neuesDatum // DIV-136: das neue Datum darf nicht in der Zukunft liegen
         loginAs(userRepository.findById(wg.owner.id).get())
         LOG.info('Szenario: Gruppe {}, Ben {} zahlte 30.00 an Owner {} (Settlement {}, Carts {}); Ben seit {} entfernt; ' +
                 'Owner ändert auf 45.00 am {}', wg.group.id, ben.id, wg.owner.id, settlementId, paar*.id,
@@ -817,6 +818,7 @@ class SettlementServiceIntegrationSpec extends IntegrationSpec {
         carts*.deleted == [false, true]
 
         when: "Datum nach dem Austritt: seit DIV-109 (R3) gilt für den ehemaligen Empfänger nur „ab Beginn seiner ersten Mitgliedschaft“"
+        testClock.today = TestData.REFERENCE_DATE.plusDays(5) // DIV-136: das Datum darf nicht in der Zukunft liegen
         settlementService.updateSettlementPayment(dto(settlementId, 50d, ben.id, TestData.REFERENCE_DATE.plusDays(5)))
         flushAndClear()
         def settlement = settlementRepository.findById(settlementId).get()

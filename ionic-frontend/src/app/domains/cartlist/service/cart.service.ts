@@ -147,7 +147,15 @@ export class CartService {
     };
   }
 
-  addCart(cart: Cart): void {
+  /**
+   * Ausgabe anlegen. Der State ändert sich wie bisher nur nach Erfolg, synchron im `next`.
+   *
+   * @returns true nach Erfolg, false bei jedem Fehler (das Promise wird nie zurückgewiesen); das Formular bleibt dann
+   * mit den Eingaben offen (DIV-136). Den Hinweis zum Fehler zeigt der Service.
+   */
+  addCart(cart: Cart): Promise<boolean> {
+    let resolve!: (saved: boolean) => void;
+    const saved = new Promise<boolean>(r => resolve = r);
     this.http
       .post<Cart>(this.addCartUrl, cart)
       .subscribe({
@@ -178,20 +186,38 @@ export class CartService {
           });
 
           this.triggerUpdate();
+          resolve(true);
         },
         error: (err) => {
           console.error('Error adding cart:', err);
 
-          if (isNotWithinMembership(err)) {
+          if (isDateInFuture(err)) {
+            this.showDateInFutureAlert();
+          } else if (isNotWithinMembership(err)) {
             const header = this.translate.instant("alerts.cart.invalid_membership.header");
             const message = this.translate.instant("alerts.cart.invalid_membership.message_new_edit");
             this.alertService.showErrorAlert(header, message);
+          } else {
+            this.alertService.showErrorAlert(
+              this.translate.instant("alerts.cart.add_failed.header"),
+              this.translate.instant("alerts.cart.add_failed.message")
+            );
           }
+          resolve(false);
         }
-      })
+      });
+    return saved;
   }
 
-  updateCart(cart: Cart): void {
+  /**
+   * Ausgabe ändern. Der State ändert sich wie bisher nur nach Erfolg, synchron im `next`.
+   *
+   * @returns true nach Erfolg, false bei jedem Fehler (das Promise wird nie zurückgewiesen); das Formular bleibt dann
+   * mit den Eingaben offen (DIV-136). Den Hinweis zum Fehler zeigt der Service.
+   */
+  updateCart(cart: Cart): Promise<boolean> {
+    let resolve!: (saved: boolean) => void;
+    const saved = new Promise<boolean>(r => resolve = r);
     this.http
       .put<Cart>(this.updateCartUrl, cart)
       .subscribe({
@@ -264,17 +290,27 @@ export class CartService {
           });
 
           this.triggerUpdate();
+          resolve(true);
         },
         error: (err) => {
           console.error('Error updating cart:', err);
 
-          if (isNotWithinMembership(err)) {
+          if (isDateInFuture(err)) {
+            this.showDateInFutureAlert();
+          } else if (isNotWithinMembership(err)) {
             const header = this.translate.instant("alerts.cart.invalid_membership.header");
             const message = this.translate.instant("alerts.cart.invalid_membership.message_new_edit");
             this.alertService.showErrorAlert(header, message);
+          } else {
+            this.alertService.showErrorAlert(
+              this.translate.instant("alerts.cart.update_failed.header"),
+              this.translate.instant("alerts.cart.update_failed.message")
+            );
           }
+          resolve(false);
         }
-      })
+      });
+    return saved;
   }
 
   deleteCart(cartId: number): void {
@@ -344,7 +380,9 @@ export class CartService {
               resolve(true);
               return;
             }
-            if (isNotWithinMembership(err)) {
+            if (isDateInFuture(err)) {
+              this.showDateInFutureAlert();
+            } else if (isNotWithinMembership(err)) {
               // Betroffene Partei per details.userId (DIV-108): zuerst der aktuelle Empfänger `payment.member` (der Zahler kann
               // ihn geändert haben), dann der Zahler. Ohne bekannte Id die Gegenpartei des angemeldeten Nutzers (DIV-110).
               // Der Zahler kommt roh aus dem Cart: ein gelöschter heißt dort `DELETED` und wird zum Label (DIV-109)
@@ -432,7 +470,9 @@ export class CartService {
           error: (err) => {
             console.error("Error adding settlement payment:", err);
 
-            if (isNotWithinMembership(err)) {
+            if (isDateInFuture(err)) {
+              this.showDateInFutureAlert();
+            } else if (isNotWithinMembership(err)) {
               this.alertService.showErrorAlert(
                 this.translate.instant("alerts.cart.invalid_membership.header"),
                 this.translate.instant("alerts.cart.invalid_membership.message_settlementpayment", {
@@ -449,6 +489,17 @@ export class CartService {
           }
         })
     });
+  }
+
+  /**
+   * Kaufdatum in der Zukunft (DIV-136, M12): Die Formulare begrenzen auf den UTC-Tag der Geräteuhr; der Fall tritt daher
+   * bei abweichender Geräteuhr oder beim Bearbeiten eines Bestandseintrags mit Zukunftsdatum auf.
+   */
+  private showDateInFutureAlert(): void {
+    this.alertService.showErrorAlert(
+      this.translate.instant('alerts.cart.date_in_future.header'),
+      this.translate.instant('alerts.cart.date_in_future.message')
+    );
   }
 
   /**
@@ -485,6 +536,11 @@ export class CartService {
       return false;
     }
   }
+}
+
+/** Kaufdatum nach dem heutigen UTC-Tag des Servers, nur am Fehlercode erkannt (Vertrag M12, DIV-136). */
+function isDateInFuture(err: unknown): boolean {
+  return apiErrorCode(err) === API_ERROR_CODES.DATE_PURCHASED_IN_FUTURE;
 }
 
 /** Mitgliedschafts-Fehler des Backends, nur am Fehlercode erkannt (Vertrag M1, DIV-108). */

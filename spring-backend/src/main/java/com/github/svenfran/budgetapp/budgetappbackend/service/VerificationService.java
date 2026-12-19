@@ -206,6 +206,18 @@ public class VerificationService {
     }
 
     /**
+     * Kaufdatum von Ausgaben und Ausgleichszahlungen höchstens am heutigen Tag (DIV-136). {@code today} ist
+     * {@code LocalDate.now(clock)} des Aufrufers, also der UTC-Tag (JVM in UTC). {@code null} wird ignoriert: ein
+     * fehlendes Datum melden die Mitgliedschafts- bzw. Strukturprüfungen wie bisher.
+     */
+    public void verifyDatePurchasedNotInFuture(LocalDate datePurchased, LocalDate today)
+            throws DatePurchasedNotWithinMembershipPeriodException {
+        if (datePurchased != null && datePurchased.isAfter(today)) {
+            throw DatePurchasedNotWithinMembershipPeriodException.inFuture();
+        }
+    }
+
+    /**
      * Datum einer Ausgleichszahlung mit einer ehemaligen Partei (DIV-109, R3): frühestens am Beginn ihrer ersten
      * Mitgliedschaft in der Gruppe, ohne Ende (auch nach dem Austritt und in Lücken zwischen Mitgliedschaften).
      *

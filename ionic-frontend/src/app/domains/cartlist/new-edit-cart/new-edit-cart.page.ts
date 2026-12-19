@@ -1,7 +1,7 @@
 import { Component, computed, effect, OnInit, signal, ViewChild } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { IonDatetime, LoadingController, MenuController } from '@ionic/angular';
+import { IonDatetime, LoadingController, MenuController, Platform } from '@ionic/angular';
 import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { CartService } from '../service/cart.service';
@@ -13,13 +13,20 @@ import { CategoryDto } from 'src/app/model/category-dto';
 import { INIT_VALUES } from 'src/app/constants/default-values';
 import { RECURRENCE_TYPE } from 'src/app/constants/recurrence-type';
 import { TranslateService } from '@ngx-translate/core';
+import { AlertService } from 'src/app/service/alert.service';
 import { LanguageService } from 'src/app/service/language.service';
 import { calculateNextExecutionDate } from './next-execution-date';
 import { duplicateFormValues, duplicateSource } from './duplicate-cart';
-import { groupMinDay, toIsoDay } from '../iso-day';
+import { formatDisplayDate, groupMinDay, utcToday } from '../iso-day';
 import { amountFromInput, amountInputText, formattedAmountInput } from 'src/app/service/amount';
 import { currencySymbol } from 'src/app/pipe/scientific.pipe';
 
+
+/**
+ * Priorität des Zurück-Handlers während des Speicherns (DIV-136): über dem App-Handler (10, navigiert zurück), unter
+ * Ionic-Overlays (100), damit z. B. ein Hinweis-Dialog weiterhin per Zurück schließt.
+ */
+const SAVE_BACK_BUTTON_PRIORITY = 50;
 
 @Component({
   selector: 'app-new-edit-cart',
@@ -33,8 +40,17 @@ export class NewEditCartPage implements OnInit {
   public isAddMode: boolean = true;
   /** Neuanlage mit Werten einer eigenen Ausgabe vorbelegt (DIV-73, Query-Parameter `duplicateOf`). */
   public isDuplicate: boolean = false;
-  /** Gesetzt ab dem Absenden bis zum Verlassen der Seite: verhindert doppeltes Speichern. */
+  /**
+   * Gesetzt ab dem Absenden bis zur Serverantwort, nach Erfolg bis zum Verlassen der Seite: verhindert doppeltes
+   * Speichern. Nach einem Fehler ist erneutes Speichern möglich (DIV-136).
+   */
   public saving: boolean = false;
+  /** Seite angezeigt: eine Antwort aus einem früheren Besuch hebt dann nur die Sperre auf (DIV-136). */
+  private visible = false;
+  /** Ein Speicher-Request läuft: `ionViewWillEnter` hebt die Sperre dann nicht auf (DIV-136). */
+  private savePending = false;
+  /** Seitenbesuch; `ionViewWillLeave` erhöht ihn, sodass eine spätere Antwort das Formular nicht mehr ändert (DIV-136). */
+  private visit = 0;
   public cartId: string | null = null;
   public form!: FormGroup;
   public showPicker = false;
@@ -82,7 +98,9 @@ export class NewEditCartPage implements OnInit {
     private loadingCtrl: LoadingController,
     private router: Router,
     private translate: TranslateService,
-    private langService: LanguageService
+    private langService: LanguageService,
+    private platform: Platform,
+    private alertService: AlertService
   ) {
     effect(() => {
       const activeGroup = this.groupService.activeGroup();
@@ -120,11 +138,14 @@ export class NewEditCartPage implements OnInit {
 
   ionViewWillLeave() {
     this.menuCtrl.enable(true, 'm1');
+    this.visible = false;
+    this.visit++;
   }
 
   ionViewWillEnter() {
     this.menuCtrl.enable(false, 'm1');
-    this.saving = false;
+    this.saving = this.savePending;
+    this.visible = true;
   }
 
   initializeForm() {
@@ -163,6 +184,7 @@ export class NewEditCartPage implements OnInit {
   /**
    * Reihenfolge (DIV-73): Betrag runden (DIV-77) → Kategorien der eigenen Anfrage geladen → Formular gültig → Kategorie vorhanden → nicht bereits
    * gesendet. Alle Abbrüche liegen vor dem Setzen von `saving`, die Sperre bleibt also nie nach einer Ablehnung stehen.
+   * Sie gilt bis zur Serverantwort: nach einem Fehler ist erneutes Speichern möglich (DIV-136).
    */
   onSubmit() {
     this.roundAmount();
@@ -197,50 +219,96 @@ export class NewEditCartPage implements OnInit {
   }
 
   onCreateCart(categoryDto: CategoryDto) {
-    this.loadingCtrl.create({
-      message: this.translate.instant("carts.loading_add")
-    }).then(loadingEl => {
-      const newCart: Cart = {
-        id: null,
-        title: this.form.value.title.trim(),
-        description: this.form.value.description.trim(),
-        // Feld zeigt „42,45“ (Komma), der Request braucht die Zahl
-        amount: amountFromInput(this.form.value.amount)!,
-        datePurchased: this.getDateFromString(this.form.value.datePurchased),
-        groupId: this.activeGroup.id,
-        userDto: null!,
-        categoryDto: categoryDto,
-        recurrenceType: this.form.value.recurrenceType
-      }
-      this.cartService.addCart(newCart);
-      loadingEl.dismiss();
-      this.form.reset();
-      this.router.navigate(["domains", "tabs", "cartlist"])
-    })
+    // Request sofort aus dem eben geprüften Formular, nicht erst nach dem Ladedialog (DIV-136)
+    const newCart: Cart = {
+      id: null,
+      title: this.form.value.title.trim(),
+      description: this.form.value.description.trim(),
+      // Feld zeigt „42,45“ (Komma), der Request braucht die Zahl
+      amount: amountFromInput(this.form.value.amount)!,
+      datePurchased: this.getDateFromString(this.form.value.datePurchased),
+      groupId: this.activeGroup.id,
+      userDto: null!,
+      categoryDto: categoryDto,
+      recurrenceType: this.form.value.recurrenceType
+    }
+    this.save(() => this.cartService.addCart(newCart), "carts.loading_add", "alerts.cart.add_failed");
   }
 
   onUpdateCart(categoryDto: CategoryDto) {
-    this.loadingCtrl.create({
-      message: this.translate.instant("carts.loading_update")
-    }).then(loadingEl => {
-      const updatedCart: Cart = {
-        id: this.form.value.id,
-        title: this.form.value.title.trim(),
-        description: this.form.value.description.trim(),
-        amount: amountFromInput(this.form.value.amount)!,
-        datePurchased: this.getDateFromString(this.form.value.datePurchased),
-        groupId: this.activeGroup.id,
-        userDto: null!,
-        categoryDto: categoryDto,
-        recurrenceType: this.form.value.recurrenceType,
-        hasActiveTemplate: this.hasActiveTemplate,
-        templateUpdateSelected: this.form.value.templateUpdateSelected
-      }
-      this.cartService.updateCart(updatedCart);
-      loadingEl.dismiss();
-      this.form.reset();
-      this.router.navigate(["domains", "tabs", "cartlist"])
-    })
+    // Request sofort aus dem eben geprüften Formular, nicht erst nach dem Ladedialog (DIV-136)
+    const updatedCart: Cart = {
+      id: this.form.value.id,
+      title: this.form.value.title.trim(),
+      description: this.form.value.description.trim(),
+      amount: amountFromInput(this.form.value.amount)!,
+      datePurchased: this.getDateFromString(this.form.value.datePurchased),
+      groupId: this.activeGroup.id,
+      userDto: null!,
+      categoryDto: categoryDto,
+      recurrenceType: this.form.value.recurrenceType,
+      hasActiveTemplate: this.hasActiveTemplate,
+      templateUpdateSelected: this.form.value.templateUpdateSelected
+    }
+    this.save(() => this.cartService.updateCart(updatedCart), "carts.loading_update", "alerts.cart.update_failed");
+  }
+
+  /**
+   * Speicherablauf (DIV-136): Android-Zurück ist bis zur Antwort gesperrt (sonst verließe der App-Handler die Seite
+   * unter dem Ladedialog); der Ladedialog überdeckt das Formular, damit es nicht mehr geändert wird. Lässt sich der
+   * Dialog nicht erzeugen oder anzeigen, wird nicht gespeichert: Element entfernen, Sperren freigeben, Hinweis
+   * `failedKey` – die Eingaben bleiben. Der CartService weist nie zurück; nach der Antwort wird alles freigegeben.
+   */
+  private async save(send: () => Promise<boolean>, loadingKey: string, failedKey: string): Promise<void> {
+    const visit = this.startSave();
+    const backGuard = this.platform.backButton.subscribeWithPriority(SAVE_BACK_BUTTON_PRIORITY, () => {
+      // bewusst nichts: während des Speicherns nicht zurück
+    });
+    let loadingEl: HTMLIonLoadingElement | undefined;
+    try {
+      loadingEl = await this.loadingCtrl.create({ message: this.translate.instant(loadingKey) });
+      await loadingEl.present();
+    } catch (err) {
+      console.error('Ladedialog konnte nicht angezeigt werden, nicht gespeichert:', err);
+      // dismiss() greift bei einem nie angezeigten Overlay nicht; das Element direkt entfernen
+      loadingEl?.remove();
+      backGuard.unsubscribe();
+      this.alertService.showErrorAlert(
+        this.translate.instant(failedKey + '.header'),
+        this.translate.instant(failedKey + '.message')
+      );
+      this.afterSave(false, visit);
+      return;
+    }
+    const saved = await send();
+    backGuard.unsubscribe();
+    loadingEl?.dismiss();
+    this.afterSave(saved, visit);
+  }
+
+  /** Merkt den laufenden Request und liefert den Besuch, zu dem seine Antwort gehört (DIV-136). */
+  private startSave(): number {
+    this.savePending = true;
+    return this.visit;
+  }
+
+  /**
+   * Nach der Serverantwort (DIV-136): Erfolg → zurücksetzen und zur Liste; Fehler → Eingaben bleiben, Speichern ist
+   * wieder möglich. Den Hinweis zum Fehler zeigt der CartService. Wurde die Seite seit dem Absenden verlassen, ändert die
+   * Antwort weder Formular noch Navigation; ist die Seite wieder angezeigt, wird nur die Sperre aufgehoben.
+   */
+  private afterSave(saved: boolean, visit: number) {
+    this.savePending = false;
+    if (visit !== this.visit) {
+      if (this.visible) this.saving = false;
+      return;
+    }
+    if (!saved) {
+      this.saving = false;
+      return;
+    }
+    this.form.reset();
+    this.router.navigate(["domains", "tabs", "cartlist"]);
   }
 
   setInitialFormValues() {
@@ -248,8 +316,8 @@ export class NewEditCartPage implements OnInit {
 
     // Gruppenbeginn als Kalendertag (DIV-133), ohne Umwandlung über moment/Date
     this.minDate = groupMinDay(this.activeGroup) + 'T00:00:00';
-    // maxDate is today because adding a cart in the future and leaving the group before the date leads to a problem
-    this.maxDate = toIsoDay(new Date()) + 'T00:00:00';
+    // Höchstens heute als UTC-Tag der Geräteuhr: das Backend lehnt spätere Kaufdaten ab (DIV-136)
+    this.maxDate = utcToday() + 'T00:00:00';
 
     if (!this.isAddMode) {
       const cart: Cart = this.cartList().find(c => c.id === +this.cartId!)!;
@@ -295,9 +363,11 @@ export class NewEditCartPage implements OnInit {
     }
   }
 
+  /** Vorbelegung „heute“ = UTC-Tag der Geräteuhr, wie `maxDate` (DIV-136). */
   setToday() {
-    this.formattedString = moment().format('DD.MM.YYYY');
-    this.dateValue = moment().startOf('day').format('YYYY-MM-DD') + 'T00:00:00';
+    const today = utcToday();
+    this.formattedString = formatDisplayDate(today);
+    this.dateValue = today + 'T00:00:00';
   }
   
   /** Kaufdatum eines Carts (ISO-Tag `YYYY-MM-DD`) ins Formular – explizit geparst, ohne Umweg über UTC (DIV-81). */

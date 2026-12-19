@@ -11,7 +11,8 @@ import { CategoryService } from 'src/app/service/category.service';
 import { GroupService } from 'src/app/service/group.service';
 import { LanguageService } from 'src/app/service/language.service';
 import { aCart, aCategory, aGroup, aLoggedInUser, aUser, REFERENCE_NOON } from 'src/testing/test-data';
-import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { alertServiceSpy, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { AlertService } from 'src/app/service/alert.service';
 import { Group } from 'src/app/model/group';
 import { Cart } from '../model/cart';
 import { Zeitraum } from './model/gmh-zeitraum';
@@ -44,17 +45,23 @@ describe('NewEditCartPage', () => {
   let cartService: { cartList: ReturnType<typeof signal<Cart[]>>; addCart: jasmine.Spy; updateCart: jasmine.Spy };
   let loadingCreate: jasmine.Spy;
   let pendingLoadings: ((el: unknown) => void)[];
+  /** Die an die Seite gegebenen Ladedialoge, in Reihenfolge (DIV-136 Phase 6: werden angezeigt). */
+  let loadingEls: { present: jasmine.Spy; dismiss: jasmine.Spy; remove: jasmine.Spy }[];
+  let alerts: jasmine.SpyObj<AlertService>;
   let navigate: jasmine.Spy;
 
   function createPage(route: { id?: string; duplicateOf?: string } = {}, carts: Cart[] = [vorlage, fremde],
                       context: { group?: Group; history?: Zeitraum[] } = {}) {
     categoryCallbacks = [];
     pendingLoadings = [];
+    loadingEls = [];
+    alerts = alertServiceSpy();
     sharedCategories = signal<CategoryDto[]>([]);
     cartService = {
       cartList: signal<Cart[]>(carts),
-      addCart: jasmine.createSpy('addCart'),
-      updateCart: jasmine.createSpy('updateCart'),
+      // Ergebnis wie CartService (DIV-136 Phase 4): standardmäßig gespeichert
+      addCart: jasmine.createSpy('addCart').and.resolveTo(true),
+      updateCart: jasmine.createSpy('updateCart').and.resolveTo(true),
     };
     loadingCreate = jasmine.createSpy('create').and.callFake(() => new Promise(resolve => pendingLoadings.push(resolve)));
     const params = route.id ? { id: route.id } : {};
@@ -81,6 +88,7 @@ describe('NewEditCartPage', () => {
         } },
         { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ id: anna.id, name: 'Anna' })) },
         { provide: LoadingController, useValue: { create: loadingCreate } },
+        { provide: AlertService, useValue: alerts },
         { provide: MenuController, useValue: { enable: jasmine.createSpy('enable').and.resolveTo(true) } },
         { provide: LanguageService, useValue: { currentLang: signal('de') } },
       ],
@@ -100,8 +108,18 @@ describe('NewEditCartPage', () => {
   }
 
   /** Löst alle offenen `loadingCtrl.create()`-Promises auf und wartet die `.then`-Callbacks ab. */
-  async function resolveLoadings() {
-    pendingLoadings.splice(0).forEach(resolve => resolve({ present: jasmine.createSpy(), dismiss: jasmine.createSpy() }));
+  async function resolveLoadings(options: { presentFails?: boolean } = {}) {
+    pendingLoadings.splice(0).forEach(resolve => {
+      const el = {
+        present: options.presentFails
+          ? jasmine.createSpy('present').and.rejectWith(new Error('present'))
+          : jasmine.createSpy('present').and.resolveTo(),
+        dismiss: jasmine.createSpy('dismiss').and.resolveTo(true),
+        remove: jasmine.createSpy('remove'),
+      };
+      loadingEls.push(el);
+      resolve(el);
+    });
     for (let i = 0; i < 5; i++) await Promise.resolve();
     fixture.detectChanges();
   }
@@ -200,6 +218,237 @@ describe('NewEditCartPage', () => {
       expect(page.isDuplicate).toBeFalse();
       expect(page.form.value.title).toBe('');
       expect(fixture.nativeElement.querySelector('.duplicate-hint')).toBeNull();
+    });
+  });
+
+  // DIV-136 Phase 4 (Review 2, F-001): Zurücksetzen und Navigieren erst nach erfolgreicher Antwort; bei einem Fehler
+  // (z. B. Kaufdatum in der Zukunft) bleibt das Formular mit den Eingaben offen. Den Hinweis zeigt der CartService.
+  describe('Speichern wartet auf die Antwort (DIV-136)', () => {
+    let saveResults: ((saved: boolean) => void)[];
+
+    beforeEach(() => saveResults = []);
+    // Offene Speicherungen beenden: sonst bleibt ihr Zurück-Handler am (globalen) document registriert und stört
+    // spätere Tests, die `ionBackButton` auslösen.
+    afterEach(async () => {
+      saveResults.forEach(resolve => resolve(false));
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+
+    /** addCart/updateCart bleiben offen, bis der Test `saveResults[i](…)` aufruft. */
+    function holdSaves() {
+      saveResults = [];
+      const pending = () => new Promise<boolean>(resolve => saveResults.push(resolve));
+      cartService.addCart.and.callFake(pending);
+      cartService.updateCart.and.callFake(pending);
+    }
+
+    async function settle() {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    function fillAndSubmit() {
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza groß', amount: '15,00', categoryId: 43 });
+      page.onSubmit();
+    }
+
+    const eingaben = { title: 'Pizza groß', amount: '15,00', categoryId: 43, datePurchased: '15.06.2025' };
+
+    it('Neuanlage: solange die Antwort aussteht, keine Navigation, Eingaben bleiben, zweiter Tap sendet nicht', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.onSubmit();
+      await resolveLoadings();
+
+      expect(cartService.addCart).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeTrue();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist']);
+      expect(page.form.value.title).toBeNull();
+    });
+
+    it('Neuanlage mit Fehler: keine Navigation, Eingaben bleiben, erneutes Speichern sendet wieder', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+      expect(checkmark().disabled).toBeFalse();
+
+      page.onSubmit();
+      await resolveLoadings();
+      saveResults[1](true);
+      await settle();
+
+      expect(cartService.addCart).toHaveBeenCalledTimes(2);
+      expect(cartService.addCart.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+        title: 'Pizza groß', amount: 15, datePurchased: '2025-06-15' }));
+      expect(navigate).toHaveBeenCalledOnceWith(['domains', 'tabs', 'cartlist']);
+    });
+
+    it('Bearbeiten mit Fehler: keine Navigation, Änderungen bleiben, erneutes Speichern ruft updateCart erneut', async () => {
+      createPage({ id: '1' });
+      holdSaves();
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza neu', datePurchased: '10.06.2025' });
+      page.onSubmit();
+      await resolveLoadings();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining({ id: 1, title: 'Pizza neu', datePurchased: '10.06.2025' }));
+
+      page.onSubmit();
+      await resolveLoadings();
+
+      expect(cartService.updateCart).toHaveBeenCalledTimes(2);
+      expect(cartService.updateCart.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+        id: 1, title: 'Pizza neu', datePurchased: '2025-06-10' }));
+    });
+
+    // Codex-Implementierungsreview F-001: Der Ladedialog überdeckt das Formular, solange die Antwort aussteht
+    it('zeigt den Ladedialog vor dem Request an und schließt ihn erst nach der Antwort', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      expect(loadingEls.length).toBe(1);
+      expect(loadingEls[0].present).toHaveBeenCalledBefore(cartService.addCart);
+      expect(loadingEls[0].dismiss).not.toHaveBeenCalled();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(loadingEls[0].dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    // Codex-Implementierungsreview F-002: Antwort und Sperre gehören zum Seitenbesuch, in dem gespeichert wurde
+    it('verlassen und erneut betreten bei laufendem Request: Sperre bleibt, alte Antwort ändert das Formular nicht', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.ionViewWillLeave();
+      page.ionViewWillEnter();
+      expect(page.saving).toBeTrue();
+      page.onSubmit();
+      await resolveLoadings();
+      expect(cartService.addCart).toHaveBeenCalledTimes(1);
+
+      page.form.patchValue({ title: 'Neuer Besuch' });
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.form.value.title).toBe('Neuer Besuch');
+      expect(page.saving).toBeFalse();
+    });
+
+    /** Simuliert Android-Zurück wie Ionic (`ionBackButton`) und liefert die registrierten Handler-Prioritäten. */
+    function backButtonPriorities(): { priority: number; handler: () => void }[] {
+      const registered: { priority: number; handler: () => void }[] = [];
+      document.dispatchEvent(new CustomEvent('ionBackButton', {
+        detail: { register: (priority: number, handler: () => void) => registered.push({ priority, handler }) },
+      }));
+      return registered;
+    }
+
+    // Codex-Implementierungsreview 2, F-001: Android-Zurück verlässt die Seite nicht, solange gespeichert wird
+    it('fängt Android-Zurück während des Speicherns über dem App-Handler (10) ab und gibt es danach frei', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      const waehrend = backButtonPriorities().filter(r => r.priority > 10);
+      expect(waehrend.length).toBe(1);
+      waehrend[0].handler();
+      expect(navigate).not.toHaveBeenCalled();
+
+      saveResults[0](false);
+      await settle();
+
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
+    });
+
+    // Codex-Implementierungsreview 2, F-002: gesendet wird, was beim Absenden geprüft wurde
+    it('eine Änderung zwischen Absenden und Anzeigen des Ladedialogs wird nicht mitgesendet', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      page.form.patchValue({ title: 'Später geändert' });
+      await resolveLoadings();
+
+      expect(cartService.addCart).toHaveBeenCalledOnceWith(jasmine.objectContaining({ title: 'Pizza groß', amount: 15 }));
+    });
+
+    // Codex-Implementierungsreview 2, F-003: ohne Ladedialog wird trotzdem gespeichert und die Sperre wieder aufgehoben
+    // Codex-Implementierungsreview 3: ohne Ladedialog wäre das Formular während des Speicherns bearbeitbar –
+    // daher nicht speichern, aufräumen und den allgemeinen Hinweis zeigen; die Eingaben bleiben.
+    it('Ladedialog lässt sich nicht erzeugen: kein Request, Hinweis, Eingaben bleiben, Speichern wieder möglich', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      loadingCreate.and.rejectWith(new Error('overlay'));
+      fillAndSubmit();
+      await settle();
+
+      expect(cartService.addCart).not.toHaveBeenCalled();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith('alerts.cart.add_failed.header', 'alerts.cart.add_failed.message');
+      expect(page.saving).toBeFalse();
+      expect(page.form.value).toEqual(jasmine.objectContaining(eingaben));
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('Ladedialog lässt sich nicht anzeigen (Bearbeiten): Element entfernt, kein Request, Hinweis, Speichern wieder möglich', async () => {
+      createPage({ id: '1' });
+      holdSaves();
+      answerCategories([lebensmittel, drogerie]);
+      page.form.patchValue({ title: 'Pizza neu' });
+      page.onSubmit();
+      await resolveLoadings({ presentFails: true });
+      await settle();
+
+      expect(loadingEls[0].remove).toHaveBeenCalledTimes(1);
+      expect(cartService.updateCart).not.toHaveBeenCalled();
+      expect(alerts.showErrorAlert).toHaveBeenCalledOnceWith(
+        'alerts.cart.update_failed.header', 'alerts.cart.update_failed.message');
+      expect(page.saving).toBeFalse();
+      expect(page.form.value.title).toBe('Pizza neu');
+      expect(backButtonPriorities().filter(r => r.priority > 10)).toEqual([]);
+    });
+
+    it('Seite vor der Antwort verlassen: ein späterer Erfolg navigiert nicht erneut', async () => {
+      createPage({ duplicateOf: '1' });
+      holdSaves();
+      fillAndSubmit();
+      await resolveLoadings();
+
+      page.ionViewWillLeave();
+      saveResults[0](true);
+      await settle();
+
+      expect(navigate).not.toHaveBeenCalled();
     });
   });
 
@@ -570,14 +819,31 @@ describe('NewEditCartPage', () => {
     }
   });
 
-  // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
-  // DIV-133 (Phase 4): maxDate ohne moment, weiterhin der lokale heutige Tag
-  it('maxDate ist der lokale heutige Tag (15.06.2025 mittags)', () => {
+  it('maxDate und vorausgewähltes Datum sind der heutige Tag (15.06.2025 mittags)', () => {
     createPage({}, []);
 
     expect(page.maxDate).toBe('2025-06-15T00:00:00');
+    expect(page.form.value.datePurchased).toBe('15.06.2025');
   });
 
+  // DIV-136 (D1): Maximal- und Standarddatum = UTC-Tag der Geräteuhr, wie das Backend „heute“ prüft. Die Instants
+  // unterscheiden sich vom lokalen Tag in den CI-Zonen: 23:30Z ist in Berlin schon der 16.06., 00:30Z in Mexiko-Stadt
+  // noch der 15.06. – ein Rückfall auf den lokalen Tag wird so in mindestens einem CI-Lauf rot.
+  for (const [instant, utcTag, anzeige] of [
+    ['2025-06-15T23:30:00Z', '2025-06-15', '15.06.2025'],
+    ['2025-06-16T00:30:00Z', '2025-06-16', '16.06.2025'],
+  ]) {
+    it(`um ${instant}: maxDate und vorausgewähltes Datum sind der UTC-Tag ${utcTag} (DIV-136)`, () => {
+      jasmine.clock().mockDate(new Date(instant));
+      createPage({}, []);
+
+      expect(page.maxDate).toBe(`${utcTag}T00:00:00`);
+      expect(page.dateValue).toBe(`${utcTag}T00:00:00`);
+      expect(page.form.value.datePurchased).toBe(anzeige);
+    });
+  }
+
+  // DIV-133 (E3, AC 4, T32): Pflichtszenario 10.4 – Gruppe mit Beginn 01.12.2026, am 20.12.2026 erstellt, nur der Owner
   describe('Gruppenbeginn als Untergrenze (DIV-133)', () => {
     /** Owner-Historie, wie sie das Backend liefert: Beginn = startDate 00:00 UTC, offen (DIV-132). */
     const ownerHistory = (startDate: string): Zeitraum[] => [

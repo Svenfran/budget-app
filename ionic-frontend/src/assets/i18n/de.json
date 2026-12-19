@@ -265,6 +265,18 @@
                 "ok": "Ja",
                 "loading": "Lösche Eintrag..."
             },
+            "add_failed": {
+                "header": "Einkauf nicht gespeichert",
+                "message": "Der Einkauf konnte nicht gespeichert werden. Deine Eingaben bleiben erhalten, bitte versuche es erneut."
+            },
+            "date_in_future": {
+                "header": "Datum liegt in der Zukunft",
+                "message": "Das gewählte Datum liegt nach dem heutigen Tag. Bitte prüfe das Datum und die Uhrzeit deines Geräts."
+            },
+            "update_failed": {
+                "header": "Einkauf nicht gespeichert",
+                "message": "Die Änderung konnte nicht gespeichert werden. Deine Eingaben bleiben erhalten, bitte versuche es erneut."
+            },
             "invalid_membership": {
                 "header": "Datum nicht im Zeitraum der Mitgliedschaft",
                 "message_new_edit": "Du warst zu dem gewählten Zeitpunkt kein Mitglied der Gruppe. Bitte wähle ein anderes Datum.",
