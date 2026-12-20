@@ -37,8 +37,9 @@ Merging to `main` is **not** a release. (DIV-151)
 ### What the release check proves – and what it doesn't
 
 `check --pre-release` and `check --release` compare against **all** release tags (`v<MAJOR>.<MINOR>.<PATCH>`, local
-and remote, reachable from `HEAD` or not). Other tags such as `legacy-ionic-frontend` are ignored; a `v…` tag with an
-invalid version or without a matching `version.json` is an error.
+and remote, reachable from `HEAD` or not). A tag starting with `v` and a digit counts as a release tag:
+one with an invalid version or without a matching `version.json` is an error. Other tags such as
+`legacy-ionic-frontend` (or `v` followed by a letter) are ignored.
 
 They do **not** prove that the code is greater than APKs distributed outside these tags (before DIV-151 or built by
 hand), and they can't stop someone from building an APK from a `--no-apk` tag. Both are covered by the checklist
@@ -91,6 +92,7 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
    cd ionic-frontend
    npm run android:prod:apk
    aapt dump badging android/app/build/outputs/apk/prod/release/app-prod-release.apk   # or: apkanalyzer manifest version-code|version-name <apk>
+   cd ..                                                        # back to the repo root for step 8
    ```
    `versionCode` and `versionName` must match `version.json`. Hand the APK over to the website release (DIV-144,
    see below).
