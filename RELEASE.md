@@ -3,6 +3,33 @@
 How a Divvy release is made: manually, from one tested commit on `main`, with an explicit production approval.
 Merging to `main` is **not** a release. (DIV-151)
 
+## When to release
+
+Day-to-day work stays as it is: story → feature branch → PR with a green `CI result` → merge to `main`. A merge
+deploys nothing and doesn't touch the version; merged changes wait on `main` for the next release.
+
+A release is made when users should get something, at whatever pace suits (after each story or batched):
+
+| Case | Example | Release |
+|---|---|---|
+| a backend change should go live | endpoint bugfix, new validation | backend-only, `--no-apk` |
+| a new app version should reach users | new page, UI fix, new translation | with APK, `--apk` |
+
+Every release deploys the backend, an APK release too. Choosing the version (SemVer):
+
+- **patch** (`0.1.0` → `0.1.1`): fixes only;
+- **minor** (`0.1.0` → `0.2.0`): new features;
+- **major** (`1.0.0`): once the app is considered stable.
+
+Keep in mind:
+
+- **`main` must always be releasable.** "Deploy Latest Commit" takes the newest commit of `main`, and there is no
+  release branch, so a fix can't be released without the other changes merged before it. Don't merge unfinished work.
+- **Backend before app:** an APK that needs a backend change relies on step 6 running before step 7.
+- **Installed apps keep working:** a backend release must stay compatible with the APK users have installed
+  (step 1, API compatibility).
+- **Auto-deploy stays off** (see [Railway](#railway)), and APKs are only built and distributed from `--apk` releases.
+
 ## Versions
 
 `version.json` in the repo root is the single source of truth:
