@@ -120,8 +120,11 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
      `git log -1 --format=%s <SHA>`. If it shows another commit, more than one new deployment appears or the
      deployment shows unexpected settings, stop and don't deploy again: check [Rollback](#rollback) (database
      compatibility first), decide how to continue, and start again at step 2.
-   - The startup line in the deploy log says `Starting … v<version>`.
-   - Smoke test: `/actuator/health` is `UP`; log in with the installed app, open a group, add and delete a purchase.
+   - The deploy log says `Starting … v<version>`, `The following 1 profile is active: "prod"` and
+     `Started BudgetAppApplication in … seconds`.
+   - Smoke test: log in with the installed app, open a group, add and delete a purchase. `/actuator/health` needs a
+     login: opened in a browser it answers **401** (expected); the app calls it with its token, so a passing smoke
+     test covers it.
 7. **APK (only with `--apk`):** build from the same SHA and read its values:
    ```sh
    cd ionic-frontend
@@ -136,6 +139,7 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
    git tag -a v<version> <SHA> -F ../tag-message.txt             # message file outside the repo (clean tree)
    node tools/release/version.mjs check --release --apk          # or --no-apk; HEAD must be the SHA
    git push origin v<version>
+   git ls-remote --tags origin v<version>                        # must print refs/tags/v<version>
    ```
    If `check --release` or the push reports a conflict (same tag or a higher one in the remote), stop: find out
    whether a rollback is needed and write the outcome down. **Tags are never moved or rewritten.**
