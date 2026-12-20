@@ -27,6 +27,27 @@ export const POM = `<?xml version="1.0" encoding="UTF-8"?>
 </project>
 `;
 
+export const GRADLE = `apply plugin: 'com.android.application'
+
+def versionJsonFile = rootProject.file('../../version.json')
+def versionJson = new groovy.json.JsonSlurper().parse(versionJsonFile)
+def appVersionName = versionJson.version
+def appVersionCode = versionJson.androidVersionCode
+
+android {
+    defaultConfig {
+        // früher: versionCode 1 / versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+    productFlavors {
+        dev {
+            versionNameSuffix "-dev"
+        }
+    }
+}
+`;
+
 export function packageJson(version = '0.0.1') {
     return JSON.stringify({ name: 'app', version, author: 'Ionic', scripts: { build: 'ng build' } }, null, 2) + '\n';
 }
@@ -39,7 +60,7 @@ export function packageLock(rootVersion = '0.0.1', pkgVersion = rootVersion) {
 }
 
 /** Legt ein Mini-Repo an; eol '\r\n' simuliert einen Windows-Checkout mit autocrlf. */
-export function createRepo({ version = '0.1.0', code = 10, fe = '0.0.1', lockRoot = fe, lockPkg = lockRoot, pom = POM, eol = '\n', versionJson } = {}) {
+export function createRepo({ version = '0.1.0', code = 10, fe = '0.0.1', lockRoot = fe, lockPkg = lockRoot, pom = POM, gradle = GRADLE, eol = '\n', versionJson } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'divvy-release-'));
     const write = (rel, text) => {
         fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -49,6 +70,7 @@ export function createRepo({ version = '0.1.0', code = 10, fe = '0.0.1', lockRoo
     write('ionic-frontend/package.json', packageJson(fe));
     write('ionic-frontend/package-lock.json', packageLock(lockRoot, lockPkg));
     write('spring-backend/pom.xml', pom);
+    if (gradle !== null) write('ionic-frontend/android/app/build.gradle', gradle);
     return root;
 }
 

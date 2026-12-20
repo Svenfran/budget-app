@@ -2,6 +2,7 @@
 
 import { readVersionFile, writeVersionFile, assertValidVersion, assertValidVersionCode } from './version-file.mjs';
 import { TARGETS } from './targets.mjs';
+import { checkGradle, BUILD_GRADLE } from './gradle.mjs';
 
 /**
  * Vergleicht version.json mit allen Sync-Zielen. Jede Abweichung und jedes unlesbare Ziel wird einzeln genannt.
@@ -26,6 +27,13 @@ export function runCheck(root) {
             ok = false;
             lines.push(`ABWEICHUNG  ${target.name}: ${JSON.stringify(actual)} statt ${expected.version}`);
         }
+    }
+    const gradle = checkGradle(root);
+    if (gradle.length) {
+        ok = false;
+        gradle.forEach(problem => lines.push(`FEHLER      ${BUILD_GRADLE} (Struktur): ${problem}`));
+    } else {
+        lines.push(`OK          ${BUILD_GRADLE} (Struktur): liest version.json, keine Literale`);
     }
     lines.push(ok ? 'Alle Versionen stimmen überein.' : 'Versionen weichen ab: node tools/release/version.mjs set <version> synchronisiert sie.');
     return { ok, lines };

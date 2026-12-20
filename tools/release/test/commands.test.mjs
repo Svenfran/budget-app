@@ -18,7 +18,7 @@ describe('check', () => {
     test('alles synchron → ok', () => withRepo({ version: '0.1.0', fe: '0.1.0', pom: POM.replace('0.0.1-SNAPSHOT', '0.1.0') }, root => {
         const result = runCheck(root);
         assert.equal(result.ok, true, result.lines.join('\n'));
-        assert.equal(result.lines.filter(l => l.startsWith('OK')).length, 4);
+        assert.equal(result.lines.filter(l => l.startsWith('OK')).length, 5);
     }));
 
     const synced = { version: '0.1.0', fe: '0.1.0', pom: POM.replace('0.0.1-SNAPSHOT', '0.1.0') };
@@ -43,7 +43,7 @@ describe('check', () => {
         const result = runCheck(root);
         assert.equal(result.ok, false);
         assert.ok(result.lines.some(l => l.startsWith('FEHLER') && l.includes('pom.xml fehlt')));
-        assert.equal(result.lines.filter(l => l.startsWith('OK')).length, 3);
+        assert.equal(result.lines.filter(l => l.startsWith('OK')).length, 4);
     }));
 
     test('fehlende oder ungültige version.json wirft', () => {

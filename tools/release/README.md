@@ -39,6 +39,12 @@ drifting target is listed separately.
 `set` reads every target first and writes nothing if one of them can't be read. JSON files keep their indentation
 and line endings; in `pom.xml` only the project version text is replaced.
 
+Android is not a sync target: `ionic-frontend/android/app/build.gradle` reads `versionName` and `versionCode` from
+`version.json` itself and fails the build if the file is missing or a value is invalid (the `dev` flavor appends
+`-dev`). `check` only verifies the structure of `build.gradle`: it must reference `../../version.json` and must not
+contain a `versionCode`/`versionName` literal. Which values really end up in an APK is read from the built APK at
+release time (see `RELEASE.md`), e.g. with `aapt dump badging <apk>` or `apkanalyzer manifest version-code <apk>`.
+
 The backend can't read `version.json` at build time (the Railway Docker build context is `spring-backend/`), so its
 version comes from the synced `pom.xml`. Spring Boot logs it on startup (`Starting … v0.1.0`).
 
