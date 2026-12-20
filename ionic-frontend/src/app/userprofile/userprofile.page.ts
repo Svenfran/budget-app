@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, computed, Inject, OnInit, signal } from '@angular/core';
 import { AuthService } from '../auth/auth.service';
 import { User } from '../auth/user';
 import { AlertController, LoadingController, MenuController } from '@ionic/angular';
@@ -12,9 +12,20 @@ import { GroupService } from '../service/group.service';
 import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { ThemeService } from '../service/theme.service';
+import { APP_INFO, InstalledAppInfo } from '../service/app-info';
 
 /** Sprachen der App (DIV-112 Phase 5: Auswahl im Profil statt im Seitenmenü). */
 export const APP_LANGUAGES = ['de', 'en', 'es'] as const;
+
+/** Übersetzungsschlüssel und Parameter der Versionszeile (DIV-151); `null` vor dem Laden. */
+export function appVersionLabel(info: InstalledAppInfo | null): { key: string; params?: Record<string, string> } | null {
+  switch (info?.kind) {
+    case 'native': return { key: 'user_profile.app_version', params: { version: info.version, build: info.build } };
+    case 'web': return { key: 'user_profile.app_version_web' };
+    case 'unavailable': return { key: 'user_profile.app_version_unavailable' };
+    default: return null;
+  }
+}
 
 @Component({
   selector: 'app-userprofile',
@@ -31,6 +42,9 @@ export class UserprofilePage implements OnInit {
   readonly languages = APP_LANGUAGES;
   readonly darkMode = this.themeService.darkMode;
   readonly currentLang = this.langService.currentLang;
+  /** Installierte App-Version (DIV-151); `null`, solange sie noch gelesen wird (die Zeile bleibt dann leer). */
+  readonly appInfo = signal<InstalledAppInfo | null>(null);
+  readonly appVersionLabel = computed(() => appVersionLabel(this.appInfo()));
 
   constructor(
     private authService: AuthService,
@@ -43,7 +57,8 @@ export class UserprofilePage implements OnInit {
     private groupService: GroupService,
     private translate: TranslateService,
     private themeService: ThemeService,
-    private langService: LanguageService
+    private langService: LanguageService,
+    @Inject(APP_INFO) private installedAppInfo: Promise<InstalledAppInfo>
   ) { }
 
   onDarkModeChange(event: CustomEvent<{ checked: boolean }>) {
@@ -59,6 +74,7 @@ export class UserprofilePage implements OnInit {
     this.authService.user.pipe().subscribe(user => {
       if (user) this.user = user;
     })
+    this.installedAppInfo.then(info => this.appInfo.set(info));
   }
 
   ionViewDidEnter() {

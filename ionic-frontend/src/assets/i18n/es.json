@@ -519,7 +519,10 @@
         "settings_header": "AJUSTES",
         "dark_mode": "Modo oscuro",
         "language": "Idioma",
-        "logout": "Cerrar sesión"
+        "logout": "Cerrar sesión",
+        "app_version": "Versión de la app {{version}} ({{build}})",
+        "app_version_web": "Versión de la app: navegador (sin app instalada)",
+        "app_version_unavailable": "Versión de la app no disponible"
     },
     "password_change": {
         "title": "Cambiar contraseña",
