@@ -84,6 +84,14 @@
             </ion-segment>
           </ion-item>
 
+          <!-- Installierte App-Version (DIV-151): nativ aus der APK, im Browser nur ein Hinweis; vor dem Laden leer -->
+          <ion-item class="setting-app-version">
+            <ion-icon name="information-circle-outline" slot="start" aria-hidden="true"></ion-icon>
+            <ion-label>
+              <p class="setting-text"><ng-container *ngIf="appVersionLabel() as label">{{ label.key | translate: label.params }}</ng-container></p>
+            </ion-label>
+          </ion-item>
+
           <ion-item button class="logout-item" (click)="onLogout()" detail="false">
             <ion-icon name="power-outline" slot="start" aria-hidden="true"></ion-icon>
             <ion-label>

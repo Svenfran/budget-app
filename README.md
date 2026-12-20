@@ -62,8 +62,11 @@ cd ionic-frontend && npm run lint
 
 The backend is deployed on Railway from `railway.json` with the `prod` profile; database settings come from Railway's `PG*` variables. The production app uses `src/config/config.prod.ts` as its backend URL.
 
+Releases are made manually from a tested commit on `main`; merging is not a release. Versions come from `version.json` in the repo root (`tools/release`). Process and checklist: [`RELEASE.md`](RELEASE.md).
+
 ## Further documentation
 
 - [`CLAUDE.md`](CLAUDE.md) – how the projects fit together (REST, DTO contract, WebSocket topics, i18n) and working rules
 - [`ionic-frontend/CLAUDE.md`](ionic-frontend/CLAUDE.md) – frontend architecture, build configuration, Android flavors
 - [`spring-backend/CLAUDE.md`](spring-backend/CLAUDE.md) – backend architecture, profiles, Liquibase, testing
+- [`RELEASE.md`](RELEASE.md) – versions (`version.json`), versionCode rules, release checklist, rollback

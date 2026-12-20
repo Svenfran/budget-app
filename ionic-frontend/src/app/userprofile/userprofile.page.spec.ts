@@ -10,6 +10,7 @@ import { ThemeService } from '../service/theme.service';
 import { aLoggedInUser } from 'src/testing/test-data';
 import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
 import { ionicReady } from 'src/testing/ionic-ready';
+import { APP_INFO, InstalledAppInfo } from '../service/app-info';
 import { UserprofilePage } from './userprofile.page';
 
 // DIV-112 Phase 5: Dark Mode, Sprache und Abmelden im Profil – auch ohne Gruppe erreichbar (Seitenmenü dann gesperrt)
@@ -20,6 +21,7 @@ describe('UserprofilePage – Einstellungen und Abmelden (DIV-112)', () => {
   let language: { currentLang: WritableSignal<string>; setLanguage: jasmine.Spy };
   let hasNoGroups: WritableSignal<boolean>;
   let navigate: jasmine.Spy;
+  let appInfo: Promise<InstalledAppInfo>;
 
   const el = (): HTMLElement => fixture.nativeElement;
   const ionChange = (selector: string, detail: object) =>
@@ -36,6 +38,7 @@ describe('UserprofilePage – Einstellungen und Abmelden (DIV-112)', () => {
     theme = { darkMode: signal(true), setDarkMode: jasmine.createSpy('setDarkMode') };
     language = { currentLang: signal('de'), setLanguage: jasmine.createSpy('setLanguage') };
     hasNoGroups = signal(false);
+    appInfo = Promise.resolve({ kind: 'web' });
     TestBed.configureTestingModule({
       declarations: [UserprofilePage],
       imports: [IonicModule.forRoot(), TranslateModule],
@@ -46,6 +49,7 @@ describe('UserprofilePage – Einstellungen und Abmelden (DIV-112)', () => {
         { provide: LanguageService, useValue: language },
         { provide: GroupService, useValue: { hasNoGroups } },
         { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+        { provide: APP_INFO, useFactory: () => appInfo },
       ],
     });
     navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
@@ -101,6 +105,84 @@ describe('UserprofilePage – Einstellungen und Abmelden (DIV-112)', () => {
   });
 });
 
+// DIV-151: installierte App-Version in den Einstellungen (nativ, Browser, Fehler), Texte in de/en/es per i18n
+describe('UserprofilePage – App-Version (DIV-151)', () => {
+  let fixture: ComponentFixture<UserprofilePage>;
+  let appInfo: Promise<InstalledAppInfo>;
+
+  const versionText = (): string =>
+    (fixture.nativeElement as HTMLElement).querySelector('ion-item.setting-app-version .setting-text')!.textContent!.trim();
+
+  async function render(info: Promise<InstalledAppInfo>) {
+    appInfo = info;
+    fixture = TestBed.createComponent(UserprofilePage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      declarations: [UserprofilePage],
+      imports: [IonicModule.forRoot(), TranslateModule],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: ThemeService, useValue: { darkMode: signal(true), setDarkMode: () => undefined } },
+        { provide: LanguageService, useValue: { currentLang: signal('de'), setLanguage: () => undefined } },
+        { provide: GroupService, useValue: { hasNoGroups: signal(false) } },
+        { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+        { provide: APP_INFO, useFactory: () => appInfo },
+      ],
+    });
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('de', {
+      user_profile: {
+        app_version: 'App-Version {{version}} ({{build}})',
+        app_version_web: 'App-Version: Browser',
+        app_version_unavailable: 'App-Version nicht verfügbar',
+      },
+    }, true);
+    translate.use('de');
+  });
+
+  it('nativ: zeigt versionName und versionCode der installierten App', async () => {
+    await render(Promise.resolve({ kind: 'native', version: '0.1.0', build: '10' }));
+
+    expect(versionText()).toBe('App-Version 0.1.0 (10)');
+  });
+
+  it('nativ im dev-Flavor: zeigt das -dev-Suffix', async () => {
+    await render(Promise.resolve({ kind: 'native', version: '0.1.0-dev', build: '10' }));
+
+    expect(versionText()).toBe('App-Version 0.1.0-dev (10)');
+  });
+
+  it('Browser: zeigt den Web-Hinweis ohne Versionsnummer', async () => {
+    await render(Promise.resolve({ kind: 'web' }));
+
+    expect(versionText()).toBe('App-Version: Browser');
+  });
+
+  it('nativ nicht lesbar: zeigt „nicht verfügbar“ statt des Web-Hinweises', async () => {
+    await render(Promise.resolve({ kind: 'unavailable' }));
+
+    expect(versionText()).toBe('App-Version nicht verfügbar');
+  });
+
+  it('vor dem Laden bleibt die Zeile leer (kein falscher Hinweis), danach erscheint die Version', async () => {
+    let resolve!: (info: InstalledAppInfo) => void;
+    await render(new Promise<InstalledAppInfo>(r => resolve = r));
+
+    expect(versionText()).toBe('');
+
+    resolve({ kind: 'native', version: '0.1.0', build: '10' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(versionText()).toBe('App-Version 0.1.0 (10)');
+  });
+});
+
 // Layout (DIV-112 Phase 5): Die Sprachzeile mit dem Segment ist nicht höher als die übrigen Einträge (Name, E-Mail …).
 // Echtes Template; die Wurzel bekommt ion-page und eine feste Handygröße (siehe ionic-frontend/CLAUDE.md, Layout-Tests).
 describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
@@ -117,6 +199,7 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
         { provide: LanguageService, useValue: { currentLang: signal('de'), setLanguage: () => undefined } },
         { provide: GroupService, useValue: { hasNoGroups: signal(false) } },
         { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+        { provide: APP_INFO, useValue: Promise.resolve({ kind: 'native', version: '0.1.0', build: '10' }) },
       ],
     });
     fixture = TestBed.createComponent(UserprofilePage);
@@ -171,7 +254,7 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
     });
   });
 
-  it('Dark Mode, Sprache und Abmelden haben dieselbe Schriftfarbe und -größe wie Name und E-Mail', () => {
+  it('Dark Mode, Sprache, App-Version und Abmelden haben dieselbe Schriftfarbe und -größe wie Name und E-Mail', () => {
     const root = fixture.nativeElement as HTMLElement;
     const nameText = getComputedStyle(root.querySelector('ion-item ion-label p') as HTMLElement);
 
@@ -180,6 +263,6 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
       expect(style.color).withContext(element.textContent!.trim()).toBe(nameText.color);
       expect(style.fontSize).withContext(element.textContent!.trim()).toBe(nameText.fontSize);
     });
-    expect(root.querySelectorAll('.setting-text').length).toBe(3);
+    expect(root.querySelectorAll('.setting-text').length).toBe(4);
   });
 });

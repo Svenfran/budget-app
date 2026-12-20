@@ -9,6 +9,27 @@ if (keystorePropertiesFile.exists()) {
     logger.warn("android/keystore.properties nicht gefunden – Release-Builds werden nicht signiert.")
 }
 
+// Zentrale Version (DIV-151): versionName und versionCode kommen aus version.json im Repo-Root, nie als Literal hier.
+// Fehlt die Datei oder ist ein Wert ungültig, bricht der Build schon in der Konfigurationsphase ab.
+def versionJsonFile = rootProject.file('../../version.json')
+if (!versionJsonFile.exists()) {
+    throw new GradleException("DIV-151: version.json nicht gefunden (${versionJsonFile}).")
+}
+def versionJson
+try {
+    versionJson = new groovy.json.JsonSlurper().parse(versionJsonFile)
+} catch (Exception e) {
+    throw new GradleException("DIV-151: version.json ist kein gültiges JSON (${versionJsonFile}): ${e.message}")
+}
+def appVersionName = versionJson instanceof Map ? versionJson.version : null
+def appVersionCode = versionJson instanceof Map ? versionJson.androidVersionCode : null
+if (!(appVersionName instanceof String) || !(appVersionName ==~ /(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/)) {
+    throw new GradleException("DIV-151: ungültige version in version.json: ${appVersionName} (erwartet MAJOR.MINOR.PATCH ohne Suffix)")
+}
+if (!(appVersionCode instanceof Integer) || appVersionCode < 1 || appVersionCode > 2100000000) {
+    throw new GradleException("DIV-151: ungültiger androidVersionCode in version.json: ${appVersionCode} (erwartet ganze Zahl von 1 bis 2100000000)")
+}
+
 android {
     namespace "de.svenfran.divvyapp"
     compileSdk rootProject.ext.compileSdkVersion
@@ -16,8 +37,8 @@ android {
         applicationId "de.svenfran.divvyapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

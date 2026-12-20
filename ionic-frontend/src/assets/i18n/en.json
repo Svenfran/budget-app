@@ -519,7 +519,10 @@
         "settings_header": "SETTINGS",
         "dark_mode": "Dark mode",
         "language": "Language",
-        "logout": "Log out"
+        "logout": "Log out",
+        "app_version": "App version {{version}} ({{build}})",
+        "app_version_web": "App version: browser (no installed app)",
+        "app_version_unavailable": "App version not available"
     },
     "password_change": {
         "title": "Change password",

@@ -519,7 +519,10 @@
         "settings_header": "EINSTELLUNGEN",
         "dark_mode": "Nacht Modus",
         "language": "Sprache",
-        "logout": "Abmelden"
+        "logout": "Abmelden",
+        "app_version": "App-Version {{version}} ({{build}})",
+        "app_version_web": "App-Version: Browser (keine installierte App)",
+        "app_version_unavailable": "App-Version nicht verfügbar"
     },
     "password_change": {
         "title": "Passwort ändern",

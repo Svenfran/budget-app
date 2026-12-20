@@ -1,0 +1,145 @@
+# Releases
+
+How a Divvy release is made: manually, from one tested commit on `main`, with an explicit production approval.
+Merging to `main` is **not** a release. (DIV-151)
+
+## Versions
+
+`version.json` in the repo root is the single source of truth:
+
+```json
+{
+  "version": "0.1.0",
+  "androidVersionCode": 10
+}
+```
+
+- **`version`** – SemVer `MAJOR.MINOR.PATCH` without suffix, shared by app, backend and Android. It appears as
+  `ionic-frontend/package.json`/`package-lock.json` version, `spring-backend/pom.xml` project version (logged on
+  startup as `Starting … v0.1.0`), Android `versionName` (dev flavor: `0.1.0-dev`) and in the app's settings.
+- **`androidVersionCode`** – integer, strictly increasing **per published APK**. A backend-only release keeps it.
+- `node tools/release/version.mjs set <version> [--bump-code]` changes the version (and the code) everywhere;
+  `node tools/release/version.mjs check` reports drift. CI runs the check on every PR and push to `main` (job
+  `Version`, required through `CI result`). Details: [`tools/release/README.md`](tools/release/README.md).
+
+### versionCode rules
+
+- An APK release (`--apk`) needs a code **greater** than every earlier release tag's code (`set … --bump-code`).
+- A backend-only release (`--no-apk`) keeps the code **equal** to the highest earlier release tag's code.
+- Never build or publish an APK from a `--no-apk` release. The next APK gets its own release with `--apk`.
+- The code must also be greater than every APK **ever distributed**, including APKs from before DIV-151. The start
+  value 10 is based on the git history (`versionCode` was always `1`) and the owner's confirmation that it was never
+  changed by hand, so every APK distributed before DIV-151 had code 1. APKs built outside the repo can't be
+  reconstructed; that gap stays.
+- Android refuses to install a lower code over a higher one: fix a broken APK with a new release and a higher
+  code, never with a downgrade.
+
+### What the release check proves – and what it doesn't
+
+`check --pre-release` and `check --release` compare against **all** release tags (`v<MAJOR>.<MINOR>.<PATCH>`, local
+and remote, reachable from `HEAD` or not). A tag starting with `v` and a digit counts as a release tag:
+one with an invalid version or without a matching `version.json` is an error. Other tags such as
+`legacy-ionic-frontend` (or `v` followed by a letter) are ignored.
+
+They do **not** prove that the code is greater than APKs distributed outside these tags (before DIV-151 or built by
+hand), and they can't stop someone from building an APK from a `--no-apk` tag. Both are covered by the checklist
+below (step 1 and step 6). The CI status of the release commit is checked in step 3, not by the tool.
+
+## Branches
+
+- Work happens on feature branches (`feature/DIV-123-…`) and reaches `main` via a PR with a green `CI result`.
+- There is no release branch. A release is a commit on `main` plus an annotated tag `v<version>` on it.
+- **One release at a time:** from step 2 until the tag is pushed, no other release runs.
+
+## Release checklist
+
+Run the commands from the repo root. Keep the release commit's full SHA at hand from step 2 on.
+
+1. **Prepare the version bump** on a feature branch and merge it to `main` via PR:
+   - backend-only: `node tools/release/version.mjs set <version>` (code unchanged);
+   - with APK: `node tools/release/version.mjs set <version> --bump-code`.
+   - Scope: what changes for users, which backend and app changes are included.
+   - **API compatibility:** does the backend still work with the APK that users have installed (highest distributed
+     code, see above)? If not, the APK must be published first or the backend change must stay compatible.
+   - **Liquibase:** are there new changesets? Note their rollback path (can an earlier backend run on the new schema?).
+2. **Check the release commit:**
+   ```sh
+   git checkout main
+   git pull --ff-only
+   node tools/release/version.mjs check --pre-release --apk     # or --no-apk
+   git rev-parse HEAD                                           # note the SHA
+   ```
+   The check fetches `origin/main` and all tags itself (no shallow clones) and fails unless the working tree is clean,
+   `HEAD` is `origin/main`, the tag doesn't exist yet and the versionCode rules hold.
+3. **CI for exactly this SHA is green:** the `push` run of `CI` on `main` for the noted SHA succeeded, e.g.
+   `gh run list --workflow CI --branch main --commit <SHA>` shows `success`. A green PR run is not enough (it may
+   have tested another commit). If `main` moved or the release is retried, repeat steps 2–3 for the new SHA.
+4. **Database backup:** check that a current backup of the production database exists. Mandatory before risky
+   migrations.
+5. **Production approval:** approve scope, version, `--apk`/`--no-apk` and the noted SHA explicitly. Note date and
+   SHA for the tag message. A different SHA needs a new approval.
+6. **Deploy the backend from exactly this SHA** (Railway, auto-deploy disabled, see below):
+   - Right before deploying, check that `main` hasn't moved: `git fetch origin main` and
+     `git rev-parse origin/main` must still print the noted SHA. Merge nothing to `main` until step 6 is done.
+   - Railway backend service → Command Palette (`Ctrl+K`) → **Deploy Latest Commit**. This always deploys the
+     newest commit of `main`; there is no way to pick a SHA.
+   - Railway shows the commit **message**, not the SHA: the new deployment must show the message of
+     `git log -1 --format=%s <SHA>`. If it shows another commit, roll back (see Rollback) and start again at step 2.
+   - The startup line in the deploy log says `Starting … v<version>`.
+   - Smoke test: `/actuator/health` is `UP`; log in with the installed app, open a group, add and delete a purchase.
+7. **APK (only with `--apk`):** build from the same SHA and read its values:
+   ```sh
+   cd ionic-frontend
+   npm run android:prod:apk
+   aapt dump badging android/app/build/outputs/apk/prod/release/app-prod-release.apk   # or: apkanalyzer manifest version-code|version-name <apk>
+   cd ..                                                        # back to the repo root for step 8
+   ```
+   `versionCode` and `versionName` must match `version.json`. Hand the APK over to the website release (DIV-144,
+   see below).
+8. **Tag the release** with the result (template below), then check and push it:
+   ```sh
+   git tag -a v<version> <SHA> -F ../tag-message.txt             # message file outside the repo (clean tree)
+   node tools/release/version.mjs check --release --apk          # or --no-apk; HEAD must be the SHA
+   git push origin v<version>
+   ```
+   If `check --release` or the push reports a conflict (same tag or a higher one in the remote), stop: find out
+   whether a rollback is needed and write the outcome down. **Tags are never moved or rewritten.**
+
+A failed release (smoke test or APK check fails) gets **no tag**. Fix it and release a new patch version.
+
+### Tag message template
+
+```text
+Release v<version>
+
+Date: <YYYY-MM-DD>
+Commit: <SHA>
+Approved: <date> by <who>, scope: <short scope>
+Backend: v<version> deployed, startup log ok
+APK: versionCode <code> built, handed over to website release   | or: no APK (backend-only)
+Migrations: <none | changeset ids, rollback path>
+Smoke test: <ok | details>
+```
+
+## Website hand-off (DIV-144)
+
+The APK is published on the website by the website release process (DIV-144). It uses the values from
+`version.json` (`version`, `androidVersionCode`) and validates signature, package id, versionCode and SHA-256 there;
+this repo has no second APK pipeline. A minimum app version (DIV-152/153) is only raised after the new APK is verified
+to be available for download. A later website publication is documented there, not in the tag message.
+
+## Railway
+
+- The backend service builds `spring-backend/` (Root Directory `/spring-backend`) from the GitHub branch `main`.
+- **Auto-deploy is disabled** (service settings, "Auto deploys when pushed to GitHub" → Disable), so a merge or push
+  to `main` deploys nothing. Watch paths don't matter while it is off. Don't turn it back on: releases are deployed
+  only in step 6.
+
+## Rollback
+
+- **Backend:** in the Railway service's deployment list, choose the last good deployment (the previous release) →
+  **Rollback** (restores its image *and* its variables) or **Redeploy**. "Deploy Latest Commit" can't deploy an
+  older commit. Only roll back if the database schema allows it (Liquibase changesets of the newer release must be
+  compatible with the older code, or be rolled back first). Check the startup line and run the smoke test from step 6.
+- **APK:** never downgrade. Publish a fix with a higher versionCode.
+- Document every rollback (what, why, which commit), e.g. in the next release's tag message.

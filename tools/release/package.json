@@ -1,0 +1,13 @@
+{
+  "name": "divvy-release",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Central version (version.json) and release checks for frontend, backend and Android (DIV-151).",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  }
+}

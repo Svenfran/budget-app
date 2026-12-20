@@ -132,16 +132,41 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Einziger Pflicht-Check der Branch-Protection: übersprungene Jobs sind ok, failure/cancelled nicht.
+  # DIV-151: version.json muss zu FE, Lockfile, BE und build.gradle passen. Läuft immer (ohne Pfadfilter), weil eine
+  # Änderung nur an version.json sonst keinen Job auslöst.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Versionen prüfen (version.json ↔ FE/BE/Android)
+        run: node tools/release/version.mjs check
+      # Läuft auch nach einer Abweichung, damit ein Lauf beide Fehler zeigt; der Job bleibt trotzdem rot.
+      - name: Tests des Release-Werkzeugs (tools/release)
+        if: ${{ !cancelled() }}
+        working-directory: tools/release
+        run: npm test
+
+  # Einziger Pflicht-Check der Branch-Protection: übersprungene FE/BE-Jobs sind ok, failure/cancelled nicht.
+  # Der Versionsjob muss ausdrücklich erfolgreich sein (auch übersprungen zählt nicht).
   ci-result:
     name: CI result
-    needs: [changes, backend, frontend]
+    needs: [changes, backend, frontend, version]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Ergebnis der Jobs prüfen
         run: |
-          echo "changes=${{ needs.changes.result }} backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }}"
+          echo "changes=${{ needs.changes.result }} backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} version=${{ needs.version.result }}"
           if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            exit 1
+          fi
+          if [[ "${{ needs.version.result }}" != "success" ]]; then
             exit 1
           fi
