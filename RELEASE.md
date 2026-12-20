@@ -108,10 +108,18 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
 6. **Deploy the backend from exactly this SHA** (Railway, auto-deploy disabled, see below):
    - Right before deploying, check that `main` hasn't moved: `git fetch origin main` and
      `git rev-parse origin/main` must still print the noted SHA. Merge nothing to `main` until step 6 is done.
+   - Check for staged service changes (Railway shows a **Deploy** button for them, see [Railway](#railway)). Only
+     changes that belong to this approved release may go live with it. If there are unknown or unclear staged
+     changes, stop: write them down and decide how to handle them before deploying anything. It isn't verified yet
+     whether deploying staged changes builds the newest commit of `main` or the active deployment's commit; until
+     that has been observed and noted here, stop before applying staged changes and clarify it first.
    - Railway backend service → Command Palette (`Ctrl+K`) → **Deploy Latest Commit**. This always deploys the
-     newest commit of `main`; there is no way to pick a SHA.
+     newest commit of `main`; there is no way to pick a SHA. Use exactly one deploy action, so exactly one new
+     deployment appears.
    - Railway shows the commit **message**, not the SHA: the new deployment must show the message of
-     `git log -1 --format=%s <SHA>`. If it shows another commit, roll back (see Rollback) and start again at step 2.
+     `git log -1 --format=%s <SHA>`. If it shows another commit, more than one new deployment appears or the
+     deployment shows unexpected settings, stop and don't deploy again: check [Rollback](#rollback) (database
+     compatibility first), decide how to continue, and start again at step 2.
    - The startup line in the deploy log says `Starting … v<version>`.
    - Smoke test: `/actuator/health` is `UP`; log in with the installed app, open a group, add and delete a purchase.
 7. **APK (only with `--apk`):** build from the same SHA and read its values:
@@ -158,6 +166,15 @@ to be available for download. A later website publication is documented there, n
 ## Railway
 
 - The backend service builds `spring-backend/` (Root Directory `/spring-backend`) from the GitHub branch `main`.
+- **The configuration lives only in the Railway service settings.** There is no `railway.json` or `railway.toml`
+  (Railway stops reading these Config as Code files on 2027-01-01) and no Infrastructure as Code (DIV-159). The
+  settings:
+  - Builder: Dockerfile, automatically detected (`/spring-backend/Dockerfile`).
+  - Custom start command: **empty**, so the image's `ENTRYPOINT` starts the app with `--spring.profiles.active=prod`.
+    Keep it empty.
+  - No config file path, no healthcheck path.
+- Changing a service setting stages it: Railway shows a **Deploy** button, and deploying applies the staged changes.
+  Change settings only as part of a release and handle them in step 6.
 - **Auto-deploy is disabled** (service settings, "Auto deploys when pushed to GitHub" → Disable), so a merge or push
   to `main` deploys nothing. Watch paths don't matter while it is off. Don't turn it back on: releases are deployed
   only in step 6.

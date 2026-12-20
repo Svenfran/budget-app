@@ -13,10 +13,9 @@ Project-specific details live in the sub-project files — read the relevant one
 |---|---|
 | `ionic-frontend/` | Mobile client (Android via Capacitor). Talks to the backend over REST + STOMP/SockJS. |
 | `spring-backend/` | REST API, WebSocket broker, scheduled jobs, Postgres via Liquibase. |
-| `railway.json` | Railway deployment of the backend (builds `spring-backend/Dockerfile`, `prod` profile). |
 | `version.json` | Single source of the product version (SemVer) and the Android `versionCode` (DIV-151). |
 | `tools/release/` | Node tool (no dependencies) that checks and syncs the version (`check`, `set`) and runs the release checks. |
-| `RELEASE.md` | Release process: versionCode rules, checklist, tag message, rollback. |
+| `RELEASE.md` | Release process: versionCode rules, checklist, tag message, rollback, Railway service settings (the backend's only deploy configuration; no `railway.json`). |
 | `docs/` | **Local only** (`/docs/*` is gitignored), German: implementation plans (`plans/`), reviews (`reviews/`), test architecture concept (`architecture/`), design notes for recurring carts (`sketches/`). Not available on a fresh checkout — don't make versioned files depend on it. |
 
 ## How frontend and backend fit together
