@@ -14,10 +14,6 @@ COPY src ./src
 # Baue Projekt
 RUN mvn clean package -DskipTests
 
-# DEBUG: prüfe, was im target-Verzeichnis liegt
-RUN echo "===== Inhalt von /app nach Maven Build =====" && ls -l /app \
- && echo "===== Inhalt von /app/target =====" && ls -l /app/target || echo "Kein target gefunden"
-
 # ---- Runtime Stage ----
 FROM eclipse-temurin:17-jdk-alpine
 WORKDIR /app

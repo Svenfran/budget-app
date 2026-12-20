@@ -110,9 +110,9 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
      `git rev-parse origin/main` must still print the noted SHA. Merge nothing to `main` until step 6 is done.
    - Check for staged service changes (Railway shows a **Deploy** button for them, see [Railway](#railway)). Only
      changes that belong to this approved release may go live with it. If there are unknown or unclear staged
-     changes, stop: write them down and decide how to handle them before deploying anything. It isn't verified yet
-     whether deploying staged changes builds the newest commit of `main` or the active deployment's commit; until
-     that has been observed and noted here, stop before applying staged changes and clarify it first.
+     changes, stop: write them down and decide how to handle them before deploying anything. Apply the approved
+     ones **without** deploying: hold **Alt** so the button reads **Apply**, click it, and check that no new
+     deployment appeared. Then deploy with the next bullet.
    - Railway backend service → Command Palette (`Ctrl+K`) → **Deploy Latest Commit**. This always deploys the
      newest commit of `main`; there is no way to pick a SHA. Use exactly one deploy action, so exactly one new
      deployment appears.
@@ -173,8 +173,10 @@ to be available for download. A later website publication is documented there, n
   - Custom start command: **empty**, so the image's `ENTRYPOINT` starts the app with `--spring.profiles.active=prod`.
     Keep it empty.
   - No config file path, no healthcheck path.
-- Changing a service setting stages it: Railway shows a **Deploy** button, and deploying applies the staged changes.
-  Change settings only as part of a release and handle them in step 6.
+  - Watch paths: `/spring-backend/**`.
+- Changing a service setting stages it. Railway then shows a **Deploy** button, which applies the staged changes
+  *and* redeploys; holding **Alt** turns it into **Apply**, which applies them without a new deployment. Change
+  settings only as part of a release and handle them in step 6.
 - **Auto-deploy is disabled** (service settings, "Auto deploys when pushed to GitHub" → Disable), so a merge or push
   to `main` deploys nothing. Watch paths don't matter while it is off. Don't turn it back on: releases are deployed
   only in step 6.
