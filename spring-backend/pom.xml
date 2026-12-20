@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>com.github.svenfran.budget-app</groupId>
 	<artifactId>budget-app-backend</artifactId>
-	<version>0.1.0</version>
+	<version>0.1.1</version>
 	<name>Budget App</name>
 	<description>Budget App</description>
 	<properties>
