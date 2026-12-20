@@ -77,10 +77,14 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
    migrations.
 5. **Production approval:** approve scope, version, `--apk`/`--no-apk` and the noted SHA explicitly. Note date and
    SHA for the tag message. A different SHA needs a new approval.
-6. **Deploy the backend from exactly this SHA:**
-   - *Deployment path: defined in DIV-151 phase 6 (Railway auto-deploy off, manual deploy of the noted SHA).*
-   - Check in the Railway log that the deployed commit is the noted SHA and the startup line says
-     `Starting … v<version>`.
+6. **Deploy the backend from exactly this SHA** (Railway, auto-deploy disabled, see below):
+   - Right before deploying, check that `main` hasn't moved: `git fetch origin main` and
+     `git rev-parse origin/main` must still print the noted SHA. Merge nothing to `main` until step 6 is done.
+   - Railway backend service → Command Palette (`Ctrl+K`) → **Deploy Latest Commit**. This always deploys the
+     newest commit of `main`; there is no way to pick a SHA.
+   - Railway shows the commit **message**, not the SHA: the new deployment must show the message of
+     `git log -1 --format=%s <SHA>`. If it shows another commit, roll back (see Rollback) and start again at step 2.
+   - The startup line in the deploy log says `Starting … v<version>`.
    - Smoke test: `/actuator/health` is `UP`; log in with the installed app, open a group, add and delete a purchase.
 7. **APK (only with `--apk`):** build from the same SHA and read its values:
    ```sh
@@ -122,10 +126,18 @@ The APK is published on the website by the website release process (DIV-144). It
 this repo has no second APK pipeline. A minimum app version (DIV-152/153) is only raised after the new APK is verified
 to be available for download. A later website publication is documented there, not in the tag message.
 
+## Railway
+
+- The backend service builds `spring-backend/` (Root Directory `/spring-backend`) from the GitHub branch `main`.
+- **Auto-deploy is disabled** (service settings, "Auto deploys when pushed to GitHub" → Disable), so a merge or push
+  to `main` deploys nothing. Watch paths don't matter while it is off. Don't turn it back on: releases are deployed
+  only in step 6.
+
 ## Rollback
 
-- **Backend:** deploy an earlier compatible commit (the previous release tag) the same way as in step 6 – only if the
-  database schema allows it (Liquibase changesets of the newer release must be compatible with the older code, or be
-  rolled back first).
+- **Backend:** in the Railway service's deployment list, choose the last good deployment (the previous release) →
+  **Rollback** (restores its image *and* its variables) or **Redeploy**. "Deploy Latest Commit" can't deploy an
+  older commit. Only roll back if the database schema allows it (Liquibase changesets of the newer release must be
+  compatible with the older code, or be rolled back first). Check the startup line and run the smoke test from step 6.
 - **APK:** never downgrade. Publish a fix with a higher versionCode.
 - Document every rollback (what, why, which commit), e.g. in the next release's tag message.
