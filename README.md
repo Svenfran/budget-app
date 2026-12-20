@@ -7,7 +7,6 @@ Mobile app for shared expenses within groups: members record purchases ("carts")
 | [`ionic-frontend/`](ionic-frontend) | Ionic 8 / Angular 19 / Capacitor 7 app (Android) |
 | [`spring-backend/`](spring-backend) | Spring Boot 2.7 / Java 17 REST API + STOMP/SockJS WebSocket, Postgres via Liquibase |
 | [`docs/`](docs) | Architecture notes, implementation plans, design sketches |
-| `railway.json` | Backend deployment on Railway (`spring-backend/Dockerfile`, `prod` profile) |
 
 ## Prerequisites
 
@@ -60,7 +59,7 @@ cd ionic-frontend && npm run lint
 
 ## Deployments
 
-The backend is deployed on Railway from `railway.json` with the `prod` profile; database settings come from Railway's `PG*` variables. The production app uses `src/config/config.prod.ts` as its backend URL.
+The backend is deployed on Railway from `spring-backend/Dockerfile` (Root Directory `/spring-backend`); build and deploy settings live only in the Railway service settings, there is no config file (see [`RELEASE.md` → Railway](RELEASE.md#railway)). The Dockerfile entrypoint sets the `prod` profile; database settings come from Railway's `PG*` variables. The production app uses `src/config/config.prod.ts` as its backend URL.
 
 Releases are made manually from a tested commit on `main`; merging is not a release. Versions come from `version.json` in the repo root (`tools/release`). Process and checklist: [`RELEASE.md`](RELEASE.md).
 
