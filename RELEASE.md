@@ -125,6 +125,9 @@ Run the commands from the repo root. Keep the release commit's full SHA at hand 
    - Smoke test: log in with the installed app, open a group, add and delete a purchase. `/actuator/health` needs a
      login: opened in a browser it answers **401** (expected); the app calls it with its token, so a passing smoke
      test covers it.
+   - Open `GET /api/app/config` in a browser (public, no login): `backendVersion` must be the release version. A
+     `null` means the image was built without Maven's build info – stop and check the build. `android` is unchanged
+     by the release (see [App configuration](#app-configuration-div-152)).
 7. **APK (only with `--apk`):** build from the same SHA and read its values:
    ```sh
    cd ionic-frontend
@@ -166,6 +169,47 @@ The APK is published on the website by the website release process (DIV-144). It
 `version.json` (`version`, `androidVersionCode`) and validates signature, package id, versionCode and SHA-256 there;
 this repo has no second APK pipeline. A minimum app version (DIV-152/153) is only raised after the new APK is verified
 to be available for download. A later website publication is documented there, not in the tag message.
+
+## App configuration (DIV-152)
+
+`GET /api/app/config` is public and tells the app which APK is current and which is the oldest still supported:
+
+```json
+{"backendVersion": "0.2.0", "android": {"latestVersion": "0.2.0", "latestVersionCode": 11,
+ "minSupportedVersionCode": 10, "downloadUrl": "https://<website>/download"}}
+```
+
+- `backendVersion` comes from the build (Maven `build-info`), so it changes with every backend release by itself.
+- `android` comes only from these Railway variables of the backend service; without them it is `null`:
+
+  | Variable | Meaning |
+  |---|---|
+  | `APP_ANDROID_UPDATE_ENABLED` | `true` turns the Android block on; missing, empty or `false` = off |
+  | `APP_ANDROID_LATEST_VERSION` | `version` of the newest **published** APK (as in `version.json` of its release) |
+  | `APP_ANDROID_LATEST_VERSION_CODE` | its `androidVersionCode` |
+  | `APP_ANDROID_MIN_SUPPORTED_VERSION_CODE` | oldest versionCode that still works with the backend, ≤ latest |
+  | `APP_ANDROID_DOWNLOAD_URL` | the website's download page (`https://<website>/download`), never the APK file |
+
+- **Validation:** when on, every value must be valid (non-empty version, positive codes, min ≤ latest, `https` URL
+  whose host is listed in `app.android-update.allowed-download-hosts` in `application-prod.properties`), otherwise
+  the backend **does not start**. An invalid `APP_ANDROID_UPDATE_ENABLED` (e.g. `ture`) also stops the start.
+- **Allowed download hosts:** the list is empty until the website domain is fixed, so the block can't be turned on
+  before that. Adding the domain is a normal code change (PR, review, release); it is not a Railway variable.
+- **When to change the values:**
+  - Turn the block on or raise `LATEST_*` only **after** the new APK is verified to be downloadable from the website
+    (DIV-144). `LATEST_*` always describes the published APK, never a build that isn't online yet.
+  - Raise `MIN_SUPPORTED_VERSION_CODE` only when older apps really can't work with the backend any more, and only
+    after the APK that replaces them is published. It never follows the backend version: a backend-only release
+    changes none of these values.
+  - Enforcing the minimum version on requests is DIV-154; until then the value only drives the app's update hint.
+- **How to change them:** a variable change is a service setting change (see [Railway](#railway)): it is staged and
+  goes live with a deployment. Change the variables, deploy, and check that the new deployment shows the same commit
+  message as the running one (if `main` moved, don't deploy a newer commit this way – stop and decide). Then check
+  the startup log and open `/api/app/config`: `android` must show exactly the new values, `downloadUrl` must open the
+  website's download page, and the version and versionCode shown there must match `latestVersion`/`latestVersionCode`;
+  download the APK once. Note the change (date, values) in the next release's tag message.
+- **If the backend doesn't start** after a change, the log names the invalid property. Fix the variable or use
+  [Rollback](#rollback), which restores the previous variables.
 
 ## Railway
 

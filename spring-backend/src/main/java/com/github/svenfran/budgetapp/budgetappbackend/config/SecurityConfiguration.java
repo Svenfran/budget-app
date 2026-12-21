@@ -52,6 +52,9 @@ public class SecurityConfiguration {
                 // /api/auth/** enthält den Passwort-Reset (DIV-121); der alte Reset-Pfad bleibt öffentlich und antwortet 410
                 .antMatchers("/api/auth/**", "/api/userprofile/password-reset", "/ws/**", "/wss/**")
                 .permitAll()
+                // öffentliche App-Konfiguration (DIV-152): nur lesend, andere Methoden bleiben geschützt
+                .antMatchers(HttpMethod.GET, "/api/app/config")
+                .permitAll()
                 .antMatchers(HttpMethod.OPTIONS, "/**")
                 .permitAll()
                 .anyRequest()
