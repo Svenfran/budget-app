@@ -8,6 +8,13 @@ import org.springframework.stereotype.Service;
 @Service
 public class CartDtoMapper {
 
+    /**
+     * Baut den zu speichernden Einkauf für {@code CartService.addCart}/{@code updateCart}. {@code group} ist beim Anlegen
+     * die geprüfte Gruppe aus dem DTO, beim Ändern immer die Gruppe des gespeicherten Einkaufs (DIV-48);
+     * {@code category} ist gegen diese Gruppe geprüft (DIV-49). {@code isDeleted = false} ist richtig, weil auf beiden Wegen
+     * nur ein aktuelles Mitglied für sich selbst speichert (Mitglieds- und Eigentümerprüfung im {@code CartService});
+     * Einkäufe ehemaliger Mitglieder markiert {@code GroupService.setIsDeletedForCart}.
+     */
     public Cart cartDtoToEntity(CartDto dto, Category category, User user, Group group) {
         var cart = new Cart();
         cart.setId(dto.getId());

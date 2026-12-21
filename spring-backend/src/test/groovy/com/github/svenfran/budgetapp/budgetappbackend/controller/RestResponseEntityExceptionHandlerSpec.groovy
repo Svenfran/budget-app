@@ -42,7 +42,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         } as Set
 
         then:
-        gemappt.size() == 46
+        gemappt.size() == 45
         RestResponseEntityExceptionHandler.ERROR_CODES.keySet() == gemappt
     }
 
@@ -64,8 +64,7 @@ class RestResponseEntityExceptionHandlerSpec extends Specification {
         CategoryBelongsNotToGroupException               || CATEGORY_NOT_IN_GROUP
         CategoryIsUsedByCartException                    || CATEGORY_IN_USE
         SettlementNotFoundException                      || SETTLEMENT_NOT_FOUND
-        AddCartCategoryNotFoundException                 || CART_CATEGORY_NOT_FOUND
-        UpdateCartCategoryNotFoundException              || CART_CATEGORY_NOT_FOUND
+        CartGroupChangeNotAllowedException               || CART_GROUP_CHANGE_NOT_ALLOWED
         UserAlreadyExistException                        || EMAIL_ALREADY_EXISTS
         InvalidEmailException                            || INVALID_EMAIL
         MissingDeviceIdException                         || DEVICE_ID_REQUIRED

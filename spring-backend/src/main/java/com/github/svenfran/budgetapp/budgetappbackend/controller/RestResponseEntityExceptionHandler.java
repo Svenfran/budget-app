@@ -57,8 +57,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(CategoryIsUsedByCartException.class, ApiErrorCode.CATEGORY_IN_USE),
             entry(SettlementNotFoundException.class, ApiErrorCode.SETTLEMENT_NOT_FOUND),
             entry(InvalidGroupInvitationException.class, ApiErrorCode.INVITATION_INVALID),
-            entry(AddCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
-            entry(UpdateCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
             entry(UserAlreadyExistException.class, ApiErrorCode.EMAIL_ALREADY_EXISTS),
             entry(InvalidEmailException.class, ApiErrorCode.INVALID_EMAIL),
             entry(MissingDeviceIdException.class, ApiErrorCode.DEVICE_ID_REQUIRED),
@@ -73,6 +71,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(SettlementCategoryNotAllowedException.class, ApiErrorCode.SETTLEMENT_CATEGORY_NOT_ALLOWED),
             entry(UnsupportedCurrencyException.class, ApiErrorCode.UNSUPPORTED_CURRENCY),
             entry(InvalidAmountException.class, ApiErrorCode.INVALID_AMOUNT),
+            entry(CartGroupChangeNotAllowedException.class, ApiErrorCode.CART_GROUP_CHANGE_NOT_ALLOWED),
             entry(InvalidGroupStartDateException.class, ApiErrorCode.GROUP_START_DATE_INVALID),
             entry(InvalidInvitationCostShareStartException.class, ApiErrorCode.INVITATION_COST_SHARE_START_INVALID),
             entry(InvalidPasswordException.class, ApiErrorCode.INVALID_PASSWORD),
@@ -112,8 +111,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     }
 
     @ExceptionHandler(value = {
-            AddCartCategoryNotFoundException.class,
-            UpdateCartCategoryNotFoundException.class,
             UserAlreadyExistException.class,
             InvalidEmailException.class,
             MissingDeviceIdException.class,
@@ -127,6 +124,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             SettlementCategoryNotAllowedException.class,
             UnsupportedCurrencyException.class,
             InvalidAmountException.class,
+            CartGroupChangeNotAllowedException.class,
             InvalidGroupStartDateException.class,
             InvalidInvitationCostShareStartException.class,
             InvalidPasswordException.class,

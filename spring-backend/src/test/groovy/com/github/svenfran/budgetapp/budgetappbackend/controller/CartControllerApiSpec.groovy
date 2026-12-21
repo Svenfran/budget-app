@@ -409,6 +409,86 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
         originalNachher.groupId == gruppeAId
     }
 
+    def "PUT /api/carts/update mit groupId einer anderen eigenen Gruppe: 400 CART_GROUP_CHANGE_NOT_ALLOWED, Einkauf bleibt (DIV-48)"() {
+        given: 'Ben ist Mitglied in Gruppe A und B; sein Einkauf liegt in A'
+        def ben = fixtures.user()
+        def gruppeA = fixtures.group(members: [ben])
+        def gruppeB = fixtures.group(members: [ben])
+        def cart = fixtures.cart(gruppeA, user: ben, title: 'Pizza', amount: 20d)
+        def (cartId, gruppeAId, gruppeBId) = [cart.id, gruppeA.group.id, gruppeB.group.id]
+        def body = [id: cartId, title: 'Pizza groß', amount: 25, datePurchased: '2025-06-15', groupId: gruppeBId,
+                    categoryDto: [id: gruppeA.category.id]]
+        LOG.info('Szenario: Gruppe A {}, Gruppe B {}, Ben {} (Mitglied in beiden); Einkauf {} von Ben in A; Body mit ' +
+                'groupId B und title Pizza groß', gruppeAId, gruppeBId, ben.id, cartId)
+
+        when:
+        def response = send(put('/api/carts/update').header('X-Error-Format', 'json'), user: ben, body: body)
+        def antwort = json(response)
+        flushAndClear()
+        def nachher = json(send(get('/api/carts/{id}', cartId), user: ben))
+        LOG.info('Antwort: {} {}; danach groupId {}, title {}', response.status, antwort.code, nachher.groupId, nachher.title)
+
+        then:
+        response.status == 400
+        antwort.code == 'CART_GROUP_CHANGE_NOT_ALLOWED'
+        nachher.groupId == gruppeAId
+        nachher.title == 'Pizza'
+    }
+
+    def "Kategorie einer anderen Gruppe bei #endpoint (#format): 404, nichts gespeichert (DIV-49)"() {
+        given: 'Der Owner von A ist auch Owner von B; die Kategorie stammt aus B'
+        def gruppeA = fixtures.group()
+        def gruppeB = fixtures.group(owner: gruppeA.owner)
+        def cart = fixtures.cart(gruppeA, title: 'Pizza', amount: 20d)
+        def (gruppeAId, kategorieBId, cartId) = [gruppeA.group.id, gruppeB.category.id, cart.id]
+        def body = [title: 'Pizza groß', amount: 25, datePurchased: '2025-06-15', groupId: gruppeAId,
+                    categoryDto: [id: kategorieBId]] + (endpoint == 'PUT /api/carts/update' ? [id: cartId] : [:])
+        def request = endpoint == 'PUT /api/carts/update' ? put('/api/carts/update') : post('/api/carts/add')
+        if (format == 'JSON') request = request.header('X-Error-Format', 'json')
+        LOG.info('Szenario: Gruppe A {}, Gruppe B {}, Owner beider {}; Einkauf {} in A; {} mit Kategorie {} aus B',
+                gruppeAId, gruppeB.group.id, gruppeA.owner.id, cartId, endpoint, kategorieBId)
+
+        when:
+        def response = send(request, user: gruppeA.owner, body: body)
+        def text = response.contentAsString
+        flushAndClear()
+        def carts = json(send(get('/api/carts/carts-by-groupid/{groupId}', gruppeAId), user: gruppeA.owner))
+        LOG.info('Antwort: {} {}; danach Einkäufe {} mit Titeln {}', response.status, text, carts*.id, carts*.title)
+
+        then:
+        response.status == 404
+        format == 'JSON' ? json(response).code == 'CATEGORY_NOT_IN_GROUP'
+                         : text == "Category with Id ${kategorieBId} does not belong to group with Id ${gruppeAId}".toString()
+        carts*.id == [cartId]
+        carts*.title == ['Pizza']
+
+        where:
+        endpoint                | format
+        'POST /api/carts/add'   | 'Text'
+        'POST /api/carts/add'   | 'JSON'
+        'PUT /api/carts/update' | 'Text'
+        'PUT /api/carts/update' | 'JSON'
+    }
+
+    def "POST /api/carts/add durch ein Nicht-Mitglied mit unbekannter Kategorie-Id: 403 vor dem Kategoriefehler (DIV-49)"() {
+        given:
+        def wg = fixtures.group()
+        def fremder = fixtures.user()
+        def body = [title: 'Pizza', amount: 20, datePurchased: '2025-06-15', groupId: wg.group.id,
+                    categoryDto: [id: 999_999_999L]]
+        LOG.info('Szenario: Gruppe {}, Owner {}; User {} ist kein Mitglied; unbekannte Kategorie-Id 999999999',
+                wg.group.id, wg.owner.id, fremder.id)
+
+        when:
+        def response = send(post('/api/carts/add').header('X-Error-Format', 'json'), user: fremder, body: body)
+        def antwort = json(response)
+        LOG.info('Antwort: {} {}', response.status, antwort.code)
+
+        then: 'bisher 404 CATEGORY_NOT_FOUND, weil die Kategorie vor der Mitgliedsprüfung geladen wurde'
+        response.status == 403
+        antwort.code == 'NOT_GROUP_OWNER_OR_MEMBER'
+    }
+
     // ----- DIV-14: Löschen und Ausgleichszahlung auf HTTP-Ebene -----
 
     def "Löschen eines fremden Einkaufs: 403"() {

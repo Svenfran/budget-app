@@ -295,6 +295,34 @@ class VerificationServiceSpec extends Specification {
         thrown(NotOwnerOfCartException)
     }
 
+    def "Update mit der groupId des Einkaufs ist erlaubt (DIV-48)"() {
+        given:
+        def cart = new Cart(id: 5, group: new Group(id: 1))
+
+        when:
+        service.verifyCartGroupUnchanged(cart, 1L)
+
+        then:
+        noExceptionThrown()
+    }
+
+    def "Update mit #fall groupId wird abgelehnt (DIV-48)"() {
+        given:
+        def cart = new Cart(id: 5, group: new Group(id: 1))
+
+        when:
+        service.verifyCartGroupUnchanged(cart, groupId)
+
+        then:
+        def e = thrown(CartGroupChangeNotAllowedException)
+        e.message == "Cart with Id 5 belongs to group with Id 1 and cannot be moved to group with Id ${groupId}"
+
+        where:
+        fall           | groupId
+        'abweichender' | 2L
+        'fehlender'    | null
+    }
+
     def "Kategorie einer anderen Gruppe wird abgelehnt"() {
         given:
         def group = new Group(id: 1)
