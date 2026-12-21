@@ -220,6 +220,29 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         0 * notificationService._
     }
 
+    def "Außenstehender entfernt sich selbst aus einer fremden Gruppe: 403 NOT_GROUP_OWNER_OR_MEMBER statt 500 (DIV-54), ohne Header Text"() {
+        given:
+        def ben = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def body = [id: wg.group.id, member: [id: fremd.id]]
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied Ben {}; Fremder {} entfernt sich selbst', wg.group.id,
+                wg.owner.id, ben.id, fremd.id)
+
+        when:
+        def mitCode = send(post('/api/groups/remove-member-from-group').header('X-Error-Format', 'json'), user: fremd, body: body)
+        def code = json(mitCode).code
+        def legacy = send(post('/api/groups/remove-member-from-group'), user: fremd, body: body)
+        LOG.info('Antwort: {} {}; ohne Header {} "{}"', mitCode.status, code, legacy.status, legacy.contentAsString)
+
+        then:
+        mitCode.status == 403
+        code == 'NOT_GROUP_OWNER_OR_MEMBER'
+        legacy.status == 403
+        legacy.contentAsString == "User with ID ${fremd.id} is either a member nor the owner of the group".toString()
+        0 * notificationService._
+    }
+
     def "Übersicht liefert dem Mitglied ownerId und ownerName des Owners (Admin-Erkennung im Frontend, DIV-80)"() {
         given: "Anna ist Owner, Ben Mitglied und angemeldet"
         def ben = fixtures.user()
