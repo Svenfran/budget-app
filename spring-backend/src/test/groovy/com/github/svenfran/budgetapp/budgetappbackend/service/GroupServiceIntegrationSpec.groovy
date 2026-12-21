@@ -168,7 +168,8 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
 
     // ----- removeMemberFromGroup (DIV-13): Rechte, Historie, isDeleted, Templates, Neuberechnung -----
     // Entfernt wird immer ein aktuelles Mitglied, nie der Owner. Abgelehnt: Außenstehender bzw. ehemaliges Mitglied
-    // „verlässt“ die Gruppe (DIV-54), Owner entfernt sich selbst (DIV-53), Owner entfernt ein Nicht-Mitglied (DIV-55).
+    // „verlässt“ die Gruppe (DIV-54), Owner entfernt sich selbst (DIV-53), Owner entfernt ein Nicht-Mitglied (DIV-55)
+    // oder ein Mitglied ohne offene Historienzeile (DIV-53 Phase 4).
 
     def "#wer entfernt Ben: Bens Historie endet heute, er ist nicht mehr Mitglied"() {
         given: "Owner, Ben und Cleo seit 2024-06-15"
@@ -418,6 +419,40 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
 
         where:
         kandidat << ['einen Außenstehenden', 'ein ehemaliges Mitglied']
+    }
+
+    // Regression DIV-53 Phase 4: Steht ein Nutzer in members, hat aber keine offene Historienzeile (inkonsistenter
+    // Bestand; ebenso der Restfall gleichzeitiger Entfernungen), lief die Entfernung vorher in eine NullPointerException
+    // in finishGroupMembership (500)
+    def "Mitglied ohne offene Historienzeile kann nicht entfernt werden (NotMemberOfGroupException), nichts ändert sich"() {
+        given: "Ben ist in members, seine Historienzeile ist aber beendet"
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        def benId = ben.id
+        def benCart = fixtures.cart(wg, user: ben)
+        def benZeile = membershipRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(benId, groupId)
+        benZeile.membershipEnd = DateUtils.toDate(LocalDate.of(2025, 1, 31))
+        membershipRepository.save(benZeile)
+        flushAndClear()
+        loginAs(wg.owner)
+        def historieVorher = historie(groupId, benId)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {} in members (Einkauf {}), Historie Ben {} ohne offene Zeile', groupId,
+                ownerId, benId, benCart.id, historieVorher)
+
+        when:
+        LOG.info('groupService.removeMemberFromGroup(Gruppe {}, Ben {}), erwartet NotMemberOfGroupException', groupId, benId)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: benId)))
+
+        then:
+        thrown(NotMemberOfGroupException)
+        0 * notificationService._
+        flushAndClear()
+        memberIds(groupId) == [benId]
+        historie(groupId, benId) == historieVorher
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+        !cartRepository.findById(benCart.id).get().deleted
     }
 
     // ----- changeGroupOwner (DIV-13): Rechte, Rollentausch in Gruppe und Historie -----

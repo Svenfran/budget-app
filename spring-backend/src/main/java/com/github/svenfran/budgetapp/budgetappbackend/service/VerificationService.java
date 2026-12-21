@@ -181,6 +181,20 @@ public class VerificationService {
         verifyIsCurrentGroupMember(removedMember, group);
     }
 
+    /**
+     * Zu entfernender Nutzer muss eine offene Historienzeile haben, die beendet werden kann (DIV-53, Phase 4; 403
+     * {@code NOT_GROUP_MEMBER}). Deckt Restfälle nach {@link #verifyIsRemovableMember} ab: inkonsistenter Bestand (in
+     * {@code members}, aber ohne offene Zeile) und eine gleichzeitige Entfernung, deren Commit vor dem Lesen von
+     * {@code openRows} lag. Ohne diese Prüfung lief die Entfernung in eine NullPointerException.
+     *
+     * @param openRows die offenen Historienzeilen der Gruppe ({@code findByGroupIdAndMembershipEndIsNull})
+     */
+    public void verifyHasOpenMembership(User removedMember, List<GroupMembershipHistory> openRows) throws NotMemberOfGroupException {
+        if (openRows.stream().noneMatch(row -> removedMember.getId().equals(row.getUserId()))) {
+            throw new NotMemberOfGroupException("User with Id " + removedMember.getId() + " has no open membership in the Group");
+        }
+    }
+
     public void verifyIsOwnerOrMemberToRemove(User user, User removedMember, Group group) throws NotOwnerOfGroupException {
         if (!(user.equals(group.getOwner()) || user.equals(removedMember))) {
             throw new NotOwnerOfGroupException("User with Id " + user.getId() + " not allowed to remove other members from the group");
