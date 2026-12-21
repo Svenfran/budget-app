@@ -54,5 +54,17 @@ export enum INIT_NUMBERS {
     /** Abhaken eines Einkaufseintrags gilt nach dieser Zeit ohne Antwort als vorübergehend gescheitert (DIV-84). */
     SHOPPING_COMPLETION_TIMEOUT_MS = 10000,
     /** Takt, in dem vorübergehend gescheiterte Haken nachgesendet werden, solange welche ausstehen (DIV-84). */
-    SHOPPING_COMPLETION_RETRY_MS = 30000
+    SHOPPING_COMPLETION_RETRY_MS = 30000,
+    /** Update-Prüfung beim Resume höchstens so oft (DIV-153, 1 h); nach einer gescheiterten Prüfung sofort. */
+    APP_UPDATE_CHECK_INTERVAL_MS = 3600000,
+    /** Abruf der App-Konfiguration gilt nach dieser Zeit ohne Antwort als gescheitert (DIV-153). */
+    APP_CONFIG_TIMEOUT_MS = 10000
+}
+
+/** Preferences-Keys der Update-Hinweise (DIV-153). */
+export enum APP_UPDATE_STORAGE {
+    /** Letzte gültige `android`-Konfiguration vom Server (oder `null`); hält eine bekannte Sperre über Neustarts. */
+    CONFIG = 'APP_UPDATE_CONFIG',
+    /** `latestVersionCode`, für den der Nutzer „Später" gewählt hat. */
+    DEFERRED_CODE = 'APP_UPDATE_DEFERRED_CODE'
 }
