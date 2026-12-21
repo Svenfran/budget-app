@@ -4,7 +4,8 @@ import { IonicModule } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { aGroup, aLoggedInUser } from 'src/testing/test-data';
-import { authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
+import { authServiceStub, provideServiceTesting, storageServiceFake, appUpdateServiceFake } from 'src/testing/test-providers';
+import { AppUpdateService } from 'src/app/service/app-update.service';
 import { AppComponent } from './app.component';
 import { AuthService } from './auth/auth.service';
 import { INIT_VALUES } from './constants/default-values';
@@ -54,6 +55,7 @@ describe('AppComponent – Seitenmenü Gruppen (DIV-129)', () => {
       declarations: [AppComponent],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: AuthService, useValue: authServiceStub(aLoggedInUser()) },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: HealthCheckService, useValue: { backendStatus: signal(INIT_VALUES.HEALTH_UP) } },

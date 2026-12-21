@@ -1,4 +1,4 @@
-import { Component, effect, NgZone, OnDestroy, signal } from '@angular/core';
+import { Component, effect, NgZone, OnDestroy, signal, untracked } from '@angular/core';
 import {Subscription } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { Router } from '@angular/router';
@@ -30,6 +30,7 @@ import { openGroupJoinSheet } from './components/group-join-sheet/group-join-she
 import { groupSelectGuard } from './components/group-select-sheet/group-select-sheet-options';
 import { openAfterMenuClose } from './components/side-menu-action';
 import { groupIcon, GroupIcon } from './components/group-select-sheet/group-select-items';
+import { AppUpdateService } from './service/app-update.service';
 
 @Component({
   selector: 'app-root',
@@ -47,6 +48,10 @@ export class AppComponent implements OnDestroy {
   public isOpen: boolean = false;
   public activeGroup = this.groupService.activeGroup();
   private connectedUserId: number | null = null;
+  /** `connect()` für `connectedUserId` wurde aufgerufen (und seitdem kein `disconnect()`); DIV-153 verbindet ggf. später. */
+  private socketRequested = false;
+  /** Sync wurde wegen der Update-Sperre (DIV-153) bei angemeldetem Nutzer angehalten: bei Aufhebung nachholen. */
+  private syncPaused = false;
   // Stiller Resync der live-gesyncten Daten nach Reconnect / längerem Hintergrund (DIV-36)
   private resyncThrottle = new ResyncThrottle(
     () => this.resyncLiveData(),
@@ -79,9 +84,16 @@ export class AppComponent implements OnDestroy {
     private langService: LanguageService,
     private themeService: ThemeService,
     private shoppinglistService: ShoppinglistService,
-    private ngZone: NgZone
+    private ngZone: NgZone,
+    private appUpdate: AppUpdateService
   ) {
     this.initializeApp();
+
+    // Update-Sperre (DIV-153): Live-Sync anhalten bzw. nach Aufhebung wieder aufnehmen
+    effect(() => {
+      const blocked = this.appUpdate.syncBlocked();
+      untracked(() => blocked ? this.pauseSync() : this.resumeSync());
+    });
 
     effect(() => {
       this.activeGroup = this.groupService.activeGroup();
@@ -161,6 +173,10 @@ export class AppComponent implements OnDestroy {
   async initializeApp() {
     // Dark Mode und Sprache stellt man seit DIV-112 (Phase 5) im Profil ein; hier wird nur die gespeicherte Wahl angewendet
     this.platform.ready().then(() => this.themeService.init());
+    // Update-Hinweise (DIV-153): gespeicherten Stand lesen und prüfen, ohne zu warten; bis zur Klärung bleibt der
+    // Live-Sync über `syncBlocked` aus (kein Zeitlimit, das eine gespeicherte Sperre umgehen könnte)
+    void this.appUpdate.restore();
+    void this.appUpdate.check();
     this.initBackButton();
     this.initUser();
     this.initResync();
@@ -177,8 +193,9 @@ export class AppComponent implements OnDestroy {
         // Logout (manuell, Auto-Logout, Konto löschen …): Verbindung trennen
         if (this.connectedUserId !== null) {
           this.connectedUserId = null;
+          this.syncPaused = false;
           this.resyncThrottle.reset();
-          this.webSocketService.disconnect();
+          this.disconnectSocket();
         }
         return;
       }
@@ -187,12 +204,13 @@ export class AppComponent implements OnDestroy {
       if (user.id !== this.connectedUserId) {
         if (this.connectedUserId !== null) {
           this.resyncThrottle.reset();
-          this.webSocketService.disconnect();
+          this.disconnectSocket();
         }
         this.connectedUserId = user.id;
+        this.syncPaused = false;
         this.subscribeToTopics();
-        // vor jedem (Re-)Connect einen ausreichend lange gültigen Access Token holen (notfalls per Refresh, DIV-65)
-        this.webSocketService.connect(() => this.authService.webSocketAuthorization());
+        // während der Update-Sperre (DIV-153) nicht verbinden; resumeSync() verbindet nach der Aufhebung
+        if (!this.appUpdate.syncBlocked()) this.connectSocket();
       }
       this.groupService.getGroupsForSideNav();
       this.groupService.getGroupsForOverview();
@@ -203,6 +221,9 @@ export class AppComponent implements OnDestroy {
   /** Auslöser für den stillen Resync: jedes Wiederverbinden und ein Resume nach längerem Hintergrund. */
   private initResync() {
     this.reconnectedSub = this.webSocketService.reconnected$.subscribe(() => {
+      // Update-Prüfung nachholen, falls die letzte fehlschlug (DIV-153)
+      this.appUpdate.checkIfPending();
+      if (this.appUpdate.syncBlocked()) return;
       // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
       if (this.connectedUserId !== null) this.shoppinglistService.retryPendingCompletions();
       this.resyncThrottle.request();
@@ -216,7 +237,11 @@ export class AppComponent implements OnDestroy {
   private onResume() {
     const longBackground = isLongBackground(this.pausedAt, Date.now(), INIT_NUMBERS.RESYNC_AFTER_BACKGROUND_MS);
     this.pausedAt = null;
+    // Update-Prüfung (DIV-153) auch ohne Anmeldung, gedrosselt bzw. sofort nach einem Fehler
+    this.appUpdate.checkOnResume();
     if (this.connectedUserId === null) return;
+    // während der Update-Sperre kein Reconnect, kein Nachsenden, kein Resync (DIV-153)
+    if (this.appUpdate.syncBlocked()) return;
     // WebSocket nach gescheitertem Token-Refresh (Backoff läuft) sofort neu versuchen (DIV-65)
     this.webSocketService.reconnectNow();
     // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
@@ -225,6 +250,39 @@ export class AppComponent implements OnDestroy {
     this.healthService.getHealthStatus();
     if (longBackground) {
       this.resyncThrottle.request();
+    }
+  }
+
+  /** WebSocket für den angemeldeten Nutzer verbinden (DIV-65: vor jedem (Re-)Connect gültigen Access Token holen). */
+  private connectSocket() {
+    this.socketRequested = true;
+    this.webSocketService.connect(() => this.authService.webSocketAuthorization());
+  }
+
+  private disconnectSocket() {
+    this.socketRequested = false;
+    this.webSocketService.disconnect();
+  }
+
+  /** Update-Sperre (DIV-153): Verbindung trennen und Resync verwerfen; Haken pausiert der ShoppinglistService selbst. */
+  private pauseSync() {
+    if (this.connectedUserId === null) return;
+    this.syncPaused = true;
+    this.resyncThrottle.reset();
+    if (this.socketRequested) this.disconnectSocket();
+  }
+
+  /**
+   * Aufhebung der Update-Sperre (DIV-153): für die aktuelle Sitzung verbinden, ausstehende Haken nachsenden und – wenn
+   * der Sync angehalten war – die live-gesyncten Daten still neu laden (der erste Connect meldet kein `reconnected$`).
+   */
+  private resumeSync() {
+    if (this.connectedUserId === null) return;
+    if (!this.socketRequested) this.connectSocket();
+    this.shoppinglistService.retryPendingCompletions();
+    if (this.syncPaused) {
+      this.syncPaused = false;
+      this.resyncLiveData();
     }
   }
 
