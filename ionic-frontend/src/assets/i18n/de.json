@@ -880,5 +880,24 @@
                 "description": "Mit einem Einladungscode einer bestehenden Gruppe beitreten"
             }
         }
+    },
+    "app_update": {
+        "required": {
+            "title": "Update erforderlich",
+            "text": "Diese Version von Divvy wird nicht mehr unterstützt. Bitte installiere die neue Version {{version}}, um Divvy weiter zu nutzen.",
+            "data_kept": "Deine Daten bleiben erhalten.",
+            "installed": "Installiert: Build {{build}}"
+        },
+        "optional": {
+            "header": "Update verfügbar",
+            "message": "Divvy {{version}} ist verfügbar. Lade die neue Version auf der Download-Seite herunter und installiere sie."
+        },
+        "action": {
+            "update": "Jetzt aktualisieren",
+            "later": "Später",
+            "recheck": "Erneut prüfen"
+        },
+        "open_failed": "Die Download-Seite konnte nicht geöffnet werden: {{url}}",
+        "recheck_failed": "Prüfung fehlgeschlagen. Bitte später erneut versuchen."
     }
 }

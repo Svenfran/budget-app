@@ -111,4 +111,13 @@
     </ion-footer>
   </ion-menu>
   <ion-router-outlet id="main"></ion-router-outlet>
+  <!-- Pflichtscreen (DIV-153): letztes Kind von ion-app, über Menü, Seiten und Overlays -->
+  <app-update-required *ngIf="updateState().kind === 'required'"
+                       [latestVersion]="updateState().target?.latestVersion ?? null"
+                       [installedCode]="updateState().installedCode"
+                       [downloadUrl]="updateState().target?.downloadUrl ?? null"
+                       [hint]="requiredHint()"
+                       [checking]="rechecking()"
+                       (update)="onRequiredUpdate()"
+                       (recheck)="onRequiredRecheck()"></app-update-required>
 </ion-app>

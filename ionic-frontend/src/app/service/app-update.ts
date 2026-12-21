@@ -74,6 +74,12 @@ export function parseAppConfig(body: unknown): ParsedAppConfig {
   return parseAndroidConfig((body as { android: unknown }).android);
 }
 
+/** Dieselbe Zielversion (Code, Version, Download-URL)? Ein offener optionaler Dialog gilt nur für genau diese. */
+export function sameUpdateTarget(a: AndroidAppConfigDto | null, b: AndroidAppConfigDto | null): boolean {
+  return a !== null && b !== null && a.latestVersionCode === b.latestVersionCode
+    && a.latestVersion === b.latestVersion && a.downloadUrl === b.downloadUrl;
+}
+
 /** Numerischer Vergleich (nie lexikografisch, nie mit der Backend-Version). */
 export function evaluateUpdate(installedCode: number, android: AndroidAppConfigDto | null): Exclude<UpdateKind, 'unknown'> {
   if (android === null) return 'none';

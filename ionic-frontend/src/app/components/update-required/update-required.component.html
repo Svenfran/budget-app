@@ -1,0 +1,28 @@
+<div class="update-required" role="alertdialog" aria-modal="true" aria-labelledby="update-required-title">
+  <div class="update-required__content">
+    <ion-icon class="update-required__icon" name="cloud-download-outline" aria-hidden="true"></ion-icon>
+    <h2 #title id="update-required-title" class="update-required__title" tabindex="-1">
+      {{ 'app_update.required.title' | translate }}
+    </h2>
+    <p class="update-required__text">{{ 'app_update.required.text' | translate: { version: latestVersion } }}</p>
+    <p class="update-required__data">{{ 'app_update.required.data_kept' | translate }}</p>
+    <p *ngIf="installedCode !== null" class="update-required__installed">
+      {{ 'app_update.required.installed' | translate: { build: installedCode } }}
+    </p>
+
+    <ion-button class="update-required__update" expand="block" shape="round" (click)="update.emit()">
+      <ion-icon slot="start" name="open-outline"></ion-icon>
+      {{ 'app_update.action.update' | translate }}
+    </ion-button>
+    <ion-button class="update-required__recheck" expand="block" shape="round" fill="clear" [disabled]="checking"
+                (click)="recheck.emit()">
+      <ion-spinner *ngIf="checking" slot="start" name="crescent"></ion-spinner>
+      <ion-icon *ngIf="!checking" slot="start" name="refresh-outline"></ion-icon>
+      {{ 'app_update.action.recheck' | translate }}
+    </ion-button>
+
+    <p *ngIf="hint" class="update-required__hint" role="status">
+      {{ 'app_update.' + hint | translate: { url: downloadUrl } }}
+    </p>
+  </div>
+</div>

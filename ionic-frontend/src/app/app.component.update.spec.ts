@@ -1,7 +1,8 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
-import { IonicModule } from '@ionic/angular';
+import { AlertController, IonicModule, Platform } from '@ionic/angular';
+import { Provider } from '@angular/core';
 import { App } from '@capacitor/app';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { environment } from 'src/environments/environment';
@@ -14,6 +15,9 @@ import { APP_UPDATE_STORAGE, INIT_VALUES } from './constants/default-values';
 import { ShoppinglistService } from './domains/shoppinglist/service/shoppinglist.service';
 import { AndroidAppConfigDto } from './model/app-config-dto';
 import { APP_INFO } from './service/app-info';
+import { AlertService } from './service/alert.service';
+import { OPEN_EXTERNAL_URL } from './service/external-url';
+import { alertServiceSpy } from 'src/testing/test-providers';
 import { AppUpdateService } from './service/app-update.service';
 import { CategoryService } from './service/category.service';
 import { GroupService } from './service/group.service';
@@ -47,7 +51,7 @@ describe('AppComponent – Update-Sperre und Sync (DIV-153)', () => {
   let fixture: ComponentFixture<AppComponent>;
   let appUpdate: AppUpdateService;
 
-  function configure(stored: Partial<Record<APP_UPDATE_STORAGE, unknown>> = {}) {
+  function configure(stored: Partial<Record<APP_UPDATE_STORAGE, unknown>> = {}, extra: Provider[] = []) {
     storage = storageServiceFake();
     Object.entries(stored).forEach(([key, value]) => void storage.setItem(key, value));
     user$ = new BehaviorSubject<User | null>(null);
@@ -86,6 +90,7 @@ describe('AppComponent – Update-Sperre und Sync (DIV-153)', () => {
         { provide: HealthCheckService, useValue: { backendStatus: signal(INIT_VALUES.HEALTH_UP), getHealthStatus: jasmine.createSpy() } },
         { provide: ThemeService, useValue: jasmine.createSpyObj<ThemeService>('ThemeService', ['init']) },
         { provide: CategoryService, useValue: {} },
+        ...extra,
       ],
     });
     TestBed.overrideTemplate(AppComponent, '');
@@ -292,6 +297,191 @@ describe('AppComponent – Update-Sperre und Sync (DIV-153)', () => {
       start();
       login();
       expect(socket.connect).toHaveBeenCalledTimes(1);
+    }));
+  });
+  describe('Pflichtscreen, optionaler Dialog und Back-Taste (Phase 3)', () => {
+    const OPTIONAL_11: AndroidAppConfigDto = { ...LOCK, minSupportedVersionCode: 1 };
+    const OPTIONAL_12: AndroidAppConfigDto = { ...OPTIONAL_11, latestVersion: '0.3.0', latestVersionCode: 12 };
+
+    interface FakeAlert {
+      opts: { buttons: { text: string; handler: () => unknown }[] };
+      present: jasmine.Spy; dismiss: jasmine.Spy; onDidDismiss: jasmine.Spy;
+    }
+    let alerts: FakeAlert[];
+    let open: jasmine.Spy;
+    let toasts: jasmine.SpyObj<AlertService>;
+
+    function configureUi(stored: Partial<Record<APP_UPDATE_STORAGE, unknown>> = {}) {
+      alerts = [];
+      const alertCtrl = {
+        create: jasmine.createSpy('create').and.callFake(async (opts: FakeAlert['opts']) => {
+          let dismissed!: () => void;
+          const didDismiss = new Promise<void>(resolve => dismissed = resolve);
+          const alert: FakeAlert = {
+            opts,
+            present: jasmine.createSpy('present').and.resolveTo(),
+            dismiss: jasmine.createSpy('dismiss').and.callFake(async () => { dismissed(); return true; }),
+            onDidDismiss: jasmine.createSpy('onDidDismiss').and.returnValue(didDismiss),
+          };
+          alerts.push(alert);
+          return alert;
+        }),
+      };
+      open = jasmine.createSpy('openExternalUrl').and.resolveTo(true);
+      toasts = alertServiceSpy();
+      configure(stored, [
+        { provide: AlertController, useValue: alertCtrl },
+        { provide: OPEN_EXTERNAL_URL, useValue: open },
+        { provide: AlertService, useValue: toasts },
+      ]);
+    }
+
+    const button = (alert: FakeAlert, text: string) => alert.opts.buttons.find(b => b.text === text)!;
+    const later = (alert: FakeAlert) => button(alert, 'app_update.action.later');
+    const update = (alert: FakeAlert) => button(alert, 'app_update.action.update');
+
+    it('optional: Dialog erscheint; „Später" stellt die Version zurück', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+
+      expect(alerts.length).toBe(1);
+      expect(alerts[0].present).toHaveBeenCalled();
+      later(alerts[0]).handler();
+      settle();
+
+      expect(appUpdate.autoPrompt()).toBeNull();
+      let stored: unknown;
+      void storage.getItem(APP_UPDATE_STORAGE.DEFERRED_CODE).then(value => stored = value);
+      settle();
+      expect(stored).toBe(11);
+    }));
+
+    it('optional: „Jetzt aktualisieren" öffnet die URL; scheitert das, Toast und kein Zurückstellen', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+      open.and.resolveTo(false);
+      const defer = spyOn(appUpdate, 'defer').and.callThrough();
+
+      update(alerts[0]).handler();
+      settle();
+
+      expect(open).toHaveBeenCalledOnceWith(LOCK.downloadUrl);
+      expect(toasts.showToast).toHaveBeenCalledWith('app_update.open_failed');
+      expect(defer).not.toHaveBeenCalled();
+    }));
+
+    it('offener Dialog: gleiche Konfiguration erneut → bleibt offen, kein zweiter', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+
+      void appUpdate.check();
+      settle();
+      answerConfig({ ...OPTIONAL_11 });
+
+      expect(alerts.length).toBe(1);
+      expect(alerts[0].dismiss).not.toHaveBeenCalled();
+    }));
+
+    it('offener Dialog 11 → kein Update: schließt, kein neuer', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+
+      void appUpdate.check();
+      settle();
+      answerConfig(null);
+
+      expect(alerts[0].dismiss).toHaveBeenCalled();
+      expect(alerts.length).toBe(1);
+    }));
+
+    it('offener Dialog 11 → Pflicht: schließt, Pflichtzustand', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+
+      void appUpdate.check();
+      settle();
+      answerConfig(LOCK);
+
+      expect(alerts[0].dismiss).toHaveBeenCalled();
+      expect(alerts.length).toBe(1);
+      expect(component.updateState().kind).toBe('required');
+    }));
+
+    it('offener Dialog 11 → 12: alter schließt, neuer für 12; verspätete Buttons des alten wirken nur auf 11', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+      void appUpdate.check();
+      settle();
+      answerConfig(OPTIONAL_12);
+
+      expect(alerts[0].dismiss).toHaveBeenCalled();
+      expect(alerts.length).toBe(2);
+      const defer = spyOn(appUpdate, 'defer').and.callThrough();
+
+      update(alerts[0]).handler();
+      later(alerts[0]).handler();
+      settle();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(defer).toHaveBeenCalledOnceWith(11);
+    }));
+
+    it('Pflichtscreen: „Jetzt aktualisieren" öffnet die URL; scheitert das, Hinweis und Screen bleibt', fakeAsync(() => {
+      configureUi({ [APP_UPDATE_STORAGE.CONFIG]: LOCK });
+      start();
+      open.and.resolveTo(false);
+
+      void component.onRequiredUpdate();
+      settle();
+
+      expect(open).toHaveBeenCalledOnceWith(LOCK.downloadUrl);
+      expect(component.requiredHint()).toBe('open_failed');
+      expect(component.updateState().kind).toBe('required');
+      expect(alerts.length).toBe(0);
+      answerConfig(LOCK);
+    }));
+
+    it('Pflichtscreen: „Erneut prüfen" ohne Sperre blendet aus; Fehler zeigt den Hinweis', fakeAsync(() => {
+      configureUi({ [APP_UPDATE_STORAGE.CONFIG]: LOCK });
+      start();
+      failConfig();
+
+      void component.onRequiredRecheck();
+      settle();
+      expect(component.rechecking()).toBeTrue();
+      failConfig();
+      expect(component.requiredHint()).toBe('recheck_failed');
+      expect(component.rechecking()).toBeFalse();
+
+      void component.onRequiredRecheck();
+      settle();
+      answerConfig(null);
+      expect(component.updateState().kind).toBe('none');
+      expect(component.requiredHint()).toBeNull();
+    }));
+
+    it('Back-Taste: bei Sperre beendet sie die App, sonst gibt sie weiter', fakeAsync(() => {
+      configureUi({ [APP_UPDATE_STORAGE.CONFIG]: LOCK });
+      const subscribe = spyOn(TestBed.inject(Platform).backButton, 'subscribeWithPriority').and.callThrough();
+      start();
+      const exit = spyOn(component as unknown as { exitApp(): void }, 'exitApp');
+      const handler = subscribe.calls.all().find(c => c.args[0] === 1000)!.args[1] as (next: () => void) => void;
+      const next = jasmine.createSpy('processNext');
+
+      handler(next);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+
+      answerConfig(null);
+      handler(next);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(1);
     }));
   });
 });

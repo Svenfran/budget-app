@@ -1,4 +1,4 @@
-import { Component, effect, NgZone, OnDestroy, signal, untracked } from '@angular/core';
+import { Component, effect, Inject, NgZone, OnDestroy, signal, untracked } from '@angular/core';
 import {Subscription } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { Router } from '@angular/router';
@@ -30,7 +30,12 @@ import { openGroupJoinSheet } from './components/group-join-sheet/group-join-she
 import { groupSelectGuard } from './components/group-select-sheet/group-select-sheet-options';
 import { openAfterMenuClose } from './components/side-menu-action';
 import { groupIcon, GroupIcon } from './components/group-select-sheet/group-select-items';
-import { AppUpdateService } from './service/app-update.service';
+import { AppUpdateService, UpdateState } from './service/app-update.service';
+import { sameUpdateTarget } from './service/app-update';
+import { AndroidAppConfigDto } from './model/app-config-dto';
+import { ExternalUrlOpener, OPEN_EXTERNAL_URL } from './service/external-url';
+import { AlertService } from './service/alert.service';
+import { UpdateRequiredHint } from './components/update-required/update-required.component';
 
 @Component({
   selector: 'app-root',
@@ -64,6 +69,14 @@ export class AppComponent implements OnDestroy {
   private removeResizeListener?: () => void;
   private pausedAt: number | null = null;
   private backButtonSubscription: any;
+  private updateBackButtonSubscription: any;
+  /** Update-Zustand (DIV-153) für Pflichtscreen und Dialog. */
+  public readonly updateState = this.appUpdate.state;
+  /** Hinweis im Pflichtscreen (Download-Seite nicht geöffnet, Prüfung fehlgeschlagen) und laufende erneute Prüfung. */
+  public readonly requiredHint = signal<UpdateRequiredHint>(null);
+  public readonly rechecking = signal(false);
+  /** Offener optionaler Dialog und die Zielversion, für die er geöffnet wurde (Codex-Review 5 F-002). */
+  private optionalAlert: { target: AndroidAppConfigDto; el: HTMLIonAlertElement | null } | null = null;
   public backendStatus = this.healthService.backendStatus;
 
   constructor(
@@ -85,7 +98,9 @@ export class AppComponent implements OnDestroy {
     private themeService: ThemeService,
     private shoppinglistService: ShoppinglistService,
     private ngZone: NgZone,
-    private appUpdate: AppUpdateService
+    private appUpdate: AppUpdateService,
+    private alertService: AlertService,
+    @Inject(OPEN_EXTERNAL_URL) private openExternalUrl: ExternalUrlOpener
   ) {
     this.initializeApp();
 
@@ -93,6 +108,16 @@ export class AppComponent implements OnDestroy {
     effect(() => {
       const blocked = this.appUpdate.syncBlocked();
       untracked(() => blocked ? this.pauseSync() : this.resumeSync());
+    });
+
+    // Update-Hinweise (DIV-153): optionalen Dialog an den Zustand binden, Pflichtscreen-Hinweis zurücksetzen
+    effect(() => {
+      const state = this.appUpdate.state();
+      const prompt = this.appUpdate.autoPrompt();
+      untracked(() => {
+        if (state.kind !== 'required') this.requiredHint.set(null);
+        this.syncOptionalAlert(state, prompt);
+      });
     });
 
     effect(() => {
@@ -382,6 +407,16 @@ export class AppComponent implements OnDestroy {
     if (this.backButtonSubscription) {
       this.backButtonSubscription.unsubscribe();
     }
+    this.updateBackButtonSubscription?.unsubscribe();
+    // Pflichtscreen (DIV-153): vor allen anderen Handlern (Overlays 100, Formular 50, App 10) – Back beendet die App
+    // statt zu navigieren oder ein Overlay darunter zu schließen
+    this.updateBackButtonSubscription = this.platform.backButton.subscribeWithPriority(1000, processNext => {
+      if (this.appUpdate.state().kind === 'required') {
+        this.exitApp();
+        return;
+      }
+      processNext();
+    });
 
     this.backButtonSubscription = this.platform.backButton.subscribeWithPriority(10, () => {
       const currentUrl = this.router.url;
@@ -396,6 +431,83 @@ export class AppComponent implements OnDestroy {
 
   }
 
+  private exitApp() {
+    App.exitApp();
+  }
+
+  /** Pflichtscreen „Jetzt aktualisieren": Download-Seite extern öffnen; scheitert das, Hinweis im Screen. */
+  async onRequiredUpdate() {
+    const url = this.appUpdate.state().target?.downloadUrl;
+    if (!url) return;
+    this.requiredHint.set(null);
+    if (!(await this.openExternalUrl(url))) this.requiredHint.set('open_failed');
+  }
+
+  /** Pflichtscreen „Erneut prüfen": eine Prüfung (kein Polling); eine gelungene ohne Sperre blendet den Screen aus. */
+  async onRequiredRecheck() {
+    if (this.rechecking()) return;
+    this.rechecking.set(true);
+    this.requiredHint.set(null);
+    const result = await this.appUpdate.check();
+    this.rechecking.set(false);
+    if (result === 'error') this.requiredHint.set('recheck_failed');
+  }
+
+  /**
+   * Optionaler Dialog (DIV-153, Codex-Review 5 F-002): ein offener Dialog gilt nur für seine Zielversion. Ist der
+   * Zustand nicht mehr `optional` mit genau diesem Ziel (kein Update, Pflicht, andere Version), wird er geschlossen;
+   * danach entscheidet `autoPrompt` über einen neuen.
+   */
+  private syncOptionalAlert(state: UpdateState, prompt: AndroidAppConfigDto | null) {
+    const open = this.optionalAlert;
+    if (open && !(state.kind === 'optional' && sameUpdateTarget(state.target, open.target))) {
+      this.optionalAlert = null;
+      void open.el?.dismiss();
+    }
+    if (!this.optionalAlert && prompt) void this.showOptionalAlert(prompt);
+  }
+
+  /**
+   * Die Buttons nutzen nur die Werte des Dialogs: „Später" stellt genau seine Version zurück (auch verspätet; ein
+   * älterer Code überschreibt keinen neueren), „Jetzt aktualisieren" eines inzwischen ersetzten Dialogs öffnet nichts.
+   * Schließen ohne Wahl (Hardware-Back) zählt nicht als „Später" (kein `role: 'cancel'`).
+   */
+  private async showOptionalAlert(target: AndroidAppConfigDto) {
+    const entry: { target: AndroidAppConfigDto; el: HTMLIonAlertElement | null } = { target, el: null };
+    this.optionalAlert = entry;
+    this.appUpdate.markPrompted(target.latestVersionCode);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('app_update.optional.header'),
+      message: this.translate.instant('app_update.optional.message', { version: target.latestVersion }),
+      backdropDismiss: false,
+      buttons: [
+        {
+          text: this.translate.instant('app_update.action.later'),
+          role: 'later',
+          handler: () => this.appUpdate.defer(target.latestVersionCode),
+        },
+        {
+          text: this.translate.instant('app_update.action.update'),
+          handler: () => {
+            if (this.optionalAlert === entry) void this.openFromOptionalAlert(target.downloadUrl);
+          },
+        },
+      ],
+    });
+    if (this.optionalAlert !== entry) return; // inzwischen ersetzt oder geschlossen
+    entry.el = alert;
+    alert.onDidDismiss().then(() => {
+      if (this.optionalAlert === entry) this.optionalAlert = null;
+    });
+    await alert.present();
+  }
+
+  private async openFromOptionalAlert(url: string) {
+    if (!(await this.openExternalUrl(url))) {
+      this.alertService.showToast(this.translate.instant('app_update.open_failed', { url }));
+    }
+  }
+
   onLogout() {
     this.authService.logout();
     this.router.navigateByUrl("/auth", { replaceUrl: true });
@@ -404,6 +516,7 @@ export class AppComponent implements OnDestroy {
   ngOnDestroy() {
     this.userSub?.unsubscribe();
     this.reconnectedSub?.unsubscribe();
+    this.updateBackButtonSubscription?.unsubscribe();
     this.resyncThrottle.reset();
     this.appStateListeners.forEach(listener => listener.then(handle => handle.remove()));
     this.keyboardListeners.forEach(listener => listener.then(handle => handle.remove()));
