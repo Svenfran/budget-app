@@ -7,6 +7,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.dto.SettlementPaymentDto
 import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.entity.CartTemplate
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.CartGroupChangeNotAllowedException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.CategoryBelongsNotToGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.DatePurchasedNotWithinMembershipPeriodException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfCartException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOrMemberOfGroupException
@@ -1221,6 +1222,107 @@ class CartServiceIntegrationSpec extends IntegrationSpec {
 
         where:
         vorgang << ['Neuanlage', 'Bearbeitung']
+    }
+
+    // ----- Kategorie muss zur Gruppe des Einkaufs gehören (DIV-49) -----
+
+    def "Kategorie einer anderen Gruppe bei #vorgang wird abgelehnt, nichts gespeichert (DIV-49)"() {
+        given: "Der Owner von A ist auch Owner von B; die Neuanlage ist wiederkehrend, damit auch kein Template entsteht"
+        def wgA = fixtures.group()
+        def wgB = fixtures.group(owner: wgA.owner)
+        def cart = fixtures.cart(wgA, title: 'Pizza', amount: 20d)
+        def (gruppeAId, gruppeBId, kategorieAId, kategorieBId, cartId) =
+                [wgA.group.id, wgB.group.id, wgA.category.id, wgB.category.id, cart.id]
+        def fremdeKategorie = TestData.categoryDto(wgB.category)
+        def dto = vorgang == 'Neuanlage'
+                ? TestData.cartDto(groupId: gruppeAId, categoryDto: fremdeKategorie, title: 'Pizza', recurrenceType: MONTHLY)
+                : new CartDto(cart).with { it.categoryDto = fremdeKategorie; it.title = 'Pizza groß'; it }
+        flushAndClear()
+        loginAs(wgA.owner)
+        LOG.info('Szenario: Gruppe A {}, Gruppe B {}, Owner beider {} (angemeldet); Einkauf {} in A mit Kategorie {}; ' +
+                '{} mit Kategorie {} aus B', gruppeAId, gruppeBId, wgA.owner.id, cartId, kategorieAId, vorgang, kategorieBId)
+
+        when:
+        LOG.info('cartService.{}(Gruppe {}, Kategorie {}), erwartet CategoryBelongsNotToGroupException',
+                vorgang == 'Neuanlage' ? 'addCart' : 'updateCart', gruppeAId, kategorieBId)
+        vorgang == 'Neuanlage' ? cartService.addCart(dto) : cartService.updateCart(dto)
+
+        then:
+        thrown(CategoryBelongsNotToGroupException)
+        cartRepository.findCartsByGroupIdOrderByDatePurchasedDesc(gruppeAId)*.id == [cartId]
+        def saved = cartRepository.findById(cartId).get()
+        def savedKategorieId = saved.category.id
+        savedKategorieId == kategorieAId
+        saved.title == 'Pizza'
+        templateRepository.findByGroupId(gruppeAId).isEmpty()
+
+        where:
+        vorgang << ['Neuanlage', 'Bearbeitung']
+    }
+
+    def "Template-Update mit Kategorie einer anderen Gruppe wird abgelehnt, das Template bleibt unverändert (DIV-49)"() {
+        given:
+        def wgA = fixtures.group()
+        def wgB = fixtures.group(owner: wgA.owner)
+        def cart = fixtures.cart(wgA, title: 'Miete', amount: 900d)
+        def original = fixtures.template(cart, recurrenceType: MONTHLY)
+        def dto = new CartDto(cart)
+        dto.categoryDto = TestData.categoryDto(wgB.category)
+        dto.amount = 950d
+        dto.templateUpdateSelected = true
+        def (gruppeAId, kategorieAId, kategorieBId, cartId, originalId) =
+                [wgA.group.id, wgA.category.id, wgB.category.id, cart.id, original.id]
+        flushAndClear()
+        loginAs(wgA.owner)
+        LOG.info('Szenario: Gruppe A {}, Gruppe B {}, Owner beider {} (angemeldet); Einkauf {} Miete 900.00 in A mit ' +
+                'Template {} MONTHLY, Kategorie {}; DTO amount 950.00, templateUpdate, Kategorie {} aus B', gruppeAId,
+                wgB.group.id, wgA.owner.id, cartId, originalId, kategorieAId, kategorieBId)
+
+        when:
+        LOG.info('cartService.updateCart(Cart {}: amount 950.00, templateUpdate, Kategorie {}), erwartet ' +
+                'CategoryBelongsNotToGroupException', cartId, kategorieBId)
+        cartService.updateCart(dto)
+
+        then:
+        thrown(CategoryBelongsNotToGroupException)
+        def alt = templateRepository.findById(originalId).get()
+        alt.active
+        alt.categoryId == kategorieAId
+        alt.amount == 900d
+        alt.recurrenceType == MONTHLY
+        templateRepository.findByGroupId(gruppeAId)*.id == [originalId]
+        def saved = cartRepository.findById(cartId).get()
+        def savedKategorieId = saved.category.id
+        savedKategorieId == kategorieAId
+        saved.amount == 900d
+    }
+
+    def "Nicht-Mitglied mit #fall erhält beim Anlegen weiter NotOwnerOrMemberOfGroupException (DIV-49)"() {
+        given: "Der Fremde ist Owner einer eigenen Gruppe, deren Kategorie er verwenden könnte"
+        def wg = fixtures.group()
+        def fremder = fixtures.user()
+        def eigeneGruppe = fixtures.group(owner: fremder)
+        def groupId = wg.group.id
+        def kategorieDto = fall == 'Kategorie seiner eigenen Gruppe'
+                ? TestData.categoryDto(eigeneGruppe.category)
+                : new CategoryDto(id: 999_999_999L, name: 'Unbekannt')
+        def dto = TestData.cartDto(groupId: groupId, categoryDto: kategorieDto)
+        flushAndClear()
+        loginAs(fremder)
+        LOG.info('Szenario: Gruppe {}, Owner {}; angemeldeter User {} ist kein Mitglied; Kategorie {} ({})', groupId,
+                wg.owner.id, fremder.id, kategorieDto.id, fall)
+
+        when:
+        LOG.info('cartService.addCart(Gruppe {}, Kategorie {}) als User {}, erwartet NotOwnerOrMemberOfGroupException',
+                groupId, kategorieDto.id, fremder.id)
+        cartService.addCart(dto)
+
+        then: "ohne Umordnung käme bei der unbekannten Id CategoryNotFoundException (404) vor der Mitgliedsprüfung"
+        thrown(NotOwnerOrMemberOfGroupException)
+        cartRepository.findCartsByGroupIdOrderByDatePurchasedDesc(groupId).isEmpty()
+
+        where:
+        fall << ['Kategorie seiner eigenen Gruppe', 'unbekannter Kategorie-Id']
     }
 
     private CartTemplate activeTemplate(GroupScenario wg) {
