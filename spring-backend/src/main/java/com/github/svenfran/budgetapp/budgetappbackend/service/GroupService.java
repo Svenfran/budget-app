@@ -230,13 +230,25 @@ public class GroupService {
                 membershipStarts(gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId())));
     }
 
+    /**
+     * Entfernt ein Mitglied (Owner) bzw. tritt aus (das Mitglied selbst). Prüfungen vor jeder Änderung: zuerst Owner oder
+     * der Betroffene selbst ({@code NOT_GROUP_OWNER}, auch für Außenstehende, die andere entfernen wollen), dann muss der
+     * Angemeldete aktuell zur Gruppe gehören (DIV-54: sonst bestand ein Außenstehender oder ehemaliges Mitglied beim
+     * „Austritt“ die Prüfung und lief in eine NullPointerException), zuletzt muss der zu Entfernende ein aktuelles
+     * Mitglied und nicht der Owner sein und eine offene Historienzeile haben (DIV-53, DIV-55, DIV-53 Phase 4:
+     * {@code NOT_GROUP_MEMBER}). Keine Gruppensperre: echt gleichzeitige Entfernungen desselben Mitglieds sind DIV-161.
+     */
     @Transactional
-    public GroupMembersDto removeMemberFromGroup(RemoveGroupMemberDto removeGroupMemberDto) throws UserNotFoundException, GroupNotFoundException, NotOwnerOfGroupException {
+    public GroupMembersDto removeMemberFromGroup(RemoveGroupMemberDto removeGroupMemberDto) throws UserNotFoundException,
+            GroupNotFoundException, NotOwnerOfGroupException, NotOwnerOrMemberOfGroupException, NotMemberOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
         var removedMember = dataLoaderService.loadUser(removeGroupMemberDto.getMember().getId());
         var group = dataLoaderService.loadGroup(removeGroupMemberDto.getId());
-        var history = gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId());
         verificationService.verifyIsOwnerOrMemberToRemove(user, removedMember, group);
+        verificationService.verifyIsPartOfGroup(user, group);
+        verificationService.verifyIsRemovableMember(removedMember, group);
+        var history = gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId());
+        verificationService.verifyHasOpenMembership(removedMember, history);
 
         group.removeMember(removedMember);
         groupMembershipHistoryService.finishGroupMembership(removedMember, group);

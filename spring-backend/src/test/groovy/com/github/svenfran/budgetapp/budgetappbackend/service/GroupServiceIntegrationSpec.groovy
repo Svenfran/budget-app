@@ -10,6 +10,7 @@ import com.github.svenfran.budgetapp.budgetappbackend.dto.UserDto
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.CurrencyChangeConfirmationRequiredException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotMemberOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOfGroupException
+import com.github.svenfran.budgetapp.budgetappbackend.exceptions.NotOwnerOrMemberOfGroupException
 import com.github.svenfran.budgetapp.budgetappbackend.exceptions.UnsupportedCurrencyException
 import com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils
 import com.github.svenfran.budgetapp.budgetappbackend.repository.CartRepository
@@ -166,8 +167,9 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
     }
 
     // ----- removeMemberFromGroup (DIV-13): Rechte, Historie, isDeleted, Templates, Neuberechnung -----
-    // Entfernt wird immer ein aktuelles Mitglied, nie der Owner. Bewusst nicht getestet: Owner entfernt sich selbst
-    // (DIV-53), Außenstehender „verlässt“ eine fremde Gruppe (DIV-54), Owner entfernt ein Nicht-Mitglied (DIV-55).
+    // Entfernt wird immer ein aktuelles Mitglied, nie der Owner. Abgelehnt: Außenstehender bzw. ehemaliges Mitglied
+    // „verlässt“ die Gruppe (DIV-54), Owner entfernt sich selbst (DIV-53), Owner entfernt ein Nicht-Mitglied (DIV-55)
+    // oder ein Mitglied ohne offene Historienzeile (DIV-53 Phase 4).
 
     def "#wer entfernt Ben: Bens Historie endet heute, er ist nicht mehr Mitglied"() {
         given: "Owner, Ben und Cleo seit 2024-06-15"
@@ -304,6 +306,153 @@ class GroupServiceIntegrationSpec extends IntegrationSpec {
 
         where: "Cleo ist Mitglied, darf aber nur sich selbst entfernen"
         rolle << ['Mitglied', 'Außenstehender']
+    }
+
+    // Regression DIV-54: vorher NullPointerException in finishGroupMembership (500), weil die Rechteprüfung nur
+    // „Owner oder der Betroffene selbst“ verlangte und der Nutzer keine offene Mitgliedschaft hatte
+    def "#wer verlässt die fremde Gruppe: NotOwnerOrMemberOfGroupException, nichts ändert sich"() {
+        given: "Ben ist Mitglied mit Einkauf; das ehemalige Mitglied wurde vorher vom Owner entfernt"
+        def ben = fixtures.user()
+        def ehemalig = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(members: [ben, ehemalig])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        def benId = ben.id
+        def benCart = fixtures.cart(wg, user: ben)
+        flushAndClear()
+        loginAs(wg.owner)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ehemalig.id)))
+        flushAndClear()
+        def angemeldetId = wer == 'Außenstehender' ? fremd.id : ehemalig.id
+        loginAs(userRepository.findById(angemeldetId).get())
+        def historieVorher = historie(groupId, angemeldetId)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {} (Einkauf {}), ehemalig {}, Fremder {}; angemeldet User {} ({}), Historie {}',
+                groupId, ownerId, benId, benCart.id, ehemalig.id, fremd.id, angemeldetId, wer, historieVorher)
+
+        when:
+        LOG.info('groupService.removeMemberFromGroup(Gruppe {}, sich selbst {}), erwartet NotOwnerOrMemberOfGroupException',
+                groupId, angemeldetId)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: angemeldetId)))
+
+        then:
+        thrown(NotOwnerOrMemberOfGroupException)
+        0 * notificationService._
+        flushAndClear()
+        memberIds(groupId) == [benId]
+        historie(groupId, angemeldetId) == historieVorher
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+        historie(groupId, benId) == [[MEMBER, REFERENCE_DATE.minusYears(1), null]]
+        !cartRepository.findById(benCart.id).get().deleted
+
+        where:
+        wer << ['Außenstehender', 'ehemaliges Mitglied']
+    }
+
+    // Regression DIV-53: vorher lief die Entfernung durch und beendete den OWNER-Eintrag, markierte die Einkäufe des
+    // Owners als gelöscht, deaktivierte seine Templates und sendete remove-group-member
+    def "Owner kann sich nicht selbst entfernen (NotMemberOfGroupException), nichts ändert sich"() {
+        given: "Owner hat einen Einkauf mit aktivem Template, Ben ist Mitglied"
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        def benId = ben.id
+        def ownerCart = fixtures.cart(wg)
+        def ownerTemplate = fixtures.template(ownerCart)
+        flushAndClear()
+        loginAs(wg.owner)
+        LOG.info('Szenario: Gruppe {}, Owner {} (Einkauf {}, Template {}), Ben {}; Owner entfernt sich selbst', groupId,
+                ownerId, ownerCart.id, ownerTemplate.id, benId)
+
+        when:
+        LOG.info('groupService.removeMemberFromGroup(Gruppe {}, Owner {}), erwartet NotMemberOfGroupException', groupId, ownerId)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ownerId)))
+
+        then:
+        thrown(NotMemberOfGroupException)
+        0 * notificationService._
+        flushAndClear()
+        groupRepository.findById(groupId).get().owner.id == ownerId
+        memberIds(groupId) == [benId]
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+        historie(groupId, benId) == [[MEMBER, REFERENCE_DATE.minusYears(1), null]]
+        !cartRepository.findById(ownerCart.id).get().deleted
+        templateRepository.findById(ownerTemplate.id).get().active
+    }
+
+    // Regression DIV-55: vorher NullPointerException in finishGroupMembership (500), weil der zu Entfernende keine
+    // offene Mitgliedschaft hatte
+    def "Owner kann #kandidat nicht entfernen (NotMemberOfGroupException), nichts ändert sich"() {
+        given: "Ben ist Mitglied mit Einkauf; das ehemalige Mitglied wurde vorher vom Owner entfernt"
+        def ben = fixtures.user()
+        def ehemalig = fixtures.user()
+        def fremd = fixtures.user()
+        def wg = fixtures.group(members: [ben, ehemalig])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        def benId = ben.id
+        def benCart = fixtures.cart(wg, user: ben)
+        flushAndClear()
+        loginAs(wg.owner)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: ehemalig.id)))
+        flushAndClear()
+        loginAs(userRepository.findById(ownerId).get())
+        def zielId = kandidat == 'einen Außenstehenden' ? fremd.id : ehemalig.id
+        def historieVorher = historie(groupId, zielId)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {} (Einkauf {}), ehemalig {}, Fremder {}; Owner entfernt {} ({}), Historie {}',
+                groupId, ownerId, benId, benCart.id, ehemalig.id, fremd.id, zielId, kandidat, historieVorher)
+
+        when:
+        LOG.info('groupService.removeMemberFromGroup(Gruppe {}, Nutzer {}), erwartet NotMemberOfGroupException', groupId, zielId)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: zielId)))
+
+        then:
+        thrown(NotMemberOfGroupException)
+        0 * notificationService._
+        flushAndClear()
+        memberIds(groupId) == [benId]
+        historie(groupId, zielId) == historieVorher
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+        historie(groupId, benId) == [[MEMBER, REFERENCE_DATE.minusYears(1), null]]
+        !cartRepository.findById(benCart.id).get().deleted
+
+        where:
+        kandidat << ['einen Außenstehenden', 'ein ehemaliges Mitglied']
+    }
+
+    // Regression DIV-53 Phase 4: Steht ein Nutzer in members, hat aber keine offene Historienzeile (inkonsistenter
+    // Bestand; ebenso der Restfall gleichzeitiger Entfernungen), lief die Entfernung vorher in eine NullPointerException
+    // in finishGroupMembership (500)
+    def "Mitglied ohne offene Historienzeile kann nicht entfernt werden (NotMemberOfGroupException), nichts ändert sich"() {
+        given: "Ben ist in members, seine Historienzeile ist aber beendet"
+        def ben = fixtures.user()
+        def wg = fixtures.group(members: [ben])
+        def groupId = wg.group.id
+        def ownerId = wg.owner.id
+        def benId = ben.id
+        def benCart = fixtures.cart(wg, user: ben)
+        def benZeile = membershipRepository.findByUserIdAndGroupIdAndMembershipEndIsNull(benId, groupId)
+        benZeile.membershipEnd = DateUtils.toDate(LocalDate.of(2025, 1, 31))
+        membershipRepository.save(benZeile)
+        flushAndClear()
+        loginAs(wg.owner)
+        def historieVorher = historie(groupId, benId)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Ben {} in members (Einkauf {}), Historie Ben {} ohne offene Zeile', groupId,
+                ownerId, benId, benCart.id, historieVorher)
+
+        when:
+        LOG.info('groupService.removeMemberFromGroup(Gruppe {}, Ben {}), erwartet NotMemberOfGroupException', groupId, benId)
+        groupService.removeMemberFromGroup(new RemoveGroupMemberDto(id: groupId, member: new UserDto(id: benId)))
+
+        then:
+        thrown(NotMemberOfGroupException)
+        0 * notificationService._
+        flushAndClear()
+        memberIds(groupId) == [benId]
+        historie(groupId, benId) == historieVorher
+        historie(groupId, ownerId) == [[OWNER, REFERENCE_DATE.minusYears(1), null]]
+        !cartRepository.findById(benCart.id).get().deleted
     }
 
     // ----- changeGroupOwner (DIV-13): Rechte, Rollentausch in Gruppe und Historie -----

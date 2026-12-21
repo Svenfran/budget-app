@@ -371,6 +371,62 @@ class VerificationServiceSpec extends Specification {
         thrown(NotOwnerOfGroupException)
     }
 
+    def "Zu entfernender Nutzer: #wer wird #ergebnis (DIV-53, DIV-55)"() {
+        given:
+        def owner = TestData.user(id: 1L)
+        def mitglied = TestData.user(id: 2L)
+        def fremd = TestData.user(id: 3L)
+        def mitglieder = (wer == 'Owner, der auch in members steht' ? [mitglied, owner] : [mitglied]) as Set
+        def group = TestData.group(owner: owner, members: mitglieder)
+        def kandidat = [Mitglied: TestData.user(id: 2L), Fremder: fremd, Owner: owner,
+                        'Owner, der auch in members steht': TestData.user(id: 1L)][wer]
+
+        when:
+        def fehler = null
+        try {
+            service.verifyIsRemovableMember(kandidat, group)
+        } catch (NotMemberOfGroupException e) {
+            fehler = e.message
+        }
+
+        then:
+        fehler == meldung
+
+        where: 'Vergleich per ID, nicht per Objektidentität; der Owner wird auch abgelehnt, wenn er (Altdaten) in members steht'
+        wer                                || ergebnis     | meldung
+        'Mitglied'                         || 'akzeptiert' | null
+        'Fremder'                          || 'abgelehnt'  | 'User with Id 3 is not a member of the Group'
+        'Owner'                            || 'abgelehnt'  | 'User with Id 1 is the owner and cannot be removed from the Group'
+        'Owner, der auch in members steht' || 'abgelehnt'  | 'User with Id 1 is the owner and cannot be removed from the Group'
+    }
+
+    def "Offene Mitgliedschaft des zu Entfernenden: #fall wird #ergebnis (DIV-53, Phase 4)"() {
+        given:
+        def ben = TestData.user(id: 2L)
+        def offeneZeilen = [
+                'eigene offene Zeile'          : [TestData.membership(userId: 1L), TestData.membership(userId: 2L)],
+                'keine offene Zeile'           : [],
+                'nur Zeilen anderer Mitglieder': [TestData.membership(userId: 1L), TestData.membership(userId: 3L)]
+        ][fall]
+
+        when:
+        def fehler = null
+        try {
+            service.verifyHasOpenMembership(ben, offeneZeilen)
+        } catch (NotMemberOfGroupException e) {
+            fehler = e.message
+        }
+
+        then:
+        fehler == meldung
+
+        where:
+        fall                            || ergebnis     | meldung
+        'eigene offene Zeile'           || 'akzeptiert' | null
+        'keine offene Zeile'            || 'abgelehnt'  | 'User with Id 2 has no open membership in the Group'
+        'nur Zeilen anderer Mitglieder' || 'abgelehnt'  | 'User with Id 2 has no open membership in the Group'
+    }
+
     def "Mitglied darf sich selbst aus der Gruppe entfernen"() {
         given:
         def member = TestData.user()
