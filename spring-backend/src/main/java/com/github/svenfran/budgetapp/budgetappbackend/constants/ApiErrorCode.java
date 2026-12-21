@@ -39,6 +39,8 @@ public enum ApiErrorCode {
     SETTLEMENT_CATEGORY_NOT_ALLOWED,
     UNSUPPORTED_CURRENCY,
     INVALID_AMOUNT,
+    /** Update eines Einkaufs mit fehlender oder abweichender groupId; die Gruppe eines Einkaufs ist fest (DIV-48). */
+    CART_GROUP_CHANGE_NOT_ALLOWED,
     /** Gruppenbeginn beim Anlegen nach dem heutigen UTC-Tag (DIV-132). */
     GROUP_START_DATE_INVALID,
     /** Body beim Erstellen eines Einladungscodes ungültig, z. B. Datum außerhalb [Gruppenbeginn, heute] (DIV-134). */

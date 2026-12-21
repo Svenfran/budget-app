@@ -409,6 +409,32 @@ class CartControllerApiSpec extends IntegrationSpec implements ApiRequests {
         originalNachher.groupId == gruppeAId
     }
 
+    def "PUT /api/carts/update mit groupId einer anderen eigenen Gruppe: 400 CART_GROUP_CHANGE_NOT_ALLOWED, Einkauf bleibt (DIV-48)"() {
+        given: 'Ben ist Mitglied in Gruppe A und B; sein Einkauf liegt in A'
+        def ben = fixtures.user()
+        def gruppeA = fixtures.group(members: [ben])
+        def gruppeB = fixtures.group(members: [ben])
+        def cart = fixtures.cart(gruppeA, user: ben, title: 'Pizza', amount: 20d)
+        def (cartId, gruppeAId, gruppeBId) = [cart.id, gruppeA.group.id, gruppeB.group.id]
+        def body = [id: cartId, title: 'Pizza groß', amount: 25, datePurchased: '2025-06-15', groupId: gruppeBId,
+                    categoryDto: [id: gruppeA.category.id]]
+        LOG.info('Szenario: Gruppe A {}, Gruppe B {}, Ben {} (Mitglied in beiden); Einkauf {} von Ben in A; Body mit ' +
+                'groupId B und title Pizza groß', gruppeAId, gruppeBId, ben.id, cartId)
+
+        when:
+        def response = send(put('/api/carts/update').header('X-Error-Format', 'json'), user: ben, body: body)
+        def antwort = json(response)
+        flushAndClear()
+        def nachher = json(send(get('/api/carts/{id}', cartId), user: ben))
+        LOG.info('Antwort: {} {}; danach groupId {}, title {}', response.status, antwort.code, nachher.groupId, nachher.title)
+
+        then:
+        response.status == 400
+        antwort.code == 'CART_GROUP_CHANGE_NOT_ALLOWED'
+        nachher.groupId == gruppeAId
+        nachher.title == 'Pizza'
+    }
+
     // ----- DIV-14: Löschen und Ausgleichszahlung auf HTTP-Ebene -----
 
     def "Löschen eines fremden Einkaufs: 403"() {

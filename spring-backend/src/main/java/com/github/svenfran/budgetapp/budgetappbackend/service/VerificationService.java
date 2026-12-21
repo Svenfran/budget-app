@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 import static com.github.svenfran.budgetapp.budgetappbackend.helper.DateUtils.toLocalDate;
@@ -124,6 +125,18 @@ public class VerificationService {
     public void verifyIsOwnerOfCart(User user, Cart cart) throws NotOwnerOfCartException {
         if (!cart.getUser().equals(user)) {
             throw new NotOwnerOfCartException("User with ID " + user.getId() + " is not the owner of the cart");
+        }
+    }
+
+    /**
+     * Die Gruppe eines Einkaufs ist fest (DIV-48): Ein Update muss die groupId des Einkaufs mitsenden. Eine fehlende oder
+     * abweichende groupId wird abgelehnt, statt den Einkauf in eine andere Gruppe zu verschieben.
+     */
+    public void verifyCartGroupUnchanged(Cart cart, Long requestedGroupId) throws CartGroupChangeNotAllowedException {
+        var cartGroupId = cart.getGroup().getId();
+        if (!Objects.equals(cartGroupId, requestedGroupId)) {
+            throw new CartGroupChangeNotAllowedException("Cart with Id " + cart.getId() + " belongs to group with Id "
+                    + cartGroupId + " and cannot be moved to group with Id " + requestedGroupId);
         }
     }
 

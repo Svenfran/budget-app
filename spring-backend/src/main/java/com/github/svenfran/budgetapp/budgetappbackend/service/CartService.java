@@ -86,15 +86,18 @@ public class CartService {
     }
 
     @Transactional
-    public CartDto updateCart(@Validated CartDto cartDto) throws UserNotFoundException, CategoryNotFoundException, GroupNotFoundException, NotOwnerOrMemberOfGroupException, DatePurchasedNotWithinMembershipPeriodException, CartNotFoundException, NotOwnerOfCartException, SettlementCartNotEditableException, SettlementCategoryNotAllowedException, InvalidAmountException {
+    public CartDto updateCart(@Validated CartDto cartDto) throws UserNotFoundException, CategoryNotFoundException, GroupNotFoundException, NotOwnerOrMemberOfGroupException, DatePurchasedNotWithinMembershipPeriodException, CartNotFoundException, NotOwnerOfCartException, SettlementCartNotEditableException, SettlementCategoryNotAllowedException, InvalidAmountException, CartGroupChangeNotAllowedException {
         var user = dataLoaderService.getAuthenticatedUser();
         var cart = dataLoaderService.loadCart(cartDto.getId());
-        var group = dataLoaderService.loadGroup(cartDto.getGroupId());
+        // Gruppe immer aus dem Einkauf, nie aus dem DTO (DIV-48): Prüfungen, Speichern und Templates beziehen sich auf sie
+        var group = dataLoaderService.loadGroup(cart.getGroup().getId());
         var gmh = dataLoaderService.loadMembershipHistoryForGroupAndUser(group.getId(), user.getId());
         verificationService.verifyIsPartOfGroup(user, group);
         verificationService.verifyIsOwnerOfCart(user, cart);
         // Ausgleichszahlungen nur über SettlementService (DIV-74): weder Settlement-Carts noch die Settlement-Kategorie
         verificationService.verifyCartIsNotSettlement(cart);
+        // Nach den Rechteprüfungen: Nicht-Mitglieder und fremde Nutzer bekommen weiter 403 (DIV-48)
+        verificationService.verifyCartGroupUnchanged(cart, cartDto.getGroupId());
         verificationService.verifyDatePurchasedWithinMembershipPeriod(gmh, cartDto.getDatePurchased(), user.getId());
         // DIV-136: auch das Verschieben in die Zukunft und ein unverändertes Zukunftsdatum aus Bestandsdaten
         verificationService.verifyDatePurchasedNotInFuture(cartDto.getDatePurchased(), LocalDate.now(clock));
