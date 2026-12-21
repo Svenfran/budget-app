@@ -66,7 +66,7 @@ public class GroupController {
 
     @PostMapping("/groups/remove-member-from-group")
     public ResponseEntity<GroupMembersDto> removeMemberFromGroup(@RequestBody RemoveGroupMemberDto removeGroupMemberDto) throws UserNotFoundException, GroupNotFoundException,
-            NotOwnerOfGroupException, NotOwnerOrMemberOfGroupException {
+            NotOwnerOfGroupException, NotOwnerOrMemberOfGroupException, NotMemberOfGroupException {
         GroupMembersDto newGroup = groupService.removeMemberFromGroup(removeGroupMemberDto);
         return new ResponseEntity<>(newGroup, HttpStatus.CREATED);
     }

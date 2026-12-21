@@ -234,16 +234,18 @@ public class GroupService {
      * Entfernt ein Mitglied (Owner) bzw. tritt aus (das Mitglied selbst). Prüfungen vor jeder Änderung: zuerst Owner oder
      * der Betroffene selbst ({@code NOT_GROUP_OWNER}, auch für Außenstehende, die andere entfernen wollen), dann muss der
      * Angemeldete aktuell zur Gruppe gehören (DIV-54: sonst bestand ein Außenstehender oder ehemaliges Mitglied beim
-     * „Austritt“ die Prüfung und lief in eine NullPointerException).
+     * „Austritt“ die Prüfung und lief in eine NullPointerException), zuletzt muss der zu Entfernende ein aktuelles
+     * Mitglied und nicht der Owner sein (DIV-53, DIV-55: {@code NOT_GROUP_MEMBER}).
      */
     @Transactional
     public GroupMembersDto removeMemberFromGroup(RemoveGroupMemberDto removeGroupMemberDto) throws UserNotFoundException,
-            GroupNotFoundException, NotOwnerOfGroupException, NotOwnerOrMemberOfGroupException {
+            GroupNotFoundException, NotOwnerOfGroupException, NotOwnerOrMemberOfGroupException, NotMemberOfGroupException {
         var user = dataLoaderService.getAuthenticatedUser();
         var removedMember = dataLoaderService.loadUser(removeGroupMemberDto.getMember().getId());
         var group = dataLoaderService.loadGroup(removeGroupMemberDto.getId());
         verificationService.verifyIsOwnerOrMemberToRemove(user, removedMember, group);
         verificationService.verifyIsPartOfGroup(user, group);
+        verificationService.verifyIsRemovableMember(removedMember, group);
         var history = gmhRepository.findByGroupIdAndMembershipEndIsNull(group.getId());
 
         group.removeMember(removedMember);

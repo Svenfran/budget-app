@@ -168,6 +168,19 @@ public class VerificationService {
         }
     }
 
+    /**
+     * Zu entfernender Nutzer muss ein aktuelles Mitglied und darf nicht der Owner sein (403 {@code NOT_GROUP_MEMBER}).
+     * DIV-53: Der Owner kann die Gruppe nicht verlassen, er muss vorher übergeben oder die Gruppe löschen; geprüft wird er
+     * zuerst, damit er auch abgelehnt wird, wenn er (Altdaten) zusätzlich in {@code members} steht. DIV-55: Ein
+     * Außenstehender oder ehemaliges Mitglied hat keine offene Mitgliedschaft, die beendet werden könnte. Vergleich per ID.
+     */
+    public void verifyIsRemovableMember(User removedMember, Group group) throws NotMemberOfGroupException {
+        if (group.getOwner().getId().equals(removedMember.getId())) {
+            throw new NotMemberOfGroupException("User with Id " + removedMember.getId() + " is the owner and cannot be removed from the Group");
+        }
+        verifyIsCurrentGroupMember(removedMember, group);
+    }
+
     public void verifyIsOwnerOrMemberToRemove(User user, User removedMember, Group group) throws NotOwnerOfGroupException {
         if (!(user.equals(group.getOwner()) || user.equals(removedMember))) {
             throw new NotOwnerOfGroupException("User with Id " + user.getId() + " not allowed to remove other members from the group");
