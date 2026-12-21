@@ -57,8 +57,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             entry(CategoryIsUsedByCartException.class, ApiErrorCode.CATEGORY_IN_USE),
             entry(SettlementNotFoundException.class, ApiErrorCode.SETTLEMENT_NOT_FOUND),
             entry(InvalidGroupInvitationException.class, ApiErrorCode.INVITATION_INVALID),
-            entry(AddCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
-            entry(UpdateCartCategoryNotFoundException.class, ApiErrorCode.CART_CATEGORY_NOT_FOUND),
             entry(UserAlreadyExistException.class, ApiErrorCode.EMAIL_ALREADY_EXISTS),
             entry(InvalidEmailException.class, ApiErrorCode.INVALID_EMAIL),
             entry(MissingDeviceIdException.class, ApiErrorCode.DEVICE_ID_REQUIRED),
@@ -113,8 +111,6 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
     }
 
     @ExceptionHandler(value = {
-            AddCartCategoryNotFoundException.class,
-            UpdateCartCategoryNotFoundException.class,
             UserAlreadyExistException.class,
             InvalidEmailException.class,
             MissingDeviceIdException.class,
