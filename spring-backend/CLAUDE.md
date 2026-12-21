@@ -93,7 +93,7 @@ Standard layered Spring MVC: **Controller → Service → Repository (Spring Dat
       and attempts: `app.security.password-reset.*`. Logs only carry account/IP pseudonyms (`LoginAttemptKeys`).
 
   Public paths: `/api/auth/**`, `/api/userprofile/password-reset` (legacy reset, retired by DIV-121: answers 410 without
-  effect), `/ws/**`, `/wss/**`. CORS allowed origins come from the `app.cors.allowed-origins` property (comma-separated; dev: LAN IPs + localhost:8100 for the Ionic dev server; prod: only `http://localhost` and `https://localhost`, the WebView origins of the Capacitor Android app), injected into `SecurityConfiguration` (`corsConfigurationSource`, applies to all paths via the security filter chain) and `WebSocketConfig` — add new origins there, not in code. `helper/OriginLoggingFilter` logs the `Origin` header of incoming requests.
+  effect), `GET /api/app/config` (only GET, DIV-152), `/ws/**`, `/wss/**`. CORS allowed origins come from the `app.cors.allowed-origins` property (comma-separated; dev: LAN IPs + localhost:8100 for the Ionic dev server; prod: only `http://localhost` and `https://localhost`, the WebView origins of the Capacitor Android app), injected into `SecurityConfiguration` (`corsConfigurationSource`, applies to all paths via the security filter chain) and `WebSocketConfig` — add new origins there, not in code. `helper/OriginLoggingFilter` logs the `Origin` header of incoming requests.
 - **WebSocket / notifications**: STOMP over SockJS (`WebSocketConfig`), endpoint from `websocket.url` — `/ws` in all profiles (`/wss` is still permitted in `SecurityConfiguration` but unused). The handshake is public; authentication happens on STOMP level in `config/WebSocketAuthInterceptor` (clientInboundChannel): CONNECT/STOMP are validated with the same `config/TokenValidator` as the REST filter (principal name = userId), SUBSCRIBE only to `/user/notification/*` and `/notification/health`, SEND is always rejected. Simple broker prefix is only `/notification` (user destination prefix `/user`, app prefix `/app`), heartbeats 10 s/10 s via the `messageBrokerTaskScheduler`. `NotificationService` sends after commit (`TransactionSynchronization`), see root `CLAUDE.md`. The broker message converter uses the injected Spring `ObjectMapper` (never `new ObjectMapper()`), so payloads with `LocalDate`/`Date` serialize like REST; pinned by `WebSocketConfigIntegrationSpec` (DIV-135).
 - **Scheduling** (`@EnableScheduling` in `config/SchedulingConfig`, switched off with `app.scheduling.enabled=false` — only the `test` profile does that): cron expressions come from properties so dev runs them aggressively and prod sparingly.
   - `CartService` recurring-cart job (`task.recurringCart.schedule`) — materializes new `Cart`s from active `CartTemplate`s. Recurrence is modeled as a `CartTemplate` (with `RecurrenceType`, `nextExecutionDate`, `active`); a one-off cart has no template (`RecurrenceType.NONE`). See `../docs/sketches` in the repo root.
@@ -133,6 +133,14 @@ Standard layered Spring MVC: **Controller → Service → Repository (Spring Dat
   - Known limits: "today" for recurring carts (scheduler, first occurrence of a new template) is the UTC day, so a user west of UTC may see a preview that differs from the stored next date in the evening; membership start/end are UTC days.
 - **Validation**: custom `@ValidEmail` constraint (`validator/`) on auth/user DTOs. New passwords (registration, password change, reset) must have at least 6 characters and no whitespace (JavaScript `\s`, like the app forms): `VerificationService.verifyNewPasswordIsValid` → 400 `INVALID_PASSWORD`; login does not check the rule. Enums such as `RecurrenceType` and `SessionRevokeReason` live in `constants/`.
 - **Health**: Spring Actuator exposes only `/actuator/health`.
+- **App configuration** (DIV-152): public `GET /api/app/config` (`AppConfigService`, `Cache-Control: no-cache`) returns
+  `backendVersion` (from `BuildProperties`, i.e. the `build-info` goal in `pom.xml`; `null` plus a startup WARN only
+  in builds without Maven) and `android` (`latestVersion`, `latestVersionCode`, `minSupportedVersionCode`,
+  `downloadUrl`; `null` while off). The values come from `config/AndroidUpdateProperties` (`app.android-update.*`):
+  dev has example values, test its own, prod only the Railway variables `APP_ANDROID_*` and an allowlist of download
+  hosts that stays empty until the website domain is fixed. When on, an invalid or missing value stops the startup.
+  Tests: `AndroidUpdatePropertiesSpec`, `AndroidUpdateProfilesSpec` (loads the real profile files), `AppConfigServiceSpec`,
+  `AppConfigControllerApiSpec`. When to change the values: `RELEASE.md` → App configuration.
 
 ### Database / Liquibase
 
