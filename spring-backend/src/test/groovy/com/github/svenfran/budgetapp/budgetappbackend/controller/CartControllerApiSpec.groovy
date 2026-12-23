@@ -52,6 +52,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * X3  auth-error-message.ts Login/Registrierung     400  DEVICE_ID_REQUIRED                    'DeviceId is required'                     AuthenticationControllerApiSpec
  * S1  group.service.ts updateGroup (DIV-77)         409  CURRENCY_CHANGE_CONFIRMATION_REQUIRED 'Changing the currency of a group with bookings requires confirmation'  GroupControllerApiSpec
  * G1  group.service.ts addGroup (DIV-133)          400  GROUP_START_DATE_INVALID              'Group start date must not be in the future'  GroupControllerApiSpec
+ * G2  group.service.ts removeMemberFromGroup, anderes Mitglied (DIV-162)
+ *                                                   403  NOT_GROUP_MEMBER                      'User with Id <id> is not a member of the Group'  GroupControllerApiSpec
+ * G3  group.service.ts removeMemberFromGroup, eigener Austritt (DIV-162)
+ *                                                   403  NOT_GROUP_OWNER_OR_MEMBER             'User with ID <id> is either a member nor the owner of the group'  GroupControllerApiSpec
  * R1  auth-error-message.ts Login (DIV-64)         429  TOO_MANY_LOGIN_ATTEMPTS               'Too many login attempts'                  AuthenticationControllerApiSpec
  * P1  userprofile.service.ts confirmPasswordReset   400  PASSWORD_RESET_CODE_INVALID           'Invalid or expired password reset code'   PasswordResetControllerApiSpec
  * P2  userprofile.service.ts request/confirmPasswordReset (DIV-121)
@@ -78,6 +82,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * I5–I8 (DIV-134): Beteiligungsbeginn per Code; ausgewertet erst ab S4 (DIV-135), ältere App-Versionen senden weder
  * Body noch Bestätigung (I5/I6 treten für sie nicht auf; bei Codes mit festem Datum erhalten sie I7/I8 mit Legacy-Text).
  * Details: I6 details.costShareStart (auch null), I8 details.costShareStart und details.startResult.
+ * G2/G3 (DIV-162): veralteter Client-Stand beim Entfernen bzw. Austreten. Das Frontend wertet beide nur bei Status 403
+ * aus: G2 nur beim Entfernen eines anderen Mitglieds (lädt die Mitglieder still nach, Hinweis nur bei bestätigter
+ * Entfernung), G3 nur beim eigenen Austritt (entfernt die Gruppe lokal). G2 beim eigenen Austritt (inzwischen Owner) und
+ * ältere App-Versionen: allgemeine Fehlermeldung. G2 deckt „Owner entfernt #kandidat“, G3 „Ehemaliges Mitglied tritt
+ * erneut aus“ und „Außenstehender entfernt sich selbst“ (DIV-54).
  * R1/P2: Das Frontend erkennt 429 am Status (alle App-Versionen), nicht am Code; die Restzeit steht im Header
  * Retry-After (per CORS freigegeben). Code und Text sind trotzdem gepinnt. P2 gilt für das Stundenlimit und für einen
  * Reset-Code, der nach 5 Fehlversuchen gesperrt ist (Retry-After = Restlaufzeit des Codes).

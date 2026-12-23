@@ -243,6 +243,30 @@ class GroupControllerApiSpec extends IntegrationSpec implements ApiRequests {
         0 * notificationService._
     }
 
+    def "Ehemaliges Mitglied tritt erneut aus: 403 NOT_GROUP_OWNER_OR_MEMBER (DIV-162, Vertrag G3), ohne Header Text"() {
+        given: "Ben ist schon ausgetreten (z. B. auf einem anderen Gerät), die App kennt den alten Stand"
+        def ben = fixtures.user()
+        def cleo = fixtures.user()
+        def wg = fixtures.group(members: [ben, cleo])
+        def body = [id: wg.group.id, member: [id: ben.id]]
+        send(post('/api/groups/remove-member-from-group'), user: ben, body: body)
+        LOG.info('Szenario: Gruppe {}, Owner {}, Mitglied Cleo {}; Ben {} ist schon ausgetreten und tritt erneut aus',
+                wg.group.id, wg.owner.id, cleo.id, ben.id)
+
+        when:
+        def mitCode = send(post('/api/groups/remove-member-from-group').header('X-Error-Format', 'json'), user: ben, body: body)
+        def code = json(mitCode).code
+        def legacy = send(post('/api/groups/remove-member-from-group'), user: ben, body: body)
+        LOG.info('Antwort: {} {}; ohne Header {} "{}"', mitCode.status, code, legacy.status, legacy.contentAsString)
+
+        then:
+        mitCode.status == 403
+        code == 'NOT_GROUP_OWNER_OR_MEMBER'
+        legacy.status == 403
+        legacy.contentAsString == "User with ID ${ben.id} is either a member nor the owner of the group".toString()
+        0 * notificationService._
+    }
+
     def "Owner entfernt #kandidat: 403 NOT_GROUP_MEMBER (DIV-53, DIV-55), ohne Header Text"() {
         given: "das ehemalige Mitglied hat der Owner vorher entfernt"
         def ben = fixtures.user()
