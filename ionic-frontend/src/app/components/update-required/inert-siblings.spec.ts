@@ -48,6 +48,16 @@ describe('shieldSiblings (DIV-153)', () => {
     expect(menu.hasAttribute('inert')).toBeTrue();
   });
 
+  it('Inhalte, die nachträglich im Pflichtscreen erscheinen, bleiben erreichbar (Codex-Review F-002)', async () => {
+    shieldSiblings(root, keep);
+    const wrapper = keep.appendChild(document.createElement('div'));
+    const hint = wrapper.appendChild(document.createElement('p'));
+    await observed();
+
+    expect(wrapper.hasAttribute('inert')).toBeFalse();
+    expect(hint.hasAttribute('inert')).toBeFalse();
+  });
+
   it('Aufheben entfernt nur selbst gesetztes inert und beobachtet nicht weiter', async () => {
     outlet.setAttribute('inert', '');
     const shield = shieldSiblings(root, keep);

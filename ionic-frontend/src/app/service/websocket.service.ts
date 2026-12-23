@@ -91,13 +91,17 @@ export class WebSocketService {
     @Inject(DEVICE_ID) private deviceId: Promise<string>,
   ) {}
 
-  /** Beginnt eine logische Verbindungssitzung (Login bzw. Nutzerwechsel). */
-  async connect(authorization: AuthorizationProvider): Promise<void> {
+  /**
+   * Beginnt eine logische Verbindungssitzung (Login bzw. Nutzerwechsel). Mit `reportFirstConnect` meldet schon der erste
+   * erfolgreiche Connect `reconnected$` (Aufhebung der Update-Sperre, DIV-153: Resync erst nach den Subscriptions).
+   */
+  async connect(authorization: AuthorizationProvider, options: { reportFirstConnect?: boolean } = {}): Promise<void> {
     if (this.client?.active) {
       return;
     }
     const request = ++this.latestRequest;
     this.resetSession();
+    this.missedConnect = options.reportFirstConnect === true;
     this.authorization = authorization;
     await this.open(request);
   }

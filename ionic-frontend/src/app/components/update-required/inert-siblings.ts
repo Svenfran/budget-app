@@ -29,7 +29,8 @@ export function shieldSiblings(root: Element, keep: Element): InertShield {
   nativeChildren(root).forEach(mark);
   const observer = new MutationObserver(records => records.forEach(record => {
     if (record.type === 'childList') {
-      record.addedNodes.forEach(node => { if (node instanceof Element) mark(node); });
+      // nur neue direkte Kinder (Overlays); Inhalte, die im Pflichtscreen selbst erscheinen, bleiben erreichbar
+      if (record.target === root) record.addedNodes.forEach(node => { if (node instanceof Element) mark(node); });
     } else if (record.target instanceof Element && record.target.parentElement === root) {
       // Ionic entfernt `inert` nach der Einblend-Animation eines Overlays wieder: erneut setzen
       mark(record.target);

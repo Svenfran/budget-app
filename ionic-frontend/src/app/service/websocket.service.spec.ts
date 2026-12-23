@@ -254,6 +254,27 @@ describe('WebSocketService', () => {
       expect(reconnected).not.toHaveBeenCalled();
     }));
 
+    it('reportFirstConnect (DIV-153): schon der erste Connect meldet reconnected$, nach den Subscriptions; nur in dieser Sitzung', fakeAsync(() => {
+      service.subscribe('/user/notification/update-group', () => undefined, { owner: 'app' });
+      let subscribedAtEvent = null as string[] | null;
+      service.reconnected$.subscribe(() => subscribedAtEvent = clients[clients.length - 1].subscriptions.map(s => s.topic));
+
+      service.connect(bearer, { reportFirstConnect: true });
+      flushMicrotasks();
+      const client = clients[clients.length - 1];
+      client.runBeforeConnect();
+      flushMicrotasks();
+      client.simulateConnect();
+
+      expect(subscribedAtEvent).toEqual(['/user/notification/update-group']);
+
+      subscribedAtEvent = null;
+      service.disconnect();
+      flushMicrotasks();
+      connected();
+      expect(subscribedAtEvent).withContext('nächste Sitzung ohne Option').toBeNull();
+    }));
+
     it('mehrfaches retry: Backoff 5, 10, 30, dann alle 60 s; zurückgesetzt erst nach erfolgreichem Connect', fakeAsync(() => {
       connect(sequence(RETRY));
       const abstaende: number[] = [];

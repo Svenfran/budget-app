@@ -118,6 +118,17 @@ describe('UpdateRequiredComponent (DIV-153)', () => {
     expect(el().querySelector('.update-required__recheck ion-spinner')).not.toBeNull();
   });
 
+  it('ein später erscheinender Hinweis ist nicht inert (Codex-Review F-002)', async () => {
+    await render();
+    fixture.componentRef.setInput('hint', 'open_failed');
+    fixture.detectChanges();
+    await settle();
+
+    const hint = el().querySelector('.update-required__hint')!;
+    expect(hint).not.toBeNull();
+    expect(hint.closest('[inert]')).toBeNull();
+  });
+
   it('macht Menü und Seiten inert, fokussiert den Titel und gibt beim Ausblenden frei', async () => {
     await render();
 

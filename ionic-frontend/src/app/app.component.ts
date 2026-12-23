@@ -104,10 +104,12 @@ export class AppComponent implements OnDestroy {
   ) {
     this.initializeApp();
 
-    // Update-Sperre (DIV-153): Live-Sync anhalten bzw. nach Aufhebung wieder aufnehmen
+    // Update-Sperre (DIV-153): Live-Sync anhalten bzw. nach Aufhebung wieder aufnehmen. `required` wird mitverfolgt, weil
+    // ein Restore, der erst nach dem Login eine Sperre liefert, `syncBlocked` nicht ändert (vorher schon „ungeklärt")
     effect(() => {
       const blocked = this.appUpdate.syncBlocked();
-      untracked(() => blocked ? this.pauseSync() : this.resumeSync());
+      const required = this.appUpdate.state().kind === 'required';
+      untracked(() => blocked ? this.pauseSync(required) : this.resumeSync());
     });
 
     // Update-Hinweise (DIV-153): optionalen Dialog an den Zustand binden, Pflichtscreen-Hinweis zurücksetzen
@@ -232,7 +234,8 @@ export class AppComponent implements OnDestroy {
           this.disconnectSocket();
         }
         this.connectedUserId = user.id;
-        this.syncPaused = false;
+        // Login während einer bekannten Sperre: was ab jetzt verpasst wird, holt der Resync bei Aufhebung nach
+        this.syncPaused = this.appUpdate.state().kind === 'required';
         this.subscribeToTopics();
         // während der Update-Sperre (DIV-153) nicht verbinden; resumeSync() verbindet nach der Aufhebung
         if (!this.appUpdate.syncBlocked()) this.connectSocket();
@@ -278,10 +281,13 @@ export class AppComponent implements OnDestroy {
     }
   }
 
-  /** WebSocket für den angemeldeten Nutzer verbinden (DIV-65: vor jedem (Re-)Connect gültigen Access Token holen). */
-  private connectSocket() {
+  /**
+   * WebSocket für den angemeldeten Nutzer verbinden (DIV-65: vor jedem (Re-)Connect gültigen Access Token holen). Mit
+   * `resyncOnConnect` meldet schon der erste Connect `reconnected$` und löst so den Resync nach den Subscriptions aus.
+   */
+  private connectSocket(resyncOnConnect = false) {
     this.socketRequested = true;
-    this.webSocketService.connect(() => this.authService.webSocketAuthorization());
+    this.webSocketService.connect(() => this.authService.webSocketAuthorization(), { reportFirstConnect: resyncOnConnect });
   }
 
   private disconnectSocket() {
@@ -289,26 +295,29 @@ export class AppComponent implements OnDestroy {
     this.webSocketService.disconnect();
   }
 
-  /** Update-Sperre (DIV-153): Verbindung trennen und Resync verwerfen; Haken pausiert der ShoppinglistService selbst. */
-  private pauseSync() {
+  /**
+   * Update-Sperre (DIV-153): Verbindung trennen und Resync verwerfen; Haken pausiert der ShoppinglistService selbst. Nur
+   * eine bekannte Pflicht (`required`) merkt den Resync vor – solange der Start nur ungeklärt ist, lädt der Login ohnehin.
+   */
+  private pauseSync(required: boolean) {
     if (this.connectedUserId === null) return;
-    this.syncPaused = true;
+    if (required) this.syncPaused = true;
     this.resyncThrottle.reset();
     if (this.socketRequested) this.disconnectSocket();
   }
 
   /**
-   * Aufhebung der Update-Sperre (DIV-153): für die aktuelle Sitzung verbinden, ausstehende Haken nachsenden und – wenn
-   * der Sync angehalten war – die live-gesyncten Daten still neu laden (der erste Connect meldet kein `reconnected$`).
+   * Aufhebung der Update-Sperre (DIV-153): für die aktuelle Sitzung verbinden und ausstehende Haken nachsenden. War der
+   * Sync angehalten, meldet der erste Connect `reconnected$`: der Resync läuft so erst, wenn die Subscriptions stehen
+   * (Codex-Implementierungsreview F-003), und nicht zusätzlich sofort (die Drossel wurde beim Anhalten zurückgesetzt).
    */
   private resumeSync() {
     if (this.connectedUserId === null) return;
-    if (!this.socketRequested) this.connectSocket();
+    const paused = this.syncPaused;
+    this.syncPaused = false;
+    if (!this.socketRequested) this.connectSocket(paused);
+    else if (paused) this.resyncThrottle.request();
     this.shoppinglistService.retryPendingCompletions();
-    if (this.syncPaused) {
-      this.syncPaused = false;
-      this.resyncLiveData();
-    }
   }
 
   /**

@@ -224,22 +224,81 @@ describe('AppComponent – Update-Sperre und Sync (DIV-153)', () => {
     settle();
   }));
 
-  it('Aufhebung der Sperre: genau ein connect, Resync und Nachsenden', fakeAsync(() => {
+  /** Hebt die Sperre per Prüfung auf; danach meldet der (Fake-)Socket den ersten Connect als `reconnected$`. */
+  function liftLockAndConnect() {
+    socket.connect.calls.reset();
+    groups.getGroupsForSideNav.calls.reset();
+    shopping.retryPendingCompletions.calls.reset();
+    void appUpdate.check();
+    settle();
+    answerConfig(null);
+  }
+
+  function socketConnects() {
+    socket.isConnected.and.returnValue(true);
+    socket.reconnected$.next();
+    settle();
+  }
+
+  it('Aufhebung der Sperre: genau ein connect mit Resync nach dem Connect, Nachsenden sofort', fakeAsync(() => {
     configure();
     start();
     login();
     answerConfig(LOCK);
-    socket.connect.calls.reset();
-    groups.getGroupsForSideNav.calls.reset();
-    shopping.retryPendingCompletions.calls.reset();
 
-    void appUpdate.check();
-    settle();
-    answerConfig(null);
+    liftLockAndConnect();
 
-    expect(socket.connect).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledOnceWith(jasmine.any(Function), { reportFirstConnect: true });
     expect(shopping.retryPendingCompletions).toHaveBeenCalled();
-    expect(groups.getGroupsForSideNav).toHaveBeenCalledWith(jasmine.objectContaining({ silent: true }));
+    expect(groups.getGroupsForSideNav).withContext('Resync erst nach dem Connect (F-003)').not.toHaveBeenCalled();
+
+    socketConnects();
+    expect(groups.getGroupsForSideNav).toHaveBeenCalledOnceWith(jasmine.objectContaining({ silent: true }));
+  }));
+
+  it('Login während einer gespeicherten Sperre: Aufhebung holt den Resync nach (Codex-Review F-001)', fakeAsync(() => {
+    configure({ [APP_UPDATE_STORAGE.CONFIG]: LOCK });
+    start();
+    login();
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    liftLockAndConnect();
+    expect(socket.connect).toHaveBeenCalledOnceWith(jasmine.any(Function), { reportFirstConnect: true });
+
+    socketConnects();
+    expect(groups.getGroupsForSideNav).toHaveBeenCalledOnceWith(jasmine.objectContaining({ silent: true }));
+  }));
+
+  it('Nutzerwechsel während der Sperre: Aufhebung verbindet einmal für den neuen Nutzer und resynct (F-001)', fakeAsync(() => {
+    configure();
+    start();
+    login();
+    answerConfig(LOCK);
+    login({ ...aLoggedInUser(), id: 999 });
+
+    liftLockAndConnect();
+    expect(socket.connect).toHaveBeenCalledOnceWith(jasmine.any(Function), { reportFirstConnect: true });
+
+    socketConnects();
+    expect(groups.getGroupsForSideNav).toHaveBeenCalledOnceWith(jasmine.objectContaining({ silent: true }));
+  }));
+
+  it('Login noch vor dem Restore, Restore ohne Sperre: normaler connect ohne zusätzlichen Resync', fakeAsync(() => {
+    configure();
+    let release!: (value: unknown) => void;
+    const original = storage.getItem.bind(storage);
+    const pending = new Promise<unknown>(resolve => release = resolve);
+    spyOn(storage, 'getItem').and.callFake(<T>(key: string) =>
+      (key === APP_UPDATE_STORAGE.CONFIG ? pending : original<T>(key)) as Promise<T | null>);
+    start();
+    login();
+    groups.getGroupsForSideNav.calls.reset();
+
+    release(null);
+    settle();
+
+    expect(socket.connect).toHaveBeenCalledOnceWith(jasmine.any(Function), { reportFirstConnect: false });
+    expect(groups.getGroupsForSideNav).not.toHaveBeenCalled();
   }));
 
   describe('verzögerter Restore (Codex-Review 2 F-001)', () => {
