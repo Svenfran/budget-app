@@ -33,8 +33,11 @@ Project-specific details live in the sub-project files — read the relevant one
     and `/actuator/health`; on a 401 it refreshes once and retries. The backend uses `Accept-Language` for i18n and
     `DeviceId` to bind a session to a device.
   - **App configuration (DIV-152):** public `GET /api/app/config` with `backendVersion` and the Android update values
-    (`android`, `null` while off); the app evaluates it from DIV-153 on. Details: `spring-backend/CLAUDE.md`,
-    operation: `RELEASE.md` → App configuration.
+    (`android`, `null` while off). The app (DIV-153) compares its installed `versionCode` with it on start, resume
+    (max. once per hour) and manually: below `minSupportedVersionCode` a non-skippable update screen and no WebSocket,
+    resync or resends; below `latestVersionCode` an optional hint; the download page opens in the external browser.
+    Details: `spring-backend/CLAUDE.md`, `ionic-frontend/CLAUDE.md` → App updates, operation: `RELEASE.md` → App
+    configuration.
   - **Status codes:** unauthenticated requests to protected paths get **401** `UNAUTHENTICATED`. Business rule
     violations stay 403, failed logins stay 403 with an empty body.
   - **Group invitations (DIV-125):** the owner manages one code per group (`/api/groups/{groupId}/invitation`); any
