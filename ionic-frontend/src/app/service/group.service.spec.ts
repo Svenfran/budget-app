@@ -1398,6 +1398,14 @@ describe('GroupService', () => {
 
   describe('removeMemberFromGroup', () => {
     const removeMember = (member = aUser()) => ({ id: 1, name: 'WG', member });
+    const overviewUrl = `${api}/overview`;
+
+    /** Seitenleiste wie beim App-Start vollständig laden, damit `groupsLoaded()` gilt (nur in `fakeAsync`). */
+    function loadSideNav(groups: Group[]): void {
+      service.getGroupsForSideNav();
+      http.expectOne(`${api}/sidenav`).flush(groups);
+      flushMicrotasks();
+    }
 
     it('aktualisiert nach dem Entfernen Mitgliederzahl und geladene Mitgliederliste und meldet die Änderung', async () => {
       const { overview, sideNav } = givenGroups();
@@ -1432,13 +1440,52 @@ describe('GroupService', () => {
       expect(ids(service.groupOverviewList())).toEqual([2, 3]);
       expect(service.activeGroupId()).toBe(urlaub.id);
       expect(navigate).not.toHaveBeenCalled();
+      // DIV-162 (Phase 5): Übersicht still vom Server nachladen, wie beim 403 „schon ausgetreten“
+      http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
+      expect(ids(service.groupOverviewList())).toEqual([urlaub.id]);
+    });
+
+    it('setzt nach dem eigenen Austritt „keine Gruppen“ nicht aus einer leeren Übersicht, solange die geladene Seitenleiste eine andere Gruppe enthält', fakeAsync(() => {
+      const wg = aGroup({ id: 1, name: 'WG' });
+      const urlaub = aGroup({ id: 2, name: 'Urlaub' });
+      loadSideNav([wg, urlaub]);
+      service.activeGroup.set(wg);
+      service.groupOverviewList.set([]);
+      let ok: boolean | undefined;
+
+      service.removeMemberFromGroup(removeMember({ id: me.id, userName: me.name })).then(r => ok = r);
+      http.expectOne(`${api}/remove-member-from-group`).flush(someMembers({ id: 1, members: [] }));
+      flushMicrotasks();
+
+      expect(ok).toBeTrue();
+      expect(service.activeGroupId()).toBe(urlaub.id);
+      expect(service.hasNoGroups()).toBeFalse();
+      expect(navigate).not.toHaveBeenCalled();
+      http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
+    }));
+
+    it('ändert nach einer Erfolgsantwort aus einer beendeten Sitzung nichts und meldet false', async () => {
+      const { overview, sideNav, wg } = givenGroups();
+      service.activeGroup.set(wg);
+      const members = someMembers({ id: 1 });
+      service.groupMembers.set(members);
+      const updatesBefore = service.memberUpdated();
+
+      const result = service.removeMemberFromGroup(removeMember({ id: me.id, userName: me.name }));
+      service.session.update(s => s + 1);
+      http.expectOne(`${api}/remove-member-from-group`).flush(someMembers({ id: 1, members: [] }));
+
+      expect(await result).toBeFalse();
+      expect(service.groupOverviewList()).toEqual(overview);
+      expect(service.groupsSideNav()).toEqual(sideNav);
+      expect(service.groupMembers()).toBe(members);
+      expect(service.memberUpdated()).toBe(updatesBefore);
     });
 
     it('leitet nach dem eigenen Austritt aus der letzten Gruppe zur Ersteinrichtung', fakeAsync(() => {
       const only = aGroup({ id: 1 });
-      service.groupsSideNav.set([only]);
+      loadSideNav([only]);
       service.groupOverviewList.set([anOverview(only)]);
-      service.activeGroup.set(only);
       let ok: boolean | undefined;
 
       service.removeMemberFromGroup(removeMember({ id: me.id, userName: me.name })).then(r => ok = r);
@@ -1451,6 +1498,7 @@ describe('GroupService', () => {
       expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
       expect(service.hasNoGroups()).toBeTrue();
       expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
+      http.expectOne(overviewUrl).flush([]);
     }));
 
     it('lässt Übersicht, Mitglieder und Zähler bei einem Fehler unverändert, meldet false und zeigt einen Hinweis', async () => {
@@ -1474,7 +1522,6 @@ describe('GroupService', () => {
     describe('veralteter Stand (DIV-162)', () => {
       const removeUrl = `${api}/remove-member-from-group`;
       const membersUrl = `${api}/members/1`;
-      const overviewUrl = `${api}/overview`;
       const errorBody = (code: string) => ({ code, message: 'veraltet' });
       const leaveMyself = () => removeMember({ id: me.id, userName: me.name });
 
@@ -1580,13 +1627,6 @@ describe('GroupService', () => {
           http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
           expect(ids(service.groupOverviewList())).toEqual([urlaub.id]);
         });
-
-        /** Seitenleiste wie beim App-Start vollständig laden, damit `groupsLoaded()` gilt. */
-        function loadSideNav(groups: Group[]): void {
-          service.getGroupsForSideNav();
-          http.expectOne(`${api}/sidenav`).flush(groups);
-          flushMicrotasks();
-        }
 
         it('leitet nach dem Austritt aus der letzten Gruppe zur Ersteinrichtung', fakeAsync(() => {
           const only = aGroup({ id: 1 });

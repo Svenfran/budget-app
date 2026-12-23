@@ -769,6 +769,8 @@ export class GroupService {
    * eigener Austritt mit `NOT_GROUP_OWNER_OR_MEMBER` (schon nicht mehr Mitglied) wirkt wie ein erfolgreicher Austritt
    * (`true`, kein Toast); Entfernen eines anderen mit `NOT_GROUP_MEMBER` lädt die Mitglieder still nach und zeigt nur dann
    * einen Hinweis (`true`), wenn die übernommene Serverantwort die Person nicht mehr enthält. Alles andere: Fehler-Toast.
+   * Eine Erfolgsantwort aus einer inzwischen beendeten Sitzung ändert nichts (`false`). Eigener Austritt (Erfolg wie 403)
+   * endet gleich: `finishOwnLeave`.
    */
   removeMemberFromGroup(removeMemberDto: RemoveMemberDto): Promise<boolean> {
     const isCurrent = this.sessionGuard();
@@ -779,18 +781,16 @@ export class GroupService {
       .post<GroupMembers>(this.removeMemberUrl, removeMemberDto)
       .subscribe({
         next: (result) => {
+          if (!isCurrent()) return resolve(false);
           this.groupOverviewList.update(groups => groups.map(gr =>
             gr.id === result.id ? {...gr, memberCount: result.members.length} : gr
           ));
           this.groupMembers.update(members => applyMembersChange(members, result));
 
           if (this.isOwnRemoval(removeMemberDto)) {
-            this.removeOwnGroupLocally(removeMemberDto.id);
-          }
-          this.triggerUpdate();
-
-          if (this.groupOverviewList().length === 0) {
-            this.enterNoGroupsState();
+            this.finishOwnLeave(removeMemberDto.id, isCurrent);
+          } else {
+            this.triggerUpdate();
           }
           resolve(true);
         },
@@ -805,7 +805,8 @@ export class GroupService {
               this.reloadGroupsSilently(isCurrent);
               return resolve(false);
             }
-            this.leaveAlreadyLeftGroup(removeMemberDto.id, isCurrent);
+            console.warn("Already left group, removing it locally:", removeMemberDto.id);
+            this.finishOwnLeave(removeMemberDto.id, isCurrent);
             return resolve(true);
           }
           if (!own && code === API_ERROR_CODES.NOT_GROUP_MEMBER) {
@@ -846,13 +847,12 @@ export class GroupService {
   }
 
   /**
-   * DIV-162: eigener Austritt, den der Server schon kennt – wie der Erfolgsfall, nur ohne Antwort-Mitgliederliste. Die
-   * Übersicht wird still neu geladen (ersetzt einen durch die lokale Entfernung verworfenen Abruf). „Keine Gruppen“ nur aus
-   * einer vollständig geladenen Seitenleiste, wie der WebSocket-Handler in `AppComponent`; vor dem ersten Laden entscheidet
-   * der laufende Abruf, den `markGroupsChanged()` neu startet (Codex-Implementierungsreview 2, F-001).
+   * Abschluss des eigenen Austritts (Erfolg oder 403 „schon ausgetreten“, DIV-162): Gruppe lokal entfernen, Änderung
+   * melden und die Übersicht still neu laden (ersetzt einen durch die lokale Entfernung verworfenen Abruf). „Keine Gruppen“
+   * nur aus einer vollständig geladenen Seitenleiste, wie der WebSocket-Handler in `AppComponent`; vor dem ersten Laden
+   * entscheidet der laufende Abruf, den `markGroupsChanged()` neu startet (Codex-Implementierungsreview 2, F-001).
    */
-  private leaveAlreadyLeftGroup(groupId: number, isCurrent: () => boolean): void {
-    console.warn("Already left group, removing it locally:", groupId);
+  private finishOwnLeave(groupId: number, isCurrent: () => boolean): void {
     this.removeOwnGroupLocally(groupId);
     this.triggerUpdate();
     this.getGroupsForOverview({ silent: true, isCurrent });
