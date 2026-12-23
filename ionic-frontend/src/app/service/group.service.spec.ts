@@ -1631,6 +1631,27 @@ describe('GroupService', () => {
         });
       }
 
+      it('entfernt nichts lokal, wenn sich die eigenen Gruppen seit dem Austritts-Request bestätigt geändert haben (z. B. erneuter Beitritt)', async () => {
+        const { wg, urlaub, sideNav, overview } = givenGroups();
+        service.activeGroup.set(wg);
+
+        const result = service.removeMemberFromGroup(leaveMyself());
+        // bestätigte Gruppenänderung während des Requests (Beitritt per Code, WebSocket-Handler)
+        service.markGroupsChanged();
+        http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+
+        expect(await result).toBeFalse();
+        expect(service.groupsSideNav()).toEqual(sideNav);
+        expect(service.groupOverviewList()).toEqual(overview);
+        expect(service.activeGroupId()).toBe(wg.id);
+        expect(alerts.showToast).not.toHaveBeenCalled();
+        // stattdessen still vom Server abgleichen
+        http.expectOne(`${api}/sidenav`).flush([wg, urlaub]);
+        http.expectOne(overviewUrl).flush([anOverview(wg), anOverview(urlaub)]);
+        expect(ids(service.groupsSideNav())).toEqual([wg.id, urlaub.id]);
+        expect(ids(service.groupOverviewList())).toEqual([wg.id, urlaub.id]);
+      });
+
       const genericCases: { name: string, own: boolean, body: string | object, status: { status: number, statusText: string } }[] = [
         { name: 'eigener Austritt mit NOT_GROUP_MEMBER (inzwischen Owner)', own: true, body: errorBody('NOT_GROUP_MEMBER'), status: forbidden },
         { name: 'Entfernen eines anderen mit NOT_GROUP_OWNER_OR_MEMBER', own: false, body: errorBody('NOT_GROUP_OWNER_OR_MEMBER'), status: forbidden },
@@ -1734,6 +1755,32 @@ describe('GroupService – Anmelde-Sitzung (DIV-36)', () => {
     session.next(aLoggedInUser({ id: 8 }));
     expect(service.session()).withContext('Nutzerwechsel').toBe(start + 4);
   });
+
+  // DIV-162 (Implementierungsreview F-001): die Einordnung „eigener Austritt“ darf nicht mit dem neuen Nutzer erfolgen
+  for (const code of ['NOT_GROUP_OWNER_OR_MEMBER', 'NOT_GROUP_MEMBER']) {
+    it(`removeMemberFromGroup: verspätete 403 ${code} nach Nutzerwechsel ändert nichts und zeigt keinen Toast`, async () => {
+      const http = TestBed.inject(HttpTestingController);
+      const alerts = TestBed.inject(AlertService) as jasmine.SpyObj<AlertService>;
+      const anna = aLoggedInUser({ id: 7, name: 'Anna' });
+      const ben = aLoggedInUser({ id: 8, name: 'Ben' });
+      session.next(anna);
+      const wg = aGroup({ id: 1, name: 'WG' });
+      service.groupsSideNav.set([wg]);
+      service.groupOverviewList.set([aGroupOverview({ id: 1, name: 'WG' })]);
+      // NOT_GROUP_OWNER_OR_MEMBER: Anna tritt aus; NOT_GROUP_MEMBER: Anna entfernt Ben – nach dem Wechsel ist Ben angemeldet
+      const member = code === 'NOT_GROUP_OWNER_OR_MEMBER' ? { id: anna.id, userName: anna.name } : { id: ben.id, userName: ben.name };
+
+      const result = service.removeMemberFromGroup({ id: 1, name: 'WG', member });
+      session.next(ben);
+      http.expectOne(`${environment.apiBaseUrl}/api/groups/remove-member-from-group`)
+        .flush({ code, message: 'veraltet' }, { status: 403, statusText: 'Forbidden' });
+
+      expect(await result).toBeFalse();
+      expect(service.groupsSideNav().map(g => g.id)).toEqual([1]);
+      expect(alerts.showToast).not.toHaveBeenCalled();
+      http.verify();
+    });
+  }
 
   it('sessionGuard (Resync-isCurrent) bleibt bei erneuter Emission desselben Nutzers gültig', () => {
     session.next(aLoggedInUser({ id: 7 }));

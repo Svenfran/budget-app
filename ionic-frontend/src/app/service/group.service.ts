@@ -772,6 +772,9 @@ export class GroupService {
    */
   removeMemberFromGroup(removeMemberDto: RemoveMemberDto): Promise<boolean> {
     const isCurrent = this.sessionGuard();
+    // DIV-162 (Implementierungsreview F-002): eine seither bestätigte Änderung der eigenen Gruppen (z. B. erneuter Beitritt)
+    // darf eine verspätete 403 zum eigenen Austritt nicht mehr lokal rückgängig machen
+    const groupsChangeAtStart = this.groupsChangeCount;
     return new Promise(resolve => this.http
       .post<GroupMembers>(this.removeMemberUrl, removeMemberDto)
       .subscribe({
@@ -793,14 +796,19 @@ export class GroupService {
         },
         error: (err) => {
           const code = err?.status === 403 ? apiErrorCode(err) : null;
+          const staleStateCode = code === API_ERROR_CODES.NOT_GROUP_OWNER_OR_MEMBER || code === API_ERROR_CODES.NOT_GROUP_MEMBER;
+          // Sitzung vor der Einordnung prüfen: `own` vergleicht mit dem jetzt angemeldeten Nutzer (Review F-001)
+          if (staleStateCode && !isCurrent()) return resolve(false);
           const own = this.isOwnRemoval(removeMemberDto);
           if (own && code === API_ERROR_CODES.NOT_GROUP_OWNER_OR_MEMBER) {
-            if (!isCurrent()) return resolve(false);
+            if (groupsChangeAtStart !== this.groupsChangeCount) {
+              this.reloadGroupsSilently(isCurrent);
+              return resolve(false);
+            }
             this.leaveAlreadyLeftGroup(removeMemberDto.id);
             return resolve(true);
           }
           if (!own && code === API_ERROR_CODES.NOT_GROUP_MEMBER) {
-            if (!isCurrent()) return resolve(false);
             this.confirmAlreadyRemovedMember(removeMemberDto, isCurrent).then(resolve);
             return;
           }
@@ -825,6 +833,16 @@ export class GroupService {
     this.markGroupsChanged();
     this.overviewRequestSeq++;
     this.updateActiveGroup(this.groupsSideNav(), this.activeGroup());
+  }
+
+  /**
+   * DIV-162: Die eigenen Gruppen haben sich seit dem Austritts-Request bestätigt geändert – der lokale Stand ist neuer als die
+   * 403. Nichts lokal entfernen, sondern Seitenleiste und Übersicht still vom Server abgleichen (ohne Toast).
+   */
+  private reloadGroupsSilently(isCurrent: () => boolean): void {
+    console.warn("Leave answered 403 after a newer group change, reloading groups instead of removing locally");
+    this.getGroupsForSideNav({ silent: true, isCurrent });
+    this.getGroupsForOverview({ silent: true, isCurrent });
   }
 
   /** DIV-162: eigener Austritt, den der Server schon kennt – wie der Erfolgsfall, nur ohne Antwort-Mitgliederliste. */
