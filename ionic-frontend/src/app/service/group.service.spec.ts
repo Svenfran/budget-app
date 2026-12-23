@@ -1576,13 +1576,22 @@ describe('GroupService', () => {
           expect(service.memberUpdated()).toBe(updatesBefore + 1);
           expect(alerts.showToast).not.toHaveBeenCalled();
           expect(navigate).not.toHaveBeenCalled();
+          // Übersicht still vom Server nachladen (Review 2, F-001)
+          http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
+          expect(ids(service.groupOverviewList())).toEqual([urlaub.id]);
         });
+
+        /** Seitenleiste wie beim App-Start vollständig laden, damit `groupsLoaded()` gilt. */
+        function loadSideNav(groups: Group[]): void {
+          service.getGroupsForSideNav();
+          http.expectOne(`${api}/sidenav`).flush(groups);
+          flushMicrotasks();
+        }
 
         it('leitet nach dem Austritt aus der letzten Gruppe zur Ersteinrichtung', fakeAsync(() => {
           const only = aGroup({ id: 1 });
-          service.groupsSideNav.set([only]);
+          loadSideNav([only]);
           service.groupOverviewList.set([anOverview(only)]);
-          service.activeGroup.set(only);
           let ok: boolean | undefined;
 
           service.removeMemberFromGroup(leaveMyself()).then(r => ok = r);
@@ -1594,9 +1603,51 @@ describe('GroupService', () => {
           expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
           expect(service.hasNoGroups()).toBeTrue();
           expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
+          http.expectOne(overviewUrl).flush([]);
         }));
 
-        it('verwirft einen vorher gestarteten Übersichtsabruf, der die Gruppe noch enthält', async () => {
+        it('setzt „keine Gruppen“ nicht aus einer leeren Übersicht, solange die geladene Seitenleiste eine andere Gruppe enthält', fakeAsync(() => {
+          const wg = aGroup({ id: 1, name: 'WG' });
+          const urlaub = aGroup({ id: 2, name: 'Urlaub' });
+          loadSideNav([wg, urlaub]);
+          service.activeGroup.set(wg);
+          // Übersicht noch nicht geladen bzw. ihr Abruf fehlgeschlagen
+          service.groupOverviewList.set([]);
+          let ok: boolean | undefined;
+
+          service.removeMemberFromGroup(leaveMyself()).then(r => ok = r);
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+          flushMicrotasks();
+
+          expect(ok).toBeTrue();
+          expect(ids(service.groupsSideNav())).toEqual([urlaub.id]);
+          expect(service.activeGroupId()).toBe(urlaub.id);
+          expect(service.hasNoGroups()).toBeFalse();
+          expect(navigate).not.toHaveBeenCalled();
+          http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
+          expect(ids(service.groupOverviewList())).toEqual([urlaub.id]);
+        }));
+
+        it('schließt vor dem ersten vollständigen Laden der Seitenleiste nicht auf „keine Gruppen“', fakeAsync(() => {
+          const only = aGroup({ id: 1 });
+          service.groupsSideNav.set([only]);
+          service.groupOverviewList.set([anOverview(only)]);
+          service.activeGroup.set(only);
+          expect(service.groupsLoaded()).toBeFalse();
+          let ok: boolean | undefined;
+
+          service.removeMemberFromGroup(leaveMyself()).then(r => ok = r);
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+          flushMicrotasks();
+
+          expect(ok).toBeTrue();
+          expect(service.groupsSideNav()).toEqual([]);
+          expect(service.hasNoGroups()).toBeFalse();
+          expect(navigate).not.toHaveBeenCalled();
+          http.expectOne(overviewUrl).flush([]);
+        }));
+
+        it('verwirft einen vorher gestarteten Übersichtsabruf, der die Gruppe noch enthält, und lädt sie neu', async () => {
           const { wg, urlaub } = givenGroups();
           service.activeGroup.set(wg);
           service.getGroupsForOverview();
@@ -1608,6 +1659,8 @@ describe('GroupService', () => {
           olderOverview.flush([anOverview(wg), anOverview(urlaub)]);
 
           expect(ids(service.groupOverviewList())).toEqual([2, 3]);
+          http.expectOne(overviewUrl).flush([anOverview(urlaub)]);
+          expect(ids(service.groupOverviewList())).toEqual([urlaub.id]);
         });
       });
 

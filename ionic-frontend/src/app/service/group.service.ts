@@ -805,7 +805,7 @@ export class GroupService {
               this.reloadGroupsSilently(isCurrent);
               return resolve(false);
             }
-            this.leaveAlreadyLeftGroup(removeMemberDto.id);
+            this.leaveAlreadyLeftGroup(removeMemberDto.id, isCurrent);
             return resolve(true);
           }
           if (!own && code === API_ERROR_CODES.NOT_GROUP_MEMBER) {
@@ -845,12 +845,18 @@ export class GroupService {
     this.getGroupsForOverview({ silent: true, isCurrent });
   }
 
-  /** DIV-162: eigener Austritt, den der Server schon kennt – wie der Erfolgsfall, nur ohne Antwort-Mitgliederliste. */
-  private leaveAlreadyLeftGroup(groupId: number): void {
+  /**
+   * DIV-162: eigener Austritt, den der Server schon kennt – wie der Erfolgsfall, nur ohne Antwort-Mitgliederliste. Die
+   * Übersicht wird still neu geladen (ersetzt einen durch die lokale Entfernung verworfenen Abruf). „Keine Gruppen“ nur aus
+   * einer vollständig geladenen Seitenleiste, wie der WebSocket-Handler in `AppComponent`; vor dem ersten Laden entscheidet
+   * der laufende Abruf, den `markGroupsChanged()` neu startet (Codex-Implementierungsreview 2, F-001).
+   */
+  private leaveAlreadyLeftGroup(groupId: number, isCurrent: () => boolean): void {
     console.warn("Already left group, removing it locally:", groupId);
     this.removeOwnGroupLocally(groupId);
     this.triggerUpdate();
-    if (this.groupOverviewList().length === 0) {
+    this.getGroupsForOverview({ silent: true, isCurrent });
+    if (this.groupsSideNav().length === 0 && this.groupsLoaded()) {
       this.enterNoGroupsState();
     }
   }
