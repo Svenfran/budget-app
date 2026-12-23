@@ -30,6 +30,10 @@ export const API_ERROR_CODES = {
   INVITATION_START_INVALID: 'INVITATION_START_INVALID',
   /** Beitritt (I8): Bestätigung fehlt oder weicht vom aktuellen Beginn ab, `details { costShareStart, startResult }` – 409. */
   INVITATION_START_CONFIRMATION_REQUIRED: 'INVITATION_START_CONFIRMATION_REQUIRED',
+  /** Mitglied entfernen (DIV-162, Vertrag G2): Person ist kein aktuelles Mitglied (mehr) – 403. */
+  NOT_GROUP_MEMBER: 'NOT_GROUP_MEMBER',
+  /** Eigener Austritt (DIV-162, Vertrag G3): Nutzer gehört der Gruppe nicht (mehr) an – 403. */
+  NOT_GROUP_OWNER_OR_MEMBER: 'NOT_GROUP_OWNER_OR_MEMBER',
 } as const;
 
 /** Request-Header, mit dem die App das JSON-Fehlerformat anfordert (Backend: CORS-allowedHeaders). */

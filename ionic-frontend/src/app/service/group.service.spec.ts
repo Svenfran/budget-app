@@ -1469,6 +1469,195 @@ describe('GroupService', () => {
       expect(navigate).not.toHaveBeenCalled();
       expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
     });
+
+    // DIV-162: veralteter Stand – 403 mit Code (Vertrag G2/G3, CartControllerApiSpec) still auflösen
+    describe('veralteter Stand (DIV-162)', () => {
+      const removeUrl = `${api}/remove-member-from-group`;
+      const membersUrl = `${api}/members/1`;
+      const overviewUrl = `${api}/overview`;
+      const errorBody = (code: string) => ({ code, message: 'veraltet' });
+      const leaveMyself = () => removeMember({ id: me.id, userName: me.name });
+
+      describe('anderes Mitglied entfernen, 403 NOT_GROUP_MEMBER', () => {
+        let ben: ReturnType<typeof aUser>;
+        let cleo: ReturnType<typeof aUser>;
+
+        beforeEach(() => {
+          ben = aUser({ userName: 'Ben' });
+          cleo = aUser({ userName: 'Cleo' });
+          const { wg } = givenGroups();
+          service.activeGroup.set(wg);
+          service.groupMembers.set(someMembers({ id: 1, members: [ben, cleo] }));
+        });
+
+        it('lädt Mitglieder und Übersicht still nach und zeigt einen Hinweis, wenn der Server die Person nicht mehr führt', async () => {
+          const instant = spyOn(TestBed.inject(TranslateService), 'instant').and.callThrough();
+          const updatesBefore = service.memberUpdated();
+          const serverOverview = [anOverview(aGroup({ id: 1, name: 'WG' }), { memberCount: 1 })];
+
+          const result = service.removeMemberFromGroup(removeMember(ben));
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_MEMBER'), forbidden);
+          expect(alerts.showToast).not.toHaveBeenCalled();
+          http.expectOne(membersUrl).flush(someMembers({ id: 1, members: [cleo] }));
+
+          expect(await result).toBeTrue();
+          expect(service.groupMembers().members).toEqual([cleo]);
+          expect(service.memberUpdated()).toBe(updatesBefore + 1);
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.member_already_removed');
+          expect(instant).toHaveBeenCalledWith('alerts.group.member_already_removed', { memberName: 'Ben' });
+
+          // Übersicht läuft unabhängig: erst ihre eigene Antwort ändert die Liste
+          http.expectOne(overviewUrl).flush(serverOverview);
+          expect(service.groupOverviewList()).toEqual(serverOverview);
+        });
+
+        it('zeigt den Fehler-Toast, wenn der Server die Person beim Nachladen weiterhin führt (inkonsistenter Bestand)', async () => {
+          const result = service.removeMemberFromGroup(removeMember(ben));
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_MEMBER'), forbidden);
+          http.expectOne(membersUrl).flush(someMembers({ id: 1, members: [ben, cleo] }));
+          http.expectOne(overviewUrl).flush([]);
+
+          expect(await result).toBeFalse();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
+        });
+
+        it('zeigt den Fehler-Toast und behält die Liste, wenn das Nachladen fehlschlägt', async () => {
+          const members = service.groupMembers();
+
+          const result = service.removeMemberFromGroup(removeMember(ben));
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_MEMBER'), forbidden);
+          http.expectOne(membersUrl).flush('Server error', { status: 500, statusText: 'Server Error' });
+          http.expectOne(overviewUrl).flush('Server error', { status: 500, statusText: 'Server Error' });
+
+          expect(await result).toBeFalse();
+          expect(service.groupMembers()).toBe(members);
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
+        });
+
+        it('zeigt keinen Hinweis ohne übernommene Serverantwort, auch wenn die lokale Liste die Person schon nicht mehr enthält', async () => {
+          service.groupMembers.set(someMembers({ id: 1, members: [cleo] }));
+
+          const result = service.removeMemberFromGroup(removeMember(ben));
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_MEMBER'), forbidden);
+          http.expectOne(membersUrl).flush('Server error', { status: 500, statusText: 'Server Error' });
+          http.expectOne(overviewUrl).flush([]);
+
+          expect(await result).toBeFalse();
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
+        });
+
+        it('zeigt keinen Hinweis, wenn die nachgeladene Antwort verworfen wird, weil sich die Liste inzwischen geändert hat', async () => {
+          const result = service.removeMemberFromGroup(removeMember(ben));
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_MEMBER'), forbidden);
+          const changedMeanwhile = someMembers({ id: 1, members: [cleo] });
+          service.groupMembers.set(changedMeanwhile);
+          http.expectOne(membersUrl).flush(someMembers({ id: 1, members: [cleo] }));
+          http.expectOne(overviewUrl).flush([]);
+
+          expect(await result).toBeFalse();
+          expect(service.groupMembers()).toBe(changedMeanwhile);
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
+        });
+      });
+
+      describe('eigener Austritt, 403 NOT_GROUP_OWNER_OR_MEMBER', () => {
+        it('entfernt die Gruppe wie beim erfolgreichen Austritt, ohne Toast', async () => {
+          const { wg, urlaub } = givenGroups();
+          service.activeGroup.set(wg);
+          const updatesBefore = service.memberUpdated();
+
+          const result = service.removeMemberFromGroup(leaveMyself());
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+
+          expect(await result).toBeTrue();
+          expect(ids(service.groupsSideNav())).toEqual([urlaub.id]);
+          expect(ids(service.groupOverviewList())).toEqual([2, 3]);
+          expect(service.activeGroupId()).toBe(urlaub.id);
+          expect(service.memberUpdated()).toBe(updatesBefore + 1);
+          expect(alerts.showToast).not.toHaveBeenCalled();
+          expect(navigate).not.toHaveBeenCalled();
+        });
+
+        it('leitet nach dem Austritt aus der letzten Gruppe zur Ersteinrichtung', fakeAsync(() => {
+          const only = aGroup({ id: 1 });
+          service.groupsSideNav.set([only]);
+          service.groupOverviewList.set([anOverview(only)]);
+          service.activeGroup.set(only);
+          let ok: boolean | undefined;
+
+          service.removeMemberFromGroup(leaveMyself()).then(r => ok = r);
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+          flushMicrotasks();
+
+          expect(ok).toBeTrue();
+          expect(service.groupOverviewList()).toEqual([]);
+          expect(service.activeGroup()).toEqual(Init.DEFAULT_GROUP);
+          expect(service.hasNoGroups()).toBeTrue();
+          expect(navigate).toHaveBeenCalledWith('/onboarding/start', { replaceUrl: true });
+        }));
+
+        it('verwirft einen vorher gestarteten Übersichtsabruf, der die Gruppe noch enthält', async () => {
+          const { wg, urlaub } = givenGroups();
+          service.activeGroup.set(wg);
+          service.getGroupsForOverview();
+          const olderOverview = http.expectOne(overviewUrl);
+
+          const result = service.removeMemberFromGroup(leaveMyself());
+          http.expectOne(removeUrl).flush(errorBody('NOT_GROUP_OWNER_OR_MEMBER'), forbidden);
+          expect(await result).toBeTrue();
+          olderOverview.flush([anOverview(wg), anOverview(urlaub)]);
+
+          expect(ids(service.groupOverviewList())).toEqual([2, 3]);
+        });
+      });
+
+      for (const code of ['NOT_GROUP_MEMBER', 'NOT_GROUP_OWNER_OR_MEMBER']) {
+        it(`ändert nichts und zeigt keinen Toast bei einer verspäteten 403 ${code} aus einer beendeten Sitzung`, async () => {
+          const { overview, sideNav, wg } = givenGroups();
+          service.activeGroup.set(wg);
+          const members = someMembers({ id: 1 });
+          service.groupMembers.set(members);
+          const dto = code === 'NOT_GROUP_MEMBER' ? removeMember(members.members[0]) : leaveMyself();
+
+          const result = service.removeMemberFromGroup(dto);
+          service.session.update(s => s + 1);
+          http.expectOne(removeUrl).flush(errorBody(code), forbidden);
+
+          expect(await result).toBeFalse();
+          expect(service.groupOverviewList()).toEqual(overview);
+          expect(service.groupsSideNav()).toEqual(sideNav);
+          expect(service.groupMembers()).toBe(members);
+          expect(alerts.showToast).not.toHaveBeenCalled();
+        });
+      }
+
+      const genericCases: { name: string, own: boolean, body: string | object, status: { status: number, statusText: string } }[] = [
+        { name: 'eigener Austritt mit NOT_GROUP_MEMBER (inzwischen Owner)', own: true, body: errorBody('NOT_GROUP_MEMBER'), status: forbidden },
+        { name: 'Entfernen eines anderen mit NOT_GROUP_OWNER_OR_MEMBER', own: false, body: errorBody('NOT_GROUP_OWNER_OR_MEMBER'), status: forbidden },
+        { name: 'Status 500 mit NOT_GROUP_MEMBER', own: false, body: errorBody('NOT_GROUP_MEMBER'), status: { status: 500, statusText: 'Server Error' } },
+        { name: 'Status 500 mit NOT_GROUP_OWNER_OR_MEMBER', own: true, body: errorBody('NOT_GROUP_OWNER_OR_MEMBER'), status: { status: 500, statusText: 'Server Error' } },
+        { name: 'eigener Austritt, 403 mit Legacy-Text (älteres Backend)', own: true, body: 'User with ID 1 is either a member nor the owner of the group', status: forbidden },
+      ];
+      for (const c of genericCases) {
+        it(`zeigt den Fehler-Toast und lässt den State unverändert: ${c.name}`, async () => {
+          const { overview, sideNav, wg } = givenGroups();
+          service.activeGroup.set(wg);
+          const members = someMembers();
+          service.groupMembers.set(members);
+          const updatesBefore = service.memberUpdated();
+
+          const result = service.removeMemberFromGroup(c.own ? leaveMyself() : removeMember());
+          http.expectOne(removeUrl).flush(c.body, c.status);
+
+          expect(await result).toBeFalse();
+          expect(service.groupOverviewList()).toEqual(overview);
+          expect(service.groupsSideNav()).toEqual(sideNav);
+          expect(service.groupMembers()).toBe(members);
+          expect(service.memberUpdated()).toBe(updatesBefore);
+          expect(alerts.showToast).toHaveBeenCalledOnceWith('alerts.group.error.remove_member');
+        });
+      }
+    });
   });
 
   describe('changeGroupOwner', () => {
