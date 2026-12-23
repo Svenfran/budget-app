@@ -43,6 +43,8 @@ export class AppUpdateService {
   readonly deferredLoaded = signal(false);
   /** Zielversionen, deren optionaler Dialog in diesem App-Lauf schon automatisch gezeigt wurde. */
   private readonly promptedCodes = signal<ReadonlySet<number>>(new Set());
+  /** Manuell angeforderter Dialog (Profil, „Nach Updates suchen"): gilt trotz Zurückstellung, bis er gezeigt ist. */
+  private readonly manualPromptCode = signal<number | null>(null);
 
   readonly syncBlocked = computed(() => !this.resolved() || this.state().kind === 'required');
 
@@ -52,7 +54,9 @@ export class AppUpdateService {
    */
   readonly autoPrompt = computed<AndroidAppConfigDto | null>(() => {
     const { kind, target } = this.state();
-    if (!this.deferredLoaded() || kind !== 'optional' || target === null) return null;
+    if (kind !== 'optional' || target === null) return null;
+    if (this.manualPromptCode() === target.latestVersionCode) return target;
+    if (!this.deferredLoaded()) return null;
     const deferred = this.deferredCode();
     if (deferred !== null && target.latestVersionCode <= deferred) return null;
     return this.promptedCodes().has(target.latestVersionCode) ? null : target;
@@ -158,6 +162,16 @@ export class AppUpdateService {
   /** Der automatische Dialog für diese Zielversion wurde gezeigt (höchstens einmal pro App-Lauf). */
   markPrompted(code: number): void {
     this.promptedCodes.update(codes => new Set(codes).add(code));
+    if (this.manualPromptCode() === code) this.manualPromptCode.set(null);
+  }
+
+  /**
+   * Manuelle Prüfung ergab ein optionales Update: den Dialog für die aktuelle Zielversion zeigen, auch wenn sie
+   * zurückgestellt oder in diesem Lauf schon gezeigt wurde. Ohne optionales Update ohne Wirkung.
+   */
+  promptManually(): void {
+    const { kind, target } = this.state();
+    if (kind === 'optional' && target !== null) this.manualPromptCode.set(target.latestVersionCode);
   }
 
   private async runCheck(): Promise<UpdateCheckResult> {

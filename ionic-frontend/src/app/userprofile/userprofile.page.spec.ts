@@ -8,7 +8,9 @@ import { GroupService } from '../service/group.service';
 import { LanguageService } from '../service/language.service';
 import { ThemeService } from '../service/theme.service';
 import { aLoggedInUser } from 'src/testing/test-data';
-import { authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { alertServiceSpy, AppUpdateServiceFake, appUpdateServiceFake, authServiceStub, provideServiceTesting } from 'src/testing/test-providers';
+import { AlertService } from '../service/alert.service';
+import { AppUpdateService, UpdateCheckResult } from '../service/app-update.service';
 import { ionicReady } from 'src/testing/ionic-ready';
 import { APP_INFO, InstalledAppInfo } from '../service/app-info';
 import { UserprofilePage } from './userprofile.page';
@@ -209,6 +211,8 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
     fixture.detectChanges();
     await ionicReady(root);
     await fixture.whenStable();
+    fixture.detectChanges(); // App-Info geladen: Zeile „Nach Updates suchen" (DIV-153, nur nativ)
+    await ionicReady(root);
     await new Promise(resolve => requestAnimationFrame(resolve));
   });
 
@@ -254,7 +258,7 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
     });
   });
 
-  it('Dark Mode, Sprache, App-Version und Abmelden haben dieselbe Schriftfarbe und -größe wie Name und E-Mail', () => {
+  it('Dark Mode, Sprache, App-Version, Update-Suche und Abmelden haben dieselbe Schriftfarbe und -größe wie Name und E-Mail', () => {
     const root = fixture.nativeElement as HTMLElement;
     const nameText = getComputedStyle(root.querySelector('ion-item ion-label p') as HTMLElement);
 
@@ -263,6 +267,101 @@ describe('UserprofilePage – Layout der Einstellungen (DIV-112)', () => {
       expect(style.color).withContext(element.textContent!.trim()).toBe(nameText.color);
       expect(style.fontSize).withContext(element.textContent!.trim()).toBe(nameText.fontSize);
     });
-    expect(root.querySelectorAll('.setting-text').length).toBe(4);
+    expect(root.querySelectorAll('.setting-text').length).toBe(5);
+  });
+});
+
+describe('UserprofilePage – Nach Updates suchen (DIV-153)', () => {
+  let fixture: ComponentFixture<UserprofilePage>;
+  let appUpdate: AppUpdateServiceFake;
+  let alerts: jasmine.SpyObj<AlertService>;
+  let appInfo: Promise<InstalledAppInfo>;
+
+  const item = () => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('ion-item.setting-check-update');
+
+  async function render(info: InstalledAppInfo) {
+    appInfo = Promise.resolve(info);
+    fixture = TestBed.createComponent(UserprofilePage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const disabled = () => (item() as HTMLIonItemElement).disabled;
+
+  /** Tippt auf „Nach Updates suchen" und wartet das Ergebnis ab. */
+  async function tapWith(result: UpdateCheckResult) {
+    let answer!: (value: UpdateCheckResult) => void;
+    appUpdate.check.and.returnValue(new Promise(resolve => answer = resolve));
+    item()!.click();
+    fixture.detectChanges();
+    expect(disabled()).withContext('gesperrt während der Prüfung').toBeTrue();
+    expect(item()!.querySelector('ion-spinner')).not.toBeNull();
+    answer(result);
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    appUpdate = appUpdateServiceFake();
+    alerts = alertServiceSpy();
+    TestBed.configureTestingModule({
+      declarations: [UserprofilePage],
+      imports: [IonicModule.forRoot(), TranslateModule],
+      providers: [
+        ...provideServiceTesting(),
+        { provide: AuthService, useValue: authServiceStub(aLoggedInUser({ name: 'Anna' })) },
+        { provide: ThemeService, useValue: { darkMode: signal(true), setDarkMode: () => undefined } },
+        { provide: LanguageService, useValue: { currentLang: signal('de'), setLanguage: () => undefined } },
+        { provide: GroupService, useValue: { hasNoGroups: signal(false) } },
+        { provide: MenuController, useValue: jasmine.createSpyObj('MenuController', ['enable']) },
+        { provide: APP_INFO, useFactory: () => appInfo },
+        { provide: AppUpdateService, useValue: appUpdate },
+        { provide: AlertService, useValue: alerts },
+      ],
+    });
+  });
+
+  it('nicht im Browser', async () => {
+    await render({ kind: 'web' });
+    expect(item()).toBeNull();
+  });
+
+  it('nicht ohne lesbare Version', async () => {
+    await render({ kind: 'unavailable' });
+    expect(item()).toBeNull();
+  });
+
+  it('aktuell: Toast „auf dem neuesten Stand"', async () => {
+    await render({ kind: 'native', version: '0.1.2', build: '10' });
+    await tapWith('none');
+
+    expect(appUpdate.check).toHaveBeenCalledTimes(1);
+    expect(alerts.showToast).toHaveBeenCalledOnceWith('app_update.up_to_date');
+    expect(disabled()).toBeFalse();
+  });
+
+  it('Fehler: Toast „Prüfung fehlgeschlagen"', async () => {
+    await render({ kind: 'native', version: '0.1.2', build: '10' });
+    await tapWith('error');
+
+    expect(alerts.showToast).toHaveBeenCalledOnceWith('app_update.recheck_failed');
+    expect(appUpdate.promptManually).not.toHaveBeenCalled();
+  });
+
+  it('optional: fordert den Dialog an (ignoriert die Zurückstellung), kein Toast', async () => {
+    await render({ kind: 'native', version: '0.1.2', build: '10' });
+    await tapWith('optional');
+
+    expect(appUpdate.promptManually).toHaveBeenCalledTimes(1);
+    expect(alerts.showToast).not.toHaveBeenCalled();
+  });
+
+  it('Pflicht: weder Toast noch Dialog – der Pflichtscreen erscheint von selbst', async () => {
+    await render({ kind: 'native', version: '0.1.2', build: '10' });
+    await tapWith('required');
+
+    expect(appUpdate.promptManually).not.toHaveBeenCalled();
+    expect(alerts.showToast).not.toHaveBeenCalled();
   });
 });

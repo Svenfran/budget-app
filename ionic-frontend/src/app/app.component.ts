@@ -465,6 +465,8 @@ export class AppComponent implements OnDestroy {
       void open.el?.dismiss();
     }
     if (!this.optionalAlert && prompt) void this.showOptionalAlert(prompt);
+    // schon offen für dieses Ziel (z. B. manuelle Prüfung während des automatischen Dialogs): Anforderung erledigt
+    else if (this.optionalAlert && prompt) this.appUpdate.markPrompted(prompt.latestVersionCode);
   }
 
   /**

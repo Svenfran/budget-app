@@ -34,7 +34,7 @@ export type AppUpdateServiceFake = jasmine.SpyObj<AppUpdateService> & {
  */
 export function appUpdateServiceFake(): AppUpdateServiceFake {
   const fake = jasmine.createSpyObj<AppUpdateService>('AppUpdateService',
-    ['restore', 'check', 'checkOnResume', 'checkIfPending', 'defer', 'markPrompted']);
+    ['restore', 'check', 'checkOnResume', 'checkIfPending', 'defer', 'markPrompted', 'promptManually']);
   fake.restore.and.resolveTo();
   fake.check.and.resolveTo('none');
   return Object.assign(fake, {

@@ -432,6 +432,39 @@ describe('AppComponent – Update-Sperre und Sync (DIV-153)', () => {
       expect(defer).toHaveBeenCalledOnceWith(11);
     }));
 
+    it('manuelle Prüfung (Phase 4): Dialog erscheint trotz „Später"', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+      later(alerts[0]).handler();
+      void alerts[0].dismiss();
+      settle();
+
+      appUpdate.promptManually();
+      settle();
+
+      expect(alerts.length).toBe(2);
+      expect(alerts[1].present).toHaveBeenCalled();
+    }));
+
+    it('manuelle Prüfung bei offenem Dialog: kein zweiter, und nach dem Schließen keiner von selbst', fakeAsync(() => {
+      configureUi();
+      start();
+      answerConfig(OPTIONAL_11);
+
+      appUpdate.promptManually();
+      settle();
+      expect(alerts.length).toBe(1);
+      expect(appUpdate.autoPrompt()).toBeNull();
+
+      void alerts[0].dismiss();
+      settle();
+      void appUpdate.check();
+      settle();
+      answerConfig({ ...OPTIONAL_11 });
+      expect(alerts.length).toBe(1);
+    }));
+
     it('Pflichtscreen: „Jetzt aktualisieren" öffnet die URL; scheitert das, Hinweis und Screen bleibt', fakeAsync(() => {
       configureUi({ [APP_UPDATE_STORAGE.CONFIG]: LOCK });
       start();

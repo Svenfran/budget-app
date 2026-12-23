@@ -895,9 +895,11 @@
         "action": {
             "update": "Jetzt aktualisieren",
             "later": "Später",
-            "recheck": "Erneut prüfen"
+            "recheck": "Erneut prüfen",
+            "check": "Nach Updates suchen"
         },
         "open_failed": "Die Download-Seite konnte nicht geöffnet werden: {{url}}",
-        "recheck_failed": "Prüfung fehlgeschlagen. Bitte später erneut versuchen."
+        "recheck_failed": "Prüfung fehlgeschlagen. Bitte später erneut versuchen.",
+        "up_to_date": "Divvy ist auf dem neuesten Stand."
     }
 }

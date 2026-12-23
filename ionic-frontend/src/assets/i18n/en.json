@@ -895,9 +895,11 @@
         "action": {
             "update": "Update now",
             "later": "Later",
-            "recheck": "Check again"
+            "recheck": "Check again",
+            "check": "Check for updates"
         },
         "open_failed": "The download page could not be opened: {{url}}",
-        "recheck_failed": "Check failed. Please try again later."
+        "recheck_failed": "Check failed. Please try again later.",
+        "up_to_date": "Divvy is up to date."
     }
 }

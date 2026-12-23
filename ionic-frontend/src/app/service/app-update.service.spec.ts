@@ -360,6 +360,38 @@ describe('AppUpdateService (DIV-153)', () => {
   });
 
   describe('Zurückstellen (Codex-Review 5 F-001)', () => {
+    it('manuelle Anforderung: Dialog trotz Zurückstellung und schon gezeigtem Dialog, bis er gezeigt ist', fakeAsync(() => {
+      setup(NATIVE_10, { [APP_UPDATE_STORAGE.DEFERRED_CODE]: 11 });
+      service.restore();
+      flushMicrotasks();
+      respond({ backendVersion: '0.2.0', android: android() });
+      service.markPrompted(11);
+      expect(service.autoPrompt()).toBeNull();
+
+      service.promptManually();
+      expect(service.autoPrompt()).toEqual(android());
+
+      service.markPrompted(11);
+      expect(service.autoPrompt()).toBeNull();
+      expect(service.deferredCode()).withContext('Zurückstellung bleibt').toBe(11);
+    }));
+
+    it('manuelle Anforderung ohne optionales Update oder für eine ersetzte Zielversion: kein Dialog', fakeAsync(() => {
+      setup();
+      service.restore();
+      flushMicrotasks();
+      respond({ backendVersion: '0.2.0', android: null });
+      service.promptManually();
+      expect(service.autoPrompt()).toBeNull();
+
+      respond({ backendVersion: '0.2.0', android: android() });
+      service.defer(11);
+      service.promptManually();
+      respond({ backendVersion: '0.2.0', android: android({ latestVersionCode: 12, minSupportedVersionCode: 12 }) });
+      expect(service.state().kind).toBe('required');
+      expect(service.autoPrompt()).toBeNull();
+    }));
+
     it('optional ohne Zurückstellung: automatischer Dialog einmal pro Zielversion', fakeAsync(() => {
       setup();
       service.restore();
