@@ -1,4 +1,4 @@
-import { Component, effect, NgZone, OnDestroy, signal } from '@angular/core';
+import { Component, effect, Inject, NgZone, OnDestroy, signal, untracked } from '@angular/core';
 import {Subscription } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 import { Router } from '@angular/router';
@@ -30,6 +30,12 @@ import { openGroupJoinSheet } from './components/group-join-sheet/group-join-she
 import { groupSelectGuard } from './components/group-select-sheet/group-select-sheet-options';
 import { openAfterMenuClose } from './components/side-menu-action';
 import { groupIcon, GroupIcon } from './components/group-select-sheet/group-select-items';
+import { AppUpdateService, UpdateState } from './service/app-update.service';
+import { sameUpdateTarget } from './service/app-update';
+import { AndroidAppConfigDto } from './model/app-config-dto';
+import { ExternalUrlOpener, OPEN_EXTERNAL_URL } from './service/external-url';
+import { AlertService } from './service/alert.service';
+import { UpdateRequiredHint } from './components/update-required/update-required.component';
 
 @Component({
   selector: 'app-root',
@@ -47,6 +53,10 @@ export class AppComponent implements OnDestroy {
   public isOpen: boolean = false;
   public activeGroup = this.groupService.activeGroup();
   private connectedUserId: number | null = null;
+  /** `connect()` für `connectedUserId` wurde aufgerufen (und seitdem kein `disconnect()`); DIV-153 verbindet ggf. später. */
+  private socketRequested = false;
+  /** Sync wurde wegen der Update-Sperre (DIV-153) bei angemeldetem Nutzer angehalten: bei Aufhebung nachholen. */
+  private syncPaused = false;
   // Stiller Resync der live-gesyncten Daten nach Reconnect / längerem Hintergrund (DIV-36)
   private resyncThrottle = new ResyncThrottle(
     () => this.resyncLiveData(),
@@ -59,6 +69,14 @@ export class AppComponent implements OnDestroy {
   private removeResizeListener?: () => void;
   private pausedAt: number | null = null;
   private backButtonSubscription: any;
+  private updateBackButtonSubscription: any;
+  /** Update-Zustand (DIV-153) für Pflichtscreen und Dialog. */
+  public readonly updateState = this.appUpdate.state;
+  /** Hinweis im Pflichtscreen (Download-Seite nicht geöffnet, Prüfung fehlgeschlagen) und laufende erneute Prüfung. */
+  public readonly requiredHint = signal<UpdateRequiredHint>(null);
+  public readonly rechecking = signal(false);
+  /** Offener optionaler Dialog und die Zielversion, für die er geöffnet wurde (Codex-Review 5 F-002). */
+  private optionalAlert: { target: AndroidAppConfigDto; el: HTMLIonAlertElement | null } | null = null;
   public backendStatus = this.healthService.backendStatus;
 
   constructor(
@@ -79,9 +97,30 @@ export class AppComponent implements OnDestroy {
     private langService: LanguageService,
     private themeService: ThemeService,
     private shoppinglistService: ShoppinglistService,
-    private ngZone: NgZone
+    private ngZone: NgZone,
+    private appUpdate: AppUpdateService,
+    private alertService: AlertService,
+    @Inject(OPEN_EXTERNAL_URL) private openExternalUrl: ExternalUrlOpener
   ) {
     this.initializeApp();
+
+    // Update-Sperre (DIV-153): Live-Sync anhalten bzw. nach Aufhebung wieder aufnehmen. `required` wird mitverfolgt, weil
+    // ein Restore, der erst nach dem Login eine Sperre liefert, `syncBlocked` nicht ändert (vorher schon „ungeklärt")
+    effect(() => {
+      const blocked = this.appUpdate.syncBlocked();
+      const required = this.appUpdate.state().kind === 'required';
+      untracked(() => blocked ? this.pauseSync(required) : this.resumeSync());
+    });
+
+    // Update-Hinweise (DIV-153): optionalen Dialog an den Zustand binden, Pflichtscreen-Hinweis zurücksetzen
+    effect(() => {
+      const state = this.appUpdate.state();
+      const prompt = this.appUpdate.autoPrompt();
+      untracked(() => {
+        if (state.kind !== 'required') this.requiredHint.set(null);
+        this.syncOptionalAlert(state, prompt);
+      });
+    });
 
     effect(() => {
       this.activeGroup = this.groupService.activeGroup();
@@ -161,6 +200,10 @@ export class AppComponent implements OnDestroy {
   async initializeApp() {
     // Dark Mode und Sprache stellt man seit DIV-112 (Phase 5) im Profil ein; hier wird nur die gespeicherte Wahl angewendet
     this.platform.ready().then(() => this.themeService.init());
+    // Update-Hinweise (DIV-153): gespeicherten Stand lesen und prüfen, ohne zu warten; bis zur Klärung bleibt der
+    // Live-Sync über `syncBlocked` aus (kein Zeitlimit, das eine gespeicherte Sperre umgehen könnte)
+    void this.appUpdate.restore();
+    void this.appUpdate.check();
     this.initBackButton();
     this.initUser();
     this.initResync();
@@ -177,8 +220,9 @@ export class AppComponent implements OnDestroy {
         // Logout (manuell, Auto-Logout, Konto löschen …): Verbindung trennen
         if (this.connectedUserId !== null) {
           this.connectedUserId = null;
+          this.syncPaused = false;
           this.resyncThrottle.reset();
-          this.webSocketService.disconnect();
+          this.disconnectSocket();
         }
         return;
       }
@@ -187,12 +231,14 @@ export class AppComponent implements OnDestroy {
       if (user.id !== this.connectedUserId) {
         if (this.connectedUserId !== null) {
           this.resyncThrottle.reset();
-          this.webSocketService.disconnect();
+          this.disconnectSocket();
         }
         this.connectedUserId = user.id;
+        // Login während einer bekannten Sperre: was ab jetzt verpasst wird, holt der Resync bei Aufhebung nach
+        this.syncPaused = this.appUpdate.state().kind === 'required';
         this.subscribeToTopics();
-        // vor jedem (Re-)Connect einen ausreichend lange gültigen Access Token holen (notfalls per Refresh, DIV-65)
-        this.webSocketService.connect(() => this.authService.webSocketAuthorization());
+        // während der Update-Sperre (DIV-153) nicht verbinden; resumeSync() verbindet nach der Aufhebung
+        if (!this.appUpdate.syncBlocked()) this.connectSocket();
       }
       this.groupService.getGroupsForSideNav();
       this.groupService.getGroupsForOverview();
@@ -203,6 +249,9 @@ export class AppComponent implements OnDestroy {
   /** Auslöser für den stillen Resync: jedes Wiederverbinden und ein Resume nach längerem Hintergrund. */
   private initResync() {
     this.reconnectedSub = this.webSocketService.reconnected$.subscribe(() => {
+      // Update-Prüfung nachholen, falls die letzte fehlschlug (DIV-153)
+      this.appUpdate.checkIfPending();
+      if (this.appUpdate.syncBlocked()) return;
       // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
       if (this.connectedUserId !== null) this.shoppinglistService.retryPendingCompletions();
       this.resyncThrottle.request();
@@ -216,7 +265,11 @@ export class AppComponent implements OnDestroy {
   private onResume() {
     const longBackground = isLongBackground(this.pausedAt, Date.now(), INIT_NUMBERS.RESYNC_AFTER_BACKGROUND_MS);
     this.pausedAt = null;
+    // Update-Prüfung (DIV-153) auch ohne Anmeldung, gedrosselt bzw. sofort nach einem Fehler
+    this.appUpdate.checkOnResume();
     if (this.connectedUserId === null) return;
+    // während der Update-Sperre kein Reconnect, kein Nachsenden, kein Resync (DIV-153)
+    if (this.appUpdate.syncBlocked()) return;
     // WebSocket nach gescheitertem Token-Refresh (Backoff läuft) sofort neu versuchen (DIV-65)
     this.webSocketService.reconnectNow();
     // ausstehende Haken sofort nachsenden, ungedrosselt (DIV-84)
@@ -226,6 +279,45 @@ export class AppComponent implements OnDestroy {
     if (longBackground) {
       this.resyncThrottle.request();
     }
+  }
+
+  /**
+   * WebSocket für den angemeldeten Nutzer verbinden (DIV-65: vor jedem (Re-)Connect gültigen Access Token holen). Mit
+   * `resyncOnConnect` meldet schon der erste Connect `reconnected$` und löst so den Resync nach den Subscriptions aus.
+   */
+  private connectSocket(resyncOnConnect = false) {
+    this.socketRequested = true;
+    this.webSocketService.connect(() => this.authService.webSocketAuthorization(), { reportFirstConnect: resyncOnConnect });
+  }
+
+  private disconnectSocket() {
+    this.socketRequested = false;
+    this.webSocketService.disconnect();
+  }
+
+  /**
+   * Update-Sperre (DIV-153): Verbindung trennen und Resync verwerfen; Haken pausiert der ShoppinglistService selbst. Nur
+   * eine bekannte Pflicht (`required`) merkt den Resync vor – solange der Start nur ungeklärt ist, lädt der Login ohnehin.
+   */
+  private pauseSync(required: boolean) {
+    if (this.connectedUserId === null) return;
+    if (required) this.syncPaused = true;
+    this.resyncThrottle.reset();
+    if (this.socketRequested) this.disconnectSocket();
+  }
+
+  /**
+   * Aufhebung der Update-Sperre (DIV-153): für die aktuelle Sitzung verbinden und ausstehende Haken nachsenden. War der
+   * Sync angehalten, meldet der erste Connect `reconnected$`: der Resync läuft so erst, wenn die Subscriptions stehen
+   * (Codex-Implementierungsreview F-003), und nicht zusätzlich sofort (die Drossel wurde beim Anhalten zurückgesetzt).
+   */
+  private resumeSync() {
+    if (this.connectedUserId === null) return;
+    const paused = this.syncPaused;
+    this.syncPaused = false;
+    if (!this.socketRequested) this.connectSocket(paused);
+    else if (paused) this.resyncThrottle.request();
+    this.shoppinglistService.retryPendingCompletions();
   }
 
   /**
@@ -324,6 +416,16 @@ export class AppComponent implements OnDestroy {
     if (this.backButtonSubscription) {
       this.backButtonSubscription.unsubscribe();
     }
+    this.updateBackButtonSubscription?.unsubscribe();
+    // Pflichtscreen (DIV-153): vor allen anderen Handlern (Overlays 100, Formular 50, App 10) – Back beendet die App
+    // statt zu navigieren oder ein Overlay darunter zu schließen
+    this.updateBackButtonSubscription = this.platform.backButton.subscribeWithPriority(1000, processNext => {
+      if (this.appUpdate.state().kind === 'required') {
+        this.exitApp();
+        return;
+      }
+      processNext();
+    });
 
     this.backButtonSubscription = this.platform.backButton.subscribeWithPriority(10, () => {
       const currentUrl = this.router.url;
@@ -338,6 +440,85 @@ export class AppComponent implements OnDestroy {
 
   }
 
+  private exitApp() {
+    App.exitApp();
+  }
+
+  /** Pflichtscreen „Jetzt aktualisieren": Download-Seite extern öffnen; scheitert das, Hinweis im Screen. */
+  async onRequiredUpdate() {
+    const url = this.appUpdate.state().target?.downloadUrl;
+    if (!url) return;
+    this.requiredHint.set(null);
+    if (!(await this.openExternalUrl(url))) this.requiredHint.set('open_failed');
+  }
+
+  /** Pflichtscreen „Erneut prüfen": eine Prüfung (kein Polling); eine gelungene ohne Sperre blendet den Screen aus. */
+  async onRequiredRecheck() {
+    if (this.rechecking()) return;
+    this.rechecking.set(true);
+    this.requiredHint.set(null);
+    const result = await this.appUpdate.check();
+    this.rechecking.set(false);
+    if (result === 'error') this.requiredHint.set('recheck_failed');
+  }
+
+  /**
+   * Optionaler Dialog (DIV-153, Codex-Review 5 F-002): ein offener Dialog gilt nur für seine Zielversion. Ist der
+   * Zustand nicht mehr `optional` mit genau diesem Ziel (kein Update, Pflicht, andere Version), wird er geschlossen;
+   * danach entscheidet `autoPrompt` über einen neuen.
+   */
+  private syncOptionalAlert(state: UpdateState, prompt: AndroidAppConfigDto | null) {
+    const open = this.optionalAlert;
+    if (open && !(state.kind === 'optional' && sameUpdateTarget(state.target, open.target))) {
+      this.optionalAlert = null;
+      void open.el?.dismiss();
+    }
+    if (!this.optionalAlert && prompt) void this.showOptionalAlert(prompt);
+    // schon offen für dieses Ziel (z. B. manuelle Prüfung während des automatischen Dialogs): Anforderung erledigt
+    else if (this.optionalAlert && prompt) this.appUpdate.markPrompted(prompt.latestVersionCode);
+  }
+
+  /**
+   * Die Buttons nutzen nur die Werte des Dialogs: „Später" stellt genau seine Version zurück (auch verspätet; ein
+   * älterer Code überschreibt keinen neueren), „Jetzt aktualisieren" eines inzwischen ersetzten Dialogs öffnet nichts.
+   * Schließen ohne Wahl (Hardware-Back) zählt nicht als „Später" (kein `role: 'cancel'`).
+   */
+  private async showOptionalAlert(target: AndroidAppConfigDto) {
+    const entry: { target: AndroidAppConfigDto; el: HTMLIonAlertElement | null } = { target, el: null };
+    this.optionalAlert = entry;
+    this.appUpdate.markPrompted(target.latestVersionCode);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('app_update.optional.header'),
+      message: this.translate.instant('app_update.optional.message', { version: target.latestVersion }),
+      backdropDismiss: false,
+      buttons: [
+        {
+          text: this.translate.instant('app_update.action.later'),
+          role: 'later',
+          handler: () => this.appUpdate.defer(target.latestVersionCode),
+        },
+        {
+          text: this.translate.instant('app_update.action.update'),
+          handler: () => {
+            if (this.optionalAlert === entry) void this.openFromOptionalAlert(target.downloadUrl);
+          },
+        },
+      ],
+    });
+    if (this.optionalAlert !== entry) return; // inzwischen ersetzt oder geschlossen
+    entry.el = alert;
+    alert.onDidDismiss().then(() => {
+      if (this.optionalAlert === entry) this.optionalAlert = null;
+    });
+    await alert.present();
+  }
+
+  private async openFromOptionalAlert(url: string) {
+    if (!(await this.openExternalUrl(url))) {
+      this.alertService.showToast(this.translate.instant('app_update.open_failed', { url }));
+    }
+  }
+
   onLogout() {
     this.authService.logout();
     this.router.navigateByUrl("/auth", { replaceUrl: true });
@@ -346,6 +527,7 @@ export class AppComponent implements OnDestroy {
   ngOnDestroy() {
     this.userSub?.unsubscribe();
     this.reconnectedSub?.unsubscribe();
+    this.updateBackButtonSubscription?.unsubscribe();
     this.resyncThrottle.reset();
     this.appStateListeners.forEach(listener => listener.then(handle => handle.remove()));
     this.keyboardListeners.forEach(listener => listener.then(handle => handle.remove()));

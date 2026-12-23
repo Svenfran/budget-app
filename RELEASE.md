@@ -202,6 +202,21 @@ to be available for download. A later website publication is documented there, n
     after the APK that replaces them is published. It never follows the backend version: a backend-only release
     changes none of these values.
   - Enforcing the minimum version on requests is DIV-154; until then the value only drives the app's update hint.
+- **What the app does with them (DIV-153)**, comparing its own `versionCode` (Android only; the browser checks nothing):
+  - `versionCode < MIN_SUPPORTED_VERSION_CODE`: a full-screen "update required" screen that can't be skipped (back
+    exits the app); the app stops its WebSocket, resync and resends of checked shopping items, keeps all data and
+    the login, and resumes once a check no longer requires the update.
+  - `MIN_SUPPORTED_VERSION_CODE ≤ versionCode < LATEST_VERSION_CODE`: a dialog "update available" with "Later"
+    (silences exactly this `LATEST_VERSION_CODE` on the device; a higher one asks again) and "Update now".
+  - `versionCode ≥ LATEST_VERSION_CODE` or `android: null`: nothing.
+  - Both buttons open `DOWNLOAD_URL` in the external browser; the app never installs an APK itself.
+  - The app checks on start, on resume (at most once per hour, immediately after a failed check), on WebSocket
+    reconnect after a failed check and via "Check for updates" in the profile. A new value therefore reaches an open
+    app only at its next start or resume an hour after its last check – allow for that before a backend that old
+    apps can't use goes live.
+  - The last valid answer is stored on the device: a known required update stays even offline or while the
+    endpoint fails; an unreachable or invalid answer never creates a new one. Setting `android` back to `null` or
+    lowering `MIN_SUPPORTED_VERSION_CODE` lifts it at the next successful check.
 - **How to change them:** a variable change is a service setting change (see [Railway](#railway)): it is staged and
   goes live with a deployment. Change the variables, deploy, and check that the new deployment shows the same commit
   message as the running one (if `main` moved, don't deploy a newer commit this way – stop and decide). Then check

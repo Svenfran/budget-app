@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { EnvironmentProviders, Provider } from '@angular/core';
+import { EnvironmentProviders, Provider, signal, WritableSignal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
 import { of } from 'rxjs';
@@ -8,6 +8,8 @@ import { AuthService } from 'src/app/auth/auth.service';
 import { StoredSession, TokenStorage } from 'src/app/auth/token-storage';
 import { User } from 'src/app/auth/user';
 import { AlertService } from 'src/app/service/alert.service';
+import { AppUpdateService, UpdateState } from 'src/app/service/app-update.service';
+import { AndroidAppConfigDto } from 'src/app/model/app-config-dto';
 import { StorageService } from 'src/app/service/storage.service';
 
 /**
@@ -16,6 +18,30 @@ import { StorageService } from 'src/app/service/storage.service';
  */
 export function provideServiceTesting(): (Provider | EnvironmentProviders)[] {
   return [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), provideTranslateService()];
+}
+
+/** Fake der Update-Hinweise (DIV-153) mit schreibbaren Signalen; Methoden sind Spies (`check` liefert `'none'`). */
+export type AppUpdateServiceFake = jasmine.SpyObj<AppUpdateService> & {
+  syncBlocked: WritableSignal<boolean>;
+  state: WritableSignal<UpdateState>;
+  autoPrompt: WritableSignal<AndroidAppConfigDto | null>;
+};
+
+/**
+ * AppUpdateService ohne Netz und Speicher (DIV-153). Standard: Sync frei (`syncBlocked` false), kein Hinweis – so
+ * laufen Specs, die den echten ShoppinglistService oder die AppComponent nutzen, wie vor DIV-153. Der echte Service
+ * sperrt bis zum Restore, den in diesen Specs niemand anstößt.
+ */
+export function appUpdateServiceFake(): AppUpdateServiceFake {
+  const fake = jasmine.createSpyObj<AppUpdateService>('AppUpdateService',
+    ['restore', 'check', 'checkOnResume', 'checkIfPending', 'defer', 'markPrompted', 'promptManually']);
+  fake.restore.and.resolveTo();
+  fake.check.and.resolveTo('none');
+  return Object.assign(fake, {
+    syncBlocked: signal(false),
+    state: signal<UpdateState>({ kind: 'none', installedCode: null, target: null }),
+    autoPrompt: signal<AndroidAppConfigDto | null>(null),
+  }) as unknown as AppUpdateServiceFake;
 }
 
 export function alertServiceSpy(): jasmine.SpyObj<AlertService> {

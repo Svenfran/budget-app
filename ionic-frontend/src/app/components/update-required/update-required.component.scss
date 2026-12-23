@@ -1,0 +1,58 @@
+// Pflichtscreen (DIV-153): über allen Ionic-Overlays (deren z-index beginnt bei 20000 und zählt hoch)
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: block;
+  // Ersatzwerte wie Ionic selbst (#fff/#000): das Light-Theme setzt --ion-text-color nicht, nur das Dark-Theme
+  background: var(--ion-background-color, #fff);
+  color: var(--ion-text-color, #000);
+}
+
+.update-required {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: calc(16px + var(--ion-safe-area-top, 0px)) 24px calc(16px + var(--ion-safe-area-bottom, 0px));
+  overflow-y: auto;
+  text-align: center;
+}
+
+.update-required__content {
+  width: 100%;
+  max-width: 420px;
+}
+
+.update-required__icon {
+  font-size: 64px;
+  color: var(--ion-color-primary);
+}
+
+.update-required__title {
+  margin: 16px 0 8px;
+  outline: none;
+}
+
+.update-required__text,
+.update-required__data {
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+.update-required__installed {
+  margin: 0 0 24px;
+  font-size: 0.85em;
+  color: var(--ion-color-medium);
+}
+
+.update-required__recheck {
+  margin-top: 8px;
+}
+
+.update-required__hint {
+  margin-top: 16px;
+  font-size: 0.9em;
+  color: var(--ion-color-danger);
+  overflow-wrap: anywhere;
+}

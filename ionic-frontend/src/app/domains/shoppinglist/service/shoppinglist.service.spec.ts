@@ -1,4 +1,5 @@
 import { HttpTestingController } from '@angular/common/http/testing';
+import { WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject } from 'rxjs';
@@ -10,7 +11,8 @@ import { GroupService } from 'src/app/service/group.service';
 import { StorageService } from 'src/app/service/storage.service';
 import { environment } from 'src/environments/environment';
 import { aGroup, aLoggedInUser, aShoppingItem, aShoppingList } from 'src/testing/test-data';
-import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
+import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake, appUpdateServiceFake, AppUpdateServiceFake } from 'src/testing/test-providers';
+import { AppUpdateService } from 'src/app/service/app-update.service';
 import { AddEditShoppingItemDto } from '../model/add-edit-shopping-item-dto';
 import { AddEditShoppinglistDto } from '../model/add-edit-shoppinglist-dto';
 import { ShoppinglistDto } from '../model/shoppinglist-dto';
@@ -48,6 +50,7 @@ describe('ShoppinglistService', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: AlertService, useValue: alerts },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: auth },
@@ -1284,6 +1287,116 @@ describe('ShoppinglistService', () => {
         expect(service.pendingCompletionIds().size).toBe(0);
         expect(alerts.showToast).not.toHaveBeenCalled();
         http.expectNone(updateUrl);
+      });
+    });
+
+    // DIV-153 (Codex-Review 1 F-001, Review 2 F-003): bei bekannter Inkompatibilität keine Haken senden, nichts verwerfen
+    describe('Update-Sperre (DIV-153)', () => {
+      const unavailable = { status: 503, statusText: 'Service Unavailable' };
+      const loadUrl = `${api}/shopping-lists-with-items/1`;
+      const retryMs = 30000;
+      let syncBlocked: WritableSignal<boolean>;
+
+      beforeEach(() => {
+        spyOn(console, 'warn');
+        jasmine.clock().install();
+        syncBlocked = (TestBed.inject(AppUpdateService) as unknown as AppUpdateServiceFake).syncBlocked;
+      });
+
+      afterEach(() => {
+        syncBlocked.set(false);
+        user$.next(null);
+        TestBed.flushEffects();
+        jasmine.clock().uninstall();
+      });
+
+      const block = () => {
+        syncBlocked.set(true);
+        TestBed.flushEffects();
+      };
+
+      const failTransient = (itemId = 11) => {
+        service.setItemCompleted(10, itemId, true);
+        http.expectOne(updateUrl).flush('Service unavailable', unavailable);
+      };
+
+      it('Abhaken während der Sperre: kein Request, Haken sichtbar und ausstehend', () => {
+        block();
+
+        service.setItemCompleted(10, 11, true);
+
+        http.expectNone(updateUrl);
+        expect(itemOf(11).completed).toBeTrue();
+        expect([...service.pendingCompletionIds()]).toEqual([11]);
+        expect(alerts.showToast).not.toHaveBeenCalled();
+      });
+
+      it('retryPendingCompletions und erfolgreicher GET senden während der Sperre nichts', () => {
+        failTransient();
+        block();
+
+        service.retryPendingCompletions();
+        service.getShoppingListsWithItems(aGroup({ id: 1 }));
+        http.expectOne(loadUrl).flush(existing);
+
+        http.expectNone(updateUrl);
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+        expect(itemOf(11).completed).toBeTrue();
+      });
+
+      it('laufender Takt endet sofort beim Eintritt der Sperre', () => {
+        failTransient();
+        spyOn(service, 'retryPendingCompletions').and.callThrough();
+        block();
+
+        jasmine.clock().tick(retryMs * 3);
+
+        expect(service.retryPendingCompletions).not.toHaveBeenCalled();
+        http.expectNone(updateUrl);
+      });
+
+      it('ein bei Sperrbeginn laufender Request wird normal verarbeitet, sein Folge-Request bleibt aus', () => {
+        service.setItemCompleted(10, 11, true);
+        const running = http.expectOne(updateUrl);
+        service.setItemCompleted(10, 11, false); // zweiter Tap: Folge-Request nach der Antwort
+        block();
+
+        running.flush(antwort({ completed: true }));
+
+        http.expectNone(updateUrl);
+        expect(itemOf(11).completed).toBeFalse();
+        expect(service.pendingCompletionIds().has(11)).toBeTrue();
+      });
+
+      it('nach der Aufhebung sendet retryPendingCompletions genau einmal den aktuellen Wunsch', () => {
+        failTransient();
+        block();
+        service.setItemCompleted(10, 11, false);
+        http.expectNone(updateUrl);
+
+        syncBlocked.set(false);
+        TestBed.flushEffects();
+        service.retryPendingCompletions();
+
+        const resend = http.expectOne(updateUrl);
+        expect(resend.request.body).toEqual(jasmine.objectContaining({ id: 11, completed: false }));
+        resend.flush(antwort({ completed: false }));
+        expect(service.pendingCompletionIds().size).toBe(0);
+        http.expectNone(updateUrl);
+      });
+
+      it('nach der Aufhebung läuft der Takt bei erneutem Fehler wieder', () => {
+        failTransient();
+        block();
+        syncBlocked.set(false);
+        TestBed.flushEffects();
+
+        service.retryPendingCompletions();
+        http.expectOne(updateUrl).flush('Service unavailable', unavailable);
+
+        jasmine.clock().tick(retryMs);
+        http.expectOne(updateUrl).flush(antwort({ completed: true }));
+        expect(service.pendingCompletionIds().size).toBe(0);
       });
     });
   });

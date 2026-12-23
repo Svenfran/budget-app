@@ -15,6 +15,7 @@ import { ScientificCurrencyPipe } from './pipe/scientific.pipe';
 import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
 import { CustomTranslateLoader } from './custom-translate-loader';
 import { GroupFormSheetModule } from './groupoverview/group-form-sheet/group-form-sheet.module';
+import { UpdateRequiredComponent } from './components/update-required/update-required.component';
 
 export function createTranslateLoader(http: HttpClient) {
   return new CustomTranslateLoader(http);
@@ -30,6 +31,7 @@ export function createTranslateLoader(http: HttpClient) {
     ReactiveFormsModule,
     ScrollingModule,
     GroupFormSheetModule,
+    UpdateRequiredComponent,
     TranslateModule.forRoot({
       loader: {
         provide: TranslateLoader,

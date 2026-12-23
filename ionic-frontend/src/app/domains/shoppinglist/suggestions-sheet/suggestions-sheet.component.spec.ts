@@ -2,7 +2,8 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { IonicModule, ModalController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { provideServiceTesting } from 'src/testing/test-providers';
+import { provideServiceTesting, appUpdateServiceFake } from 'src/testing/test-providers';
+import { AppUpdateService } from 'src/app/service/app-update.service';
 import { AddShoppingItemsDto } from '../model/add-shopping-items-dto';
 import { ShoppingSuggestionsDto } from '../model/shopping-suggestions-dto';
 import { ShoppinglistService } from '../service/shoppinglist.service';
@@ -67,6 +68,7 @@ describe('SuggestionsSheetComponent (DIV-69)', () => {
       imports: [IonicModule.forRoot(), TranslateModule],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: ShoppinglistService, useValue: { addItemsToShoppingList: addItems } },
         { provide: ModalController, useValue: modalCtrl },
       ],

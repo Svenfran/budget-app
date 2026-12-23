@@ -22,7 +22,8 @@ import {
   expectGroupNameEllipsis, expectPageTitleButton, expectPageTitleLayout, renderPageAt, useHeaderTranslations,
 } from 'src/testing/page-title';
 import { aGroup, aGroupOverview, aLoggedInUser, aShoppingItem, aShoppingList, REFERENCE_DATE } from 'src/testing/test-data';
-import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake } from 'src/testing/test-providers';
+import { alertServiceSpy, authServiceStub, provideServiceTesting, storageServiceFake, appUpdateServiceFake } from 'src/testing/test-providers';
+import { AppUpdateService } from 'src/app/service/app-update.service';
 import { ShoppinglistDto } from './model/shoppinglist-dto';
 import { ShoppinglistService } from './service/shoppinglist.service';
 import { ShoppinglistPage } from './shoppinglist.page';
@@ -54,6 +55,7 @@ describe('ShoppinglistPage – Gruppenwechsel und Umbenennung', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         {
           provide: ShoppinglistService,
           useValue: {
@@ -298,6 +300,7 @@ describe('ShoppinglistPage – Drag & Drop', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: WebSocketService, useValue: webSocket },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: auth },
@@ -1422,6 +1425,7 @@ describe('ShoppinglistPage – Drag & Drop mit echter Geste', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: WebSocketService, useValue: jasmine.createSpyObj('WebSocketService', ['subscribe', 'unsubscribeOwner']) },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: auth },
@@ -1649,6 +1653,7 @@ describe('ShoppinglistPage – Empty States (DIV-115)', () => {
       imports: [IonicModule.forRoot(), FormsModule, TranslateModule, DragDropModule, EmptyStateComponent],
       providers: [
         ...provideServiceTesting(),
+        { provide: AppUpdateService, useValue: appUpdateServiceFake() },
         { provide: WebSocketService, useValue: jasmine.createSpyObj('WebSocketService', ['subscribe', 'unsubscribeOwner']) },
         { provide: StorageService, useValue: storageServiceFake() },
         { provide: AuthService, useValue: authServiceStub(aLoggedInUser()) },

@@ -17,6 +17,7 @@ import { Group } from 'src/app/model/group';
 import { LoadOptions } from 'src/app/model/load-options';
 import { AlertService } from 'src/app/service/alert.service';
 import { GroupService } from 'src/app/service/group.service';
+import { AppUpdateService } from 'src/app/service/app-update.service';
 import {
   addItem, addList, deleteAllItems, deleteItem, deleteList, locateItem, moveItem, reorderItems, reorderLists, updateItem
 } from '../shoppinglist-events';
@@ -128,7 +129,8 @@ export class ShoppinglistService implements OnDestroy {
     private http: HttpClient,
     private groupService: GroupService,
     private alertService: AlertService,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private appUpdate: AppUpdateService
   ) {
     this.contextGroupId = this.groupService.activeGroupId();
     this.contextSession = this.groupService.session();
@@ -136,6 +138,10 @@ export class ShoppinglistService implements OnDestroy {
       this.groupService.activeGroupId();
       this.groupService.session();
       untracked(() => this.syncContext());
+    });
+    // Sync-Sperre (DIV-153): Nachsende-Takt sofort beim Eintritt beenden, nicht erst beim nächsten Tick
+    effect(() => {
+      if (this.appUpdate.syncBlocked()) untracked(() => this.stopRetryTimer());
     });
   }
 
@@ -458,10 +464,15 @@ export class ShoppinglistService implements OnDestroy {
   /**
    * Gescheiterte Haken erneut senden (DIV-84, ÜA-1), außer es läuft für sie schon ein Request oder sie warten auf das
    * Laden ihrer Gruppe. Auslöser: Takt, erfolgreicher GET, erfolgreiches Abhaken sowie Reconnect und Resume
-   * (`AppComponent`).
+   * (`AppComponent`). Während der Sync-Sperre (DIV-153) wird nichts gesendet und der Takt angehalten; die Haken bleiben
+   * stehen und werden nach der Aufhebung nachgesendet (`AppComponent` ruft diese Methode dann auf).
    */
   retryPendingCompletions(): void {
     this.syncContext();
+    if (this.appUpdate.syncBlocked()) {
+      this.stopRetryTimer();
+      return;
+    }
     for (const [itemId, pending] of this.pendingCompletions) {
       if (pending.failed && !pending.inFlight && !pending.awaitingRefresh) this.sendCompletion(itemId);
     }
@@ -663,6 +674,13 @@ export class ShoppinglistService implements OnDestroy {
   private sendCompletion(itemId: number): void {
     const pending = this.pendingCompletions.get(itemId);
     if (!pending) return;
+    // Sync-Sperre (DIV-153): zentraler Sendepunkt aller Pfade (Abhaken, Takt, GET-Erfolg, Folge-Request). Kein Request,
+    // der Haken bleibt als ausstehend stehen (Wunsch und Serverstand unverändert) und wird nach der Aufhebung nachgesendet.
+    if (this.appUpdate.syncBlocked()) {
+      pending.failed = true;
+      this.updateRetryState();
+      return;
+    }
     const lists = this.shoppingLists();
     const body: AddEditShoppingItemDto = {
       id: itemId,
@@ -801,7 +819,7 @@ export class ShoppinglistService implements OnDestroy {
     if (failedIds.size !== current.size || [...failedIds].some(id => !current.has(id))) this.pendingIds.set(failedIds);
     if (!retryable) {
       this.stopRetryTimer();
-    } else if (this.retryTimer === null) {
+    } else if (this.retryTimer === null && !this.appUpdate.syncBlocked()) {
       this.retryTimer = setInterval(() => this.retryPendingCompletions(), INIT_NUMBERS.SHOPPING_COMPLETION_RETRY_MS);
     }
   }

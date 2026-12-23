@@ -13,6 +13,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { ThemeService } from '../service/theme.service';
 import { APP_INFO, InstalledAppInfo } from '../service/app-info';
+import { AppUpdateService } from '../service/app-update.service';
 
 /** Sprachen der App (DIV-112 Phase 5: Auswahl im Profil statt im Seitenmenü). */
 export const APP_LANGUAGES = ['de', 'en', 'es'] as const;
@@ -45,6 +46,9 @@ export class UserprofilePage implements OnInit {
   /** Installierte App-Version (DIV-151); `null`, solange sie noch gelesen wird (die Zeile bleibt dann leer). */
   readonly appInfo = signal<InstalledAppInfo | null>(null);
   readonly appVersionLabel = computed(() => appVersionLabel(this.appInfo()));
+  /** „Nach Updates suchen" (DIV-153) nur in der installierten App; im Browser gibt es nichts zu prüfen. */
+  readonly canCheckForUpdates = computed(() => this.appInfo()?.kind === 'native');
+  readonly checkingForUpdates = signal(false);
 
   constructor(
     private authService: AuthService,
@@ -58,8 +62,25 @@ export class UserprofilePage implements OnInit {
     private translate: TranslateService,
     private themeService: ThemeService,
     private langService: LanguageService,
-    @Inject(APP_INFO) private installedAppInfo: Promise<InstalledAppInfo>
+    @Inject(APP_INFO) private installedAppInfo: Promise<InstalledAppInfo>,
+    private appUpdate: AppUpdateService
   ) { }
+
+  /**
+   * Manuelle Update-Prüfung (DIV-153): Pflicht → der Pflichtscreen erscheint von selbst; optional → Dialog, auch wenn
+   * die Version zurückgestellt war; sonst ein Toast „aktuell" bzw. „fehlgeschlagen".
+   */
+  async onCheckForUpdates() {
+    if (this.checkingForUpdates()) return;
+    this.checkingForUpdates.set(true);
+    const result = await this.appUpdate.check();
+    this.checkingForUpdates.set(false);
+    switch (result) {
+      case 'optional': this.appUpdate.promptManually(); break;
+      case 'none': this.alertService.showToast(this.translate.instant('app_update.up_to_date')); break;
+      case 'error': this.alertService.showToast(this.translate.instant('app_update.recheck_failed')); break;
+    }
+  }
 
   onDarkModeChange(event: CustomEvent<{ checked: boolean }>) {
     this.themeService.setDarkMode(event.detail.checked);
