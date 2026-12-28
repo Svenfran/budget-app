@@ -222,6 +222,7 @@
                 "change_owner": "Der Gruppenadmin konnte nicht geändert werden.",
                 "start_date_invalid": "Der Gruppenbeginn darf nicht in der Zukunft liegen. Bitte prüfe Datum und Uhrzeit deines Geräts."
             },
+            "member_already_removed": "„{{memberName}}“ ist nicht mehr Mitglied der Gruppe.",
             "start_date_not_saved": {
                 "header": "Gruppenbeginn nicht gespeichert",
                 "message": "Die Gruppe wurde angelegt, der gewählte Beginn konnte jedoch nicht gespeichert werden. Die Gruppe beginnt heute."

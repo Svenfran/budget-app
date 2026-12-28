@@ -222,6 +222,7 @@
                 "change_owner": "The group admin could not be changed.",
                 "start_date_invalid": "The group start date must not be in the future. Please check your device's date and time."
             },
+            "member_already_removed": "“{{memberName}}” is no longer a member of the group.",
             "start_date_not_saved": {
                 "header": "Start date not saved",
                 "message": "The group was created, but the chosen start date could not be saved. The group starts today."

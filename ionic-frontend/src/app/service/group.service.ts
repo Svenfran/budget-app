@@ -765,36 +765,121 @@ export class GroupService {
    * Entfernt ein Mitglied; State erst nach Erfolg (DIV-80, vorher änderte GroupmembersPage ihn vor der Antwort).
    * Entfernt sich der Nutzer selbst, verschwindet die Gruppe aus Seitenleiste und Übersicht und die aktive Gruppe wird
    * neu bestimmt. Promise wie `addGroup`.
+   * DIV-162: Ein 403 wegen veralteten Stands wird still aufgelöst – nur bei Status 403 und nur in der Sitzung des Requests:
+   * eigener Austritt mit `NOT_GROUP_OWNER_OR_MEMBER` (schon nicht mehr Mitglied) wirkt wie ein erfolgreicher Austritt
+   * (`true`, kein Toast); Entfernen eines anderen mit `NOT_GROUP_MEMBER` lädt die Mitglieder still nach und zeigt nur dann
+   * einen Hinweis (`true`), wenn die übernommene Serverantwort die Person nicht mehr enthält. Alles andere: Fehler-Toast.
+   * Eine Erfolgsantwort aus einer inzwischen beendeten Sitzung ändert nichts (`false`). Eigener Austritt (Erfolg wie 403)
+   * endet gleich: `finishOwnLeave`.
    */
   removeMemberFromGroup(removeMemberDto: RemoveMemberDto): Promise<boolean> {
+    const isCurrent = this.sessionGuard();
+    // DIV-162 (Implementierungsreview F-002): eine seither bestätigte Änderung der eigenen Gruppen (z. B. erneuter Beitritt)
+    // darf eine verspätete 403 zum eigenen Austritt nicht mehr lokal rückgängig machen
+    const groupsChangeAtStart = this.groupsChangeCount;
     return new Promise(resolve => this.http
       .post<GroupMembers>(this.removeMemberUrl, removeMemberDto)
       .subscribe({
         next: (result) => {
+          if (!isCurrent()) return resolve(false);
           this.groupOverviewList.update(groups => groups.map(gr =>
             gr.id === result.id ? {...gr, memberCount: result.members.length} : gr
           ));
           this.groupMembers.update(members => applyMembersChange(members, result));
 
-          if (this.user && removeMemberDto.member.id === this.user.id) {
-            this.groupOverviewList.update(groups => groups.filter(gr => gr.id !== removeMemberDto.id));
-            this.groupsSideNav.update(groups => groups.filter(gr => gr.id !== removeMemberDto.id));
-            this.markGroupsChanged();
-            this.updateActiveGroup(this.groupsSideNav(), this.activeGroup());
-          }
-          this.triggerUpdate();
-
-          if (this.groupOverviewList().length === 0) {
-            this.enterNoGroupsState();
+          if (this.isOwnRemoval(removeMemberDto)) {
+            this.finishOwnLeave(removeMemberDto.id, isCurrent);
+          } else {
+            this.triggerUpdate();
           }
           resolve(true);
         },
         error: (err) => {
+          const code = err?.status === 403 ? apiErrorCode(err) : null;
+          const staleStateCode = code === API_ERROR_CODES.NOT_GROUP_OWNER_OR_MEMBER || code === API_ERROR_CODES.NOT_GROUP_MEMBER;
+          // Sitzung vor der Einordnung prüfen: `own` vergleicht mit dem jetzt angemeldeten Nutzer (Review F-001)
+          if (staleStateCode && !isCurrent()) return resolve(false);
+          const own = this.isOwnRemoval(removeMemberDto);
+          if (own && code === API_ERROR_CODES.NOT_GROUP_OWNER_OR_MEMBER) {
+            if (groupsChangeAtStart !== this.groupsChangeCount) {
+              this.reloadGroupsSilently(isCurrent);
+              return resolve(false);
+            }
+            console.warn("Already left group, removing it locally:", removeMemberDto.id);
+            this.finishOwnLeave(removeMemberDto.id, isCurrent);
+            return resolve(true);
+          }
+          if (!own && code === API_ERROR_CODES.NOT_GROUP_MEMBER) {
+            this.confirmAlreadyRemovedMember(removeMemberDto, isCurrent).then(resolve);
+            return;
+          }
           console.error("Error removing member from group:", err);
           this.showErrorToast("alerts.group.error.remove_member");
           resolve(false);
         }
       }));
+  }
+
+  private isOwnRemoval(removeMemberDto: RemoveMemberDto): boolean {
+    return !!this.user && removeMemberDto.member.id === this.user.id;
+  }
+
+  /**
+   * Eigene Gruppe lokal entfernen (Austritt): Seitenleiste und Übersicht ohne sie, laufende Gruppen- und Übersichtsabrufe
+   * mit älterem Stand verwerfen (`markGroupsChanged`, `overviewRequestSeq`), aktive Gruppe neu bestimmen.
+   */
+  private removeOwnGroupLocally(groupId: number): void {
+    this.groupOverviewList.update(groups => groups.filter(gr => gr.id !== groupId));
+    this.groupsSideNav.update(groups => groups.filter(gr => gr.id !== groupId));
+    this.markGroupsChanged();
+    this.overviewRequestSeq++;
+    this.updateActiveGroup(this.groupsSideNav(), this.activeGroup());
+  }
+
+  /**
+   * DIV-162: Die eigenen Gruppen haben sich seit dem Austritts-Request bestätigt geändert – der lokale Stand ist neuer als die
+   * 403. Nichts lokal entfernen, sondern Seitenleiste und Übersicht still vom Server abgleichen (ohne Toast).
+   */
+  private reloadGroupsSilently(isCurrent: () => boolean): void {
+    console.warn("Leave answered 403 after a newer group change, reloading groups instead of removing locally");
+    this.getGroupsForSideNav({ silent: true, isCurrent });
+    this.getGroupsForOverview({ silent: true, isCurrent });
+  }
+
+  /**
+   * Abschluss des eigenen Austritts (Erfolg oder 403 „schon ausgetreten“, DIV-162): Gruppe lokal entfernen, Änderung
+   * melden und die Übersicht still neu laden (ersetzt einen durch die lokale Entfernung verworfenen Abruf). „Keine Gruppen“
+   * nur aus einer vollständig geladenen Seitenleiste, wie der WebSocket-Handler in `AppComponent`; vor dem ersten Laden
+   * entscheidet der laufende Abruf, den `markGroupsChanged()` neu startet (Codex-Implementierungsreview 2, F-001).
+   */
+  private finishOwnLeave(groupId: number, isCurrent: () => boolean): void {
+    this.removeOwnGroupLocally(groupId);
+    this.triggerUpdate();
+    this.getGroupsForOverview({ silent: true, isCurrent });
+    if (this.groupsSideNav().length === 0 && this.groupsLoaded()) {
+      this.enterNoGroupsState();
+    }
+  }
+
+  /**
+   * DIV-162: Der Server kennt die Person nicht mehr als Mitglied. Mitglieder still nachladen (Übersicht läuft unabhängig
+   * mit); Hinweis und `true` nur, wenn die Antwort übernommen wurde und die Person nicht enthält – sonst der Fehler-Toast.
+   */
+  private async confirmAlreadyRemovedMember(removeMemberDto: RemoveMemberDto, isCurrent: () => boolean): Promise<boolean> {
+    const groupId = removeMemberDto.id;
+    const memberId = removeMemberDto.member.id;
+    this.getGroupsForOverview({ silent: true, isCurrent });
+    const adopted = await this.getGroupMembers(groupId, { silent: true, detectMembershipChange: true, isCurrent });
+    if (!isCurrent()) return false;
+    const members = this.groupMembers();
+    if (adopted && members.id === groupId && !members.members.some(member => member.id === memberId)) {
+      this.alertService.showToast(this.translate.instant("alerts.group.member_already_removed",
+        { memberName: removeMemberDto.member.userName }));
+      return true;
+    }
+    console.error("Removing member failed, server still lists the member or the members could not be reloaded:", groupId);
+    this.showErrorToast("alerts.group.error.remove_member");
+    return false;
   }
 
   /**
